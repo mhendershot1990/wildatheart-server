@@ -16,12 +16,14 @@ from wah_server.schemas.offloads import (
     OffloadStart,
     PlanPage,
 )
-from wah_server.services import offload_commit, offload_register
+from wah_server.schemas.transfers import TransferLogPage, TransferLogResult
+from wah_server.services import offload_commit, offload_register, transfer_log
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(tags=["offloads"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
 Writer = Annotated[Principal, Depends(require("offloads.write"))]
+Reporter = Annotated[Principal, Depends(require("transfer.report"))]
 
 
 @router.post("/offloads", response_model=OffloadOut, status_code=201)
@@ -59,3 +61,9 @@ def commit_manifest(uuid: str, body: ManifestCommit, principal: Writer) -> Commi
 def get_plan_page(uuid: str, _: Reader, page: Annotated[int, Query(ge=1)] = 1) -> PlanPage:
     with transaction(write=False) as db:
         return offload_commit.plan_page(db, uuid, page)
+
+
+@router.post("/offloads/{uuid}/transfer-log", response_model=TransferLogResult)
+def add_transfer_log_page(uuid: str, body: TransferLogPage, _: Reporter) -> TransferLogResult:
+    with transaction(write=True) as db:
+        return TransferLogResult(result=transfer_log.add_page(db, uuid, body))

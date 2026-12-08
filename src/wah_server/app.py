@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request, Response
 from wah_server import __version__
 from wah_server.admin_ui import install_admin_ui
 from wah_server.api.docs import DOCS_URL, OPENAPI_URL, install_admin_docs
+from wah_server.api.hooks import router as hooks_router
 from wah_server.api.v1 import router as v1_router
 from wah_server.config import get_settings
 from wah_server.db.engine import dispose_engine
@@ -66,5 +67,6 @@ def create_app() -> FastAPI:
     app.middleware("http")(body_limit_middleware)
     app.middleware("http")(request_id_middleware)  # added last = runs first
     app.include_router(v1_router)
+    app.include_router(hooks_router)
     install_admin_ui(app)
     return app

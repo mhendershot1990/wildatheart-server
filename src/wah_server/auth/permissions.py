@@ -48,6 +48,10 @@ CAPABILITIES: dict[str, Rule] = {
     "pipeline.manage": Rule(roles=PRODUCERS),
     # Registering, cancelling and retrying offloads (dev-docs/05 Roles).
     "offloads.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
+    # wah-copyd events and transfer-log/clip-metadata uploads, sent by the launcher.
+    "transfer.report": Rule(
+        roles=PRODUCERS | {Role.ASSISTANT}, scopes=frozenset({"hooks:transfer"})
+    ),
     # Resolving versioned paths and registering tool outputs (dev-docs/05 Scopes).
     "assets.write": Rule(roles=PRODUCERS | {Role.EDITOR}, scopes=frozenset({"assets:write"})),
 }
