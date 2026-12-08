@@ -77,8 +77,3 @@ class AuditEntryOut(BaseModel):
     after_json: dict[str, Any] | None
     request_id: str | None
     ip: str | None
-
-
-class Page[T](BaseModel):
-    items: list[T]
-    next_cursor: str | None

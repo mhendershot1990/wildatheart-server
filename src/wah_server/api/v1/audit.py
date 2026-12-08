@@ -9,7 +9,8 @@ from wah_server.api.deps import require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.models import AuditLog
-from wah_server.schemas.admin import AuditEntryOut, Page
+from wah_server.schemas.admin import AuditEntryOut
+from wah_server.schemas.common import Page
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
