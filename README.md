@@ -37,6 +37,10 @@ python3 scripts/check_size.py
 
 Settings are `WAH_*` environment variables or a `.env` file — see [`.env.example`](.env.example).
 
+## Deploy
+
+Releases are git tags `vX.Y.Z` matching the `pyproject.toml` version `X.Y.Z`. Pushing a tag runs `.github/workflows/deploy.yml`: build + GitHub Release, then (after approval in the `production` environment) `deploy/deploy.sh install` on the server Mac. Everything the server Mac needs is in `deploy/` (launchd plists, Caddyfile, pinned tools, sudoers, newsyslog). Design: `../dev-docs/07` and `09`; maintainers use `/deploy-server`.
+
 ## Layout
 
 ```

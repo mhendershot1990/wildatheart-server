@@ -1,0 +1,8 @@
+# /etc/sudoers.d/wahdeploy (root:wheel, mode 440). Check before installing:
+#   sudo visudo -cf deploy/sudoers.d/wahdeploy
+#
+# The GitHub runner user may run exactly one thing as root: the deploy script of the
+# currently installed release. /opt/wah and every release in it are root-owned, so
+# _wahdeploy cannot change what this path runs. deploy.sh does the launchctl calls itself.
+# env_reset (the default) drops any WAH_* overrides, so production always uses the defaults.
+_wahdeploy ALL = (root) NOPASSWD: /opt/wah/current/deploy/deploy.sh
