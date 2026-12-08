@@ -102,6 +102,10 @@ class MediaFile(IdMixin, TimestampMixin, Base):
 
     asset_type: Mapped[AssetType] = relationship(lazy="joined")
 
+    @property
+    def asset_type_key(self) -> str:
+        return self.asset_type.key
+
 
 class FileCopy(IdMixin, TimestampMixin, Base):
     """One verified copy of a media file at one destination attempt."""

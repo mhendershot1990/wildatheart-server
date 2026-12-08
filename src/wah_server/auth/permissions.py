@@ -49,6 +49,7 @@ CAPABILITIES: dict[str, Rule] = {
     # Registering, cancelling and retrying offloads (dev-docs/05 Roles).
     "offloads.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     "issues.accept": Rule(roles=PRODUCERS),
+    "clips.edit": Rule(roles=PRODUCERS | {Role.EDITOR}),
     "issues.ignore": ADMIN_ONLY,
     # wah-copyd events and transfer-log/clip-metadata uploads, sent by the launcher.
     "transfer.report": Rule(

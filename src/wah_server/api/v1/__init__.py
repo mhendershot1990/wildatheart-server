@@ -9,6 +9,7 @@ from wah_server.api.v1 import (
     asset_types,
     audit,
     auth,
+    clips,
     copy_rules,
     issues,
     offloads,
@@ -37,5 +38,6 @@ for module in (
     offloads,
     issues,
     admin_transfers,
+    clips,
 ):
     router.include_router(module.router)
