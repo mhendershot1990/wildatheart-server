@@ -70,8 +70,10 @@ unpack_release() {  # release tarball
   grep -qx "version = \"$(app_version "$1")\"" "$dir/pyproject.toml" ||
     die "$2 does not contain version $(app_version "$1") (pyproject.toml)"
   log "Unpacked $1, installing dependencies"
+  # only-managed: always the exact pinned Python, downloaded by the pinned uv into
+  # $WAH_ROOT/python (root-owned), never whatever Python happens to be on the Mac.
   (cd "$dir" && env UV_PYTHON_INSTALL_DIR="$WAH_ROOT/python" UV_CACHE_DIR="$WAH_ROOT/uv-cache" \
-    "$WAH_UV" sync --frozen --no-dev --extra menubar)
+    UV_PYTHON_PREFERENCE=only-managed "$WAH_UV" sync --frozen --no-dev --extra menubar)
 }
 
 # Nothing has changed yet, so a failed backup simply stops the deploy.
