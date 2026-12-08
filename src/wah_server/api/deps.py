@@ -30,11 +30,8 @@ def bearer_token(authorization: Annotated[str | None, Header()] = None) -> str:
     return token.strip()
 
 
-def current_principal(
-    request: Request,
-    token: Annotated[str, Depends(bearer_token)],
-    info: Annotated[RequestInfo, Depends(request_info)],
-) -> Principal:
+def authenticate(request: Request, token: str, info: RequestInfo) -> Principal:
+    """Resolve a session token or API key, slide/touch it, and remember who is calling."""
     with transaction(write=False) as db:
         principal, touch = resolve(db, token, info)
     if needs_touch(touch):
@@ -42,6 +39,14 @@ def current_principal(
             apply_touch(db, touch)
     request.state.principal = principal
     return principal
+
+
+def current_principal(
+    request: Request,
+    token: Annotated[str, Depends(bearer_token)],
+    info: Annotated[RequestInfo, Depends(request_info)],
+) -> Principal:
+    return authenticate(request, token, info)
 
 
 def require(capability: str) -> Callable[..., Principal]:
