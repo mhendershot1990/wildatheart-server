@@ -86,7 +86,9 @@ def login(
         return _login_page(request, error, username)
     response = RedirectResponse("/admin", status_code=303)
     set_session_cookie(response, token)
-    response.delete_cookie(csrf.LOGIN_COOKIE, path=LOGIN_URL)
+    response.delete_cookie(
+        csrf.LOGIN_COOKIE, path=LOGIN_URL, secure=is_secure(), httponly=True, samesite="strict"
+    )
     return response
 
 
