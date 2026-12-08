@@ -1,8 +1,7 @@
 """API docs. Open in development; in production only for admins (dev-docs/04).
 
 Browsers can't send our bearer tokens, so production uses HTTP Basic auth (the browser's own
-login prompt, over HTTPS via Caddy) checked against admin accounts. Until the admin pages exist,
-this is what the menu bar's "Open admin UI" opens.
+login prompt, over HTTPS via Caddy) checked against admin accounts.
 """
 
 from typing import Annotated, Any

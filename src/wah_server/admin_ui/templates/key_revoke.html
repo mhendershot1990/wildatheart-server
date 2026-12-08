@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Revoke key{% endblock %}
+{% block content %}
+<h1>Revoke key {{ key.key_prefix }}?</h1>
+{% if key.revoked_at %}
+<p>This key was already revoked {{ key.revoked_at | when }}.</p>
+{% else %}
+<p><strong>{{ key.name }}</strong> ({{ key.kind.value }}) stops working immediately. Anything using it fails until it gets a new key. This can't be undone.</p>
+<form method="post" action="/admin/api-keys/{{ key.uuid }}/revoke">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="danger">Revoke key</button>
+  <a href="/admin/api-keys">Cancel</a>
+</form>
+{% endif %}
+{% endblock %}

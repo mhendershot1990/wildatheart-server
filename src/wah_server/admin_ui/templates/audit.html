@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<form method="get" action="/admin/audit" class="filters">
+  <label>Entity
+    <select name="entity_type">
+      <option value="">All</option>
+      {% for value in choices.entity_type %}<option value="{{ value }}" {% if filters.entity_type == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Action
+    <select name="action">
+      <option value="">All</option>
+      {% for value in choices.action %}<option value="{{ value }}" {% if filters.action == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Filter</button>
+</form>
+<table class="audit">
+  <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Change</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+    <tr>
+      <td>{{ e.occurred_at | when }}</td>
+      <td>{{ e.actor_label }}</td>
+      <td>{{ e.action }}</td>
+      <td>{{ e.entity_type }}{% if e.entity_uuid %} <code class="small">{{ e.entity_uuid }}</code>{% endif %}</td>
+      <td>
+        {% if e.before_json %}<div><span class="hint">before</span> <code class="small">{{ e.before_json | tojson }}</code></div>{% endif %}
+        {% if e.after_json %}<div><span class="hint">after</span> <code class="small">{{ e.after_json | tojson }}</code></div>{% endif %}
+      </td>
+      <td>{{ e.ip or "" }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="hint">No entries.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if next_cursor %}
+<p><a href="/admin/audit?{{ {'entity_type': filters.entity_type, 'action': filters.action, 'cursor': next_cursor} | urlencode }}">Older entries →</a></p>
+{% endif %}
+{% endblock %}
