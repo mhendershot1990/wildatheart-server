@@ -1,0 +1,31 @@
+# Caddy in front of wah-server (dev-docs/07, 05). Installed to /usr/local/etc/caddy/Caddyfile.
+# Restart com.wildatheart.caddy after changing it (the admin API is off, so no live reload).
+{
+	admin off
+}
+
+wah-db.local {
+	tls internal
+	encode zstd gzip
+
+	# The app enforces the per-route limits (1 MB default, 50 MB for bulk endpoints).
+	request_body {
+		max_size 50MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:8000 {
+		# Don't buffer responses: server-sent events must reach clients immediately.
+		flush_interval -1
+	}
+
+	log {
+		output file /Library/Logs/WildAtHeart/caddy.log
+	}
+}

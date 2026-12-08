@@ -7,7 +7,9 @@ argument-hint: "[status | rollback [version]]"
 
 # /deploy-server
 
-> **Draft.** This skill relies on `deploy/deploy.sh`, `.github/workflows/deploy.yml` and the `wah-server` CLI, which don't exist until the server is scaffolded. Check every step against the real files on the first release, then remove this note. Design: `dev-docs/09-ci-cd.md`.
+> **Draft.** This skill relies on `deploy/deploy.sh`, `.github/workflows/deploy.yml` and the `wah-server` CLI. They exist and are tested locally, but have not yet run against the real server Mac, launchd or the self-hosted runner. Check every step on the first real release, then remove this note. Design: `dev-docs/09-ci-cd.md`.
+
+Versions: the git tag and release are `vX.Y.Z`; the server reports its `pyproject.toml` version `X.Y.Z` (no `v`) in `/health`. The tag must match `pyproject.toml`, or the build job fails.
 
 You are releasing the studio's central database server. A bad deploy can block offloads or lose data, so be careful and explicit, and stop at the first failed check.
 
@@ -73,7 +75,7 @@ git push origin vX.Y.Z
 gh run list --workflow deploy.yml --limit 1 --json databaseId,url,status
 ```
 
-Tell the user: *"The build is running. The deploy is waiting for approval in the `production` environment: <run URL>. Approve it in GitHub when you're ready."* Don't approve it, and don't call any API that would.
+`deploy.yml` has three jobs: `resolve`, `build` (re-runs every CI check, builds `wah-server-vX.Y.Z.tar.gz` + `.sha256`, creates the GitHub Release) and `deploy` (self-hosted runner, waits for approval). Tell the user: *"The build is running. The deploy is waiting for approval in the `production` environment: <run URL>. Approve it in GitHub when you're ready."* Don't approve it, and don't call any API that would.
 
 ### 6. Watch
 
@@ -81,7 +83,10 @@ Tell the user: *"The build is running. The deploy is waiting for approval in the
 gh run watch <run id> --exit-status
 ```
 
-If it fails: `gh run view <run id> --log-failed`. Summarize which step failed and whether the log shows `deploy.sh` ran its automatic rollback.
+If it fails: `gh run view <run id> --log-failed`. Summarize which step failed and what `deploy.sh` logged:
+- `Pre-migration backup FAILED. Deploy stopped; nothing was changed.` → the old release is still running untouched.
+- `Rolled back to vA.B.C automatically.` → the old release is back and healthy. Before the new server started, the pre-migration backup was restored (only if the schema changed); after it started, the migrations were downgraded instead, so no data was lost.
+- `ROLLBACK FAILED` → the server is down or in an unknown state. Tell the user it needs a person on the server Mac (`dev-docs/06` restore runbook). Don't try to fix it from here.
 
 ### 7. Verify
 
@@ -89,7 +94,7 @@ If it fails: `gh run view <run id> --log-failed`. Summarize which step failed an
 curl -s https://wah-db.local/api/v1/health
 ```
 
-Check that `version == vX.Y.Z`, `db_ok == true`, `schema_revision` matches the newest migration (`uv run alembic heads`), and `last_backup_at` is less than 2h old. In the run log, confirm the pre-migration backup was written, and note its filename.
+Check that `version == X.Y.Z` (the tag without the `v`), `db_ok == true`, `schema_revision` matches the newest migration (`uv run alembic heads`), and `last_backup_at` is less than 2h old. In the run log, find the line `Pre-migration backup: <file>` and note the filename (a first install has none). The log ends with `=== deploy.completed vX.Y.Z ===` and a `status` step showing `current` and `previous`.
 
 ### 8. Report
 
@@ -113,12 +118,13 @@ Report: deployed version and schema revision, health, last backup time and statu
 
 1. Find the current version (`/health`) and the target (argument, or the release before it: `gh release list`).
 2. Compare migrations: `git diff --name-only <target>..<current> -- migrations/`.
-   - **None** → explain that rollback is just a code switch, with no data loss.
+   - **None** → explain that rollback is just a code switch, with no data loss. Use strategy `downgrade` (with no schema change `deploy.sh` only switches the code).
    - **Some, all with tested downgrades** → strategy `downgrade`. List what each downgrade removes. Warn if any of them drops a column that may already hold new data.
-   - **Any irreversible** → only strategy `restore` is possible. Say plainly: *"This restores the pre-migration backup from <time>. Everything written since then (offloads, issues, metadata, proxy jobs) is lost and has to be re-done from the launcher."*
+   - **Any irreversible** → only strategy `restore` is possible. It restores the pre-migration backup taken when the *current* release was deployed. Say plainly: *"This restores the pre-migration backup from <time>. Everything written since then (offloads, issues, metadata, proxy jobs) is lost and has to be re-done from the launcher."*
 3. Get explicit confirmation of the target and the strategy.
 4. Trigger it (it still needs approval in GitHub):
    ```bash
-   gh workflow run deploy.yml -f action=rollback -f version=<target> -f strategy=<downgrade|restore>
+   gh workflow run deploy.yml --ref <target> -f action=rollback -f version=<target> -f strategy=<downgrade|restore>
    ```
+   `--ref` must be a tag: the `production` environment only accepts deployments from tags. The target must still be on the server (`deploy.sh` keeps the last 5 releases); otherwise stop and tell the user. To redeploy an existing release instead, use `-f action=deploy -f version=<tag>` with the same `--ref`.
 5. Continue from Release steps **5–8** (approval, watch, verify, report).

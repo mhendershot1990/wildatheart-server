@@ -44,13 +44,17 @@ Settings are `WAH_*` environment variables or a `.env` file — see [`.env.examp
 On the server Mac, as the admin user (not `_wahdb`):
 
 1. Create an API key in the admin API: kind `menubar`, scopes `admin:read` + `admin:backup`.
-2. Install with the extra (`uv sync --extra menubar`), then run:
+2. `deploy.sh` installs releases with the extra already (`uv sync --extra menubar` for a dev checkout), so just run:
    ```bash
    /opt/wah/current/.venv/bin/wah-menubar install
    ```
    It asks for the key, stores it in the login Keychain (service `wah-menubar`), writes `~/Library/LaunchAgents/com.wildatheart.wah-menubar.plist` and loads it. The app then starts at every login.
 
 It talks to `https://wah-db.local` (override with `WAH_MENUBAR_URL`, e.g. `http://127.0.0.1:8000` in development; set it before `install` to bake it into the LaunchAgent) and trusts Caddy's CA through the macOS trust store. Run `wah-menubar` with no arguments to start it by hand. Its own log: `~/Library/Logs/wah-menubar.log`.
+
+## Deploy
+
+Releases are git tags `vX.Y.Z` matching the `pyproject.toml` version `X.Y.Z`. Pushing a tag runs `.github/workflows/deploy.yml`: build + GitHub Release, then (after approval in the `production` environment) `deploy/deploy.sh install` on the server Mac. Everything the server Mac needs is in `deploy/` (launchd plists, Caddyfile, pinned tools, sudoers, newsyslog). Design: `../dev-docs/07` and `09`; maintainers use `/deploy-server`.
 
 ## Layout
 
