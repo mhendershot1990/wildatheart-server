@@ -8,6 +8,8 @@ from wah_server.api.v1 import (
     asset_types,
     audit,
     auth,
+    copy_rules,
+    offloads,
     path_profiles,
     project_assets,
     projects,
@@ -29,5 +31,7 @@ for module in (
     asset_types,
     path_profiles,
     project_assets,
+    copy_rules,
+    offloads,
 ):
     router.include_router(module.router)

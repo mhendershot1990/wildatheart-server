@@ -11,7 +11,7 @@ from wah_server.models.enums import Role
 
 KNOWN_SCOPES = frozenset(
     {
-        "hooks:offshoot",
+        "hooks:transfer",
         "proxy:work",
         "projects:read",
         "admin:read",
@@ -46,6 +46,8 @@ CAPABILITIES: dict[str, Rule] = {
     "shoot_metadata.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     # Asset types, path profiles and (later) copy rules: how the studio organises files.
     "pipeline.manage": Rule(roles=PRODUCERS),
+    # Registering, cancelling and retrying offloads (dev-docs/05 Roles).
+    "offloads.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     # Resolving versioned paths and registering tool outputs (dev-docs/05 Scopes).
     "assets.write": Rule(roles=PRODUCERS | {Role.EDITOR}, scopes=frozenset({"assets:write"})),
 }

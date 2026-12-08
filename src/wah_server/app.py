@@ -37,9 +37,15 @@ async def request_id_middleware(request: Request, call_next: Handler) -> Respons
     return response
 
 
+UPLOAD_SUFFIXES = ("/manifest", "/transfer-log", "/clip-metadata")
+
+
 async def body_limit_middleware(request: Request, call_next: Handler) -> Response:
+    settings = get_settings()
+    is_upload = request.url.path.endswith(UPLOAD_SUFFIXES)
+    limit = settings.max_upload_bytes if is_upload else settings.max_body_bytes
     length = request.headers.get("content-length")
-    if length and length.isdigit() and int(length) > get_settings().max_body_bytes:
+    if length and length.isdigit() and int(length) > limit:
         return error_response(request, AppError(413, "body_too_large", "Request body too large."))
     return await call_next(request)
 

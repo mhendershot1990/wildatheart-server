@@ -12,7 +12,7 @@ class Role(StrEnum):
 
 
 class ApiKeyKind(StrEnum):
-    OFFSHOOT_HOOK = "offshoot_hook"
+    COPY_AGENT = "copy_agent"
     RESOLVE_WORKER = "resolve_worker"
     MENUBAR = "menubar"
     SCRIPT = "script"
@@ -63,3 +63,121 @@ class AssetStatus(StrEnum):
     WRITTEN = "written"
     FAILED = "failed"
     DELETED = "deleted"
+
+
+class PlanAction(StrEnum):
+    """What a copy rule does with a clip (dev-docs/03 Copy plans)."""
+
+    COPY = "copy"
+    SKIP = "skip"
+    IN_PLACE = "in_place"
+
+
+class PlanState(StrEnum):
+    PLANNED = "planned"
+    NOT_PLANNED = "not_planned"
+    IN_PLACE = "in_place"
+
+
+class FileRole(StrEnum):
+    """A file's part in its clip (dev-docs/03 Grouping files into clips)."""
+
+    ESSENCE = "essence"
+    SIDECAR = "sidecar"
+    AUDIO = "audio"
+    STILL = "still"
+    SYSTEM = "system"
+    OTHER = "other"
+
+
+class CopyStatus(StrEnum):
+    """dev-docs/02 Media file lifecycle."""
+
+    EXPECTED = "expected"
+    COPIED = "copied"
+    SECURED = "secured"
+    FAILED = "failed"
+    MISSING = "missing"
+    UNEXPECTED = "unexpected"
+    NOT_PLANNED = "not_planned"
+    PENDING_INDEX = "pending_index"
+    INDEXED = "indexed"
+
+
+class ClipStatus(StrEnum):
+    """Derived from the clip's files (dev-docs/02 Clip lifecycle)."""
+
+    REGISTERED = "registered"
+    COPYING = "copying"
+    SECURED = "secured"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    MISSING = "missing"
+    NOT_PLANNED = "not_planned"
+    INDEXED = "indexed"
+
+
+class MetadataStatus(StrEnum):
+    PENDING = "pending"
+    EXTRACTED = "extracted"
+    FAILED = "failed"
+    UNSUPPORTED = "unsupported"
+
+
+class MetadataSource(StrEnum):
+    WAH_PROBE = "wah_probe"
+    HEADER = "header"
+    MANUAL = "manual"
+
+
+class OffloadStatus(StrEnum):
+    """dev-docs/02 Offload lifecycle."""
+
+    REGISTERING = "registering"  # manifest pages arriving, not committed yet
+    PENDING = "pending"
+    QUEUED = "queued"
+    NOT_STARTED = "not_started"
+    COPYING = "copying"
+    SUSPENDED = "suspended"
+    STALLED = "stalled"
+    RECONCILING = "reconciling"
+    COMPLETED = "completed"
+    COMPLETED_WITH_WARNINGS = "completed_with_warnings"
+    FAILED = "failed"
+    CANCELED = "canceled"
+
+
+class DestinationState(StrEnum):
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELED = "canceled"
+
+
+class IssueKind(StrEnum):
+    TRANSFER_FAILED = "transfer_failed"
+    TRANSFER_CANCELED = "transfer_canceled"
+    VERIFICATION_ISSUE = "verification_issue"
+    MISSING_FILE = "missing_file"
+    UNEXPECTED_FILE = "unexpected_file"
+    SIZE_MISMATCH = "size_mismatch"
+    CHECKSUM_MISMATCH = "checksum_mismatch"
+    SOURCE_CHANGED = "source_changed"
+    SOURCE_MANIFEST_MISMATCH = "source_manifest_mismatch"
+    SOURCE_READ_ERROR = "source_read_error"
+    VOLUME_REMOVED = "volume_removed"
+    NOT_STARTED = "not_started"
+    STALLED = "stalled"
+    METADATA_FAILED = "metadata_failed"
+    EVENT_SPOOLED_LATE = "event_spooled_late"
+
+
+class Severity(StrEnum):
+    ERROR = "error"
+    WARNING = "warning"
+
+
+class Resolution(StrEnum):
+    RETRIED = "retried"
+    ACCEPTED = "accepted"
+    IGNORED = "ignored"
+    AUTO_CLEARED = "auto_cleared"
