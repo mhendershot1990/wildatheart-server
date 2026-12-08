@@ -32,12 +32,17 @@ def attach(offload: Offload, job_id: str, reported: list[dict[str, Any]]) -> Non
 
 
 def for_job(offload: Offload, job_id: str) -> dict[str, OffloadDestination]:
-    """This job's destination rows, by wah-copyd destination id."""
+    """This job's current-attempt rows, by wah-copyd destination id."""
     return {
         d.copy_destination_id: d
-        for d in offload.destinations
+        for d in current_attempt(offload)
         if d.copy_job_id == job_id and d.copy_destination_id is not None
     }
+
+
+def attempt_number(offload: Offload) -> int:
+    """The newest attempt across the offload's destinations (1 before any retry)."""
+    return max((d.attempt for d in offload.destinations), default=1)
 
 
 def _root(path: str) -> str:

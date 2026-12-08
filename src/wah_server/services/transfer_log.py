@@ -23,6 +23,7 @@ from wah_server.services import copy_destinations
 from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_clips, recompute_files
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
+from wah_server.services.offload_actions import resolve_retried
 from wah_server.services.offload_register import record_page
 from wah_server.services.offload_status import RUNNING, recompute_roll, settle_offload
 from wah_server.services.reconcile import JobContext, reconcile_lines
@@ -36,7 +37,8 @@ def add_page(db: Session, uuid: str, page: TransferLogPage) -> LogPageResult:
     offload = get_by_uuid(db, Offload, uuid)
     if offload.committed_at is None:
         raise AppError(409, "offload_not_committed", "Commit the manifest first.")
-    if not record_page(db, offload, f"transfer_log:{page.job_id}", page.page, len(page.lines)):
+    stream = f"transfer_log:{page.job_id}:{copy_destinations.attempt_number(offload)}"
+    if not record_page(db, offload, stream, page.page, len(page.lines)):
         return "duplicate"
     header = next((line for line in page.lines if "schema" in line), None)
     if header is not None:
@@ -77,6 +79,7 @@ def _finish(db: Session, offload: Offload, job: JobContext) -> None:
     if not job.is_index and (offload.status in RUNNING | {OffloadStatus.RECONCILING}):
         if job_ok:
             auto_clear(db, offload, CLEARED_BY_SUCCESS)
+            resolve_retried(db, offload)
         settle_offload(db, offload)
     recompute_roll(db, offload.roll)
 

@@ -10,7 +10,7 @@ from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import IssueKind, Offload, Severity, TransferEvent
 from wah_server.schemas.transfers import IngestResult, TransferEventIn
-from wah_server.services.issues import IssueSpec, raise_issue
+from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
 from wah_server.services.transfer_handlers import HANDLERS
 
 LATE_AFTER = timedelta(minutes=10)
@@ -46,6 +46,7 @@ def process(db: Session, row: TransferEvent) -> IngestResult:
             offload = _offload_for(db, row)
             HANDLERS[row.event_type](db, offload, row.payload_json)
             offload.last_event_at = row.received_at
+            auto_clear(db, offload, {IssueKind.STALLED})  # word from wah-copyd again
             _flag_if_late(db, offload, row)
     except (AppError, UnmatchedEventError, KeyError, ValueError) as error:
         row.process_error = _describe(error)
@@ -54,6 +55,24 @@ def process(db: Session, row: TransferEvent) -> IngestResult:
     row.processed_at = utcnow()
     row.process_error = None
     return "processed"
+
+
+def list_events(db: Session, *, unprocessed: bool) -> list[TransferEvent]:
+    """The newest 200 stored events, optionally only those that failed to process."""
+    stmt = select(TransferEvent).order_by(TransferEvent.id.desc()).limit(200)
+    if unprocessed:
+        stmt = stmt.where(TransferEvent.processed_at.is_(None))
+    return list(db.scalars(stmt))
+
+
+def replay(db: Session, spool_id: str) -> IngestResult:
+    """Process a stored event again (after a fix, or once its offload exists)."""
+    row = db.scalar(select(TransferEvent).where(TransferEvent.spool_id == spool_id))
+    if row is None:
+        raise AppError(404, "not_found", "No stored event with that spool id.")
+    if row.processed_at is not None:
+        raise AppError(409, "already_processed", "This event was processed already.")
+    return process(db, row)
 
 
 def _offload_for(db: Session, row: TransferEvent) -> Offload:

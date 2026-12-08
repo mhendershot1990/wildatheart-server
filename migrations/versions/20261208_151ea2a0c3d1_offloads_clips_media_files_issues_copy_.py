@@ -454,11 +454,11 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_offload_destinations")),
-        sa.UniqueConstraint(
-            "copy_job_id", "copy_destination_id", name="uq_offload_destinations_copy_ids"
-        ),
     )
     with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
+        batch_op.create_index(
+            "ix_offload_destinations_copy_ids", ["copy_job_id", "copy_destination_id"], unique=False
+        )
         batch_op.create_index(
             batch_op.f("ix_offload_destinations_offload_id"), ["offload_id"], unique=False
         )
@@ -709,6 +709,7 @@ def downgrade() -> None:
     op.drop_table("transfer_events")
     with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_offload_destinations_offload_id"))
+        batch_op.drop_index("ix_offload_destinations_copy_ids")
 
     op.drop_table("offload_destinations")
     with op.batch_alter_table("media_files", schema=None) as batch_op:

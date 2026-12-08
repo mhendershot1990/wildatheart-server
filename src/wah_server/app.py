@@ -1,5 +1,6 @@
 """FastAPI application factory. Run with: uvicorn wah_server.app:create_app --factory"""
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import uuid7
@@ -15,17 +16,24 @@ from wah_server.config import get_settings
 from wah_server.db.engine import dispose_engine
 from wah_server.db.lock import ServerLock
 from wah_server.errors import AppError, error_response, install_error_handlers
+from wah_server.tasks import watchdog_loop
 
 Handler = Callable[[Request], Awaitable[Response]]
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    lock = ServerLock(get_settings().db_path)
+    settings = get_settings()
+    lock = ServerLock(settings.db_path)
     lock.acquire()  # refuse to start twice, and block `restore` while running
+    watchdog = None
+    if settings.watchdog_interval_s > 0:
+        watchdog = asyncio.create_task(watchdog_loop(settings.watchdog_interval_s))
     try:
         yield
     finally:
+        if watchdog is not None:
+            watchdog.cancel()
         dispose_engine()
         lock.release()
 

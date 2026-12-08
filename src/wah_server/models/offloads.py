@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
@@ -61,10 +61,9 @@ class OffloadDestination(IdMixin, TimestampMixin, Base):
     """One destination root per attempt; a retry adds a row and keeps the old one."""
 
     __tablename__ = "offload_destinations"
+    # Not unique: a retried attempt reuses wah-copyd's job and destination ids.
     __table_args__ = (
-        UniqueConstraint(
-            "copy_job_id", "copy_destination_id", name="uq_offload_destinations_copy_ids"
-        ),
+        Index("ix_offload_destinations_copy_ids", "copy_job_id", "copy_destination_id"),
     )
 
     offload_id: Mapped[int] = mapped_column(

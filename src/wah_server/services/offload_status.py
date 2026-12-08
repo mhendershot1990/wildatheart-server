@@ -13,6 +13,7 @@ from wah_server.models import (
     OffloadIssue,
     OffloadStatus,
     PlanState,
+    Resolution,
     Roll,
     RollStatus,
     Severity,
@@ -93,11 +94,16 @@ def recompute_roll(db: Session, roll: Roll) -> None:
 
 
 def _all_files_safe(db: Session, roll: Roll) -> bool:
+    # A failure a producer accepted ("corrupted in camera") no longer blocks the roll.
+    accepted = select(OffloadIssue.media_file_id).where(
+        OffloadIssue.resolution == Resolution.ACCEPTED, OffloadIssue.media_file_id.is_not(None)
+    )
     unsafe = db.scalar(
         select(MediaFile.id)
         .where(
             MediaFile.roll_id == roll.id,
             MediaFile.role != FileRole.SYSTEM,
+            MediaFile.id.not_in(accepted),
             (
                 (MediaFile.plan_state == PlanState.PLANNED)
                 & (MediaFile.copy_status != CopyStatus.SECURED)
