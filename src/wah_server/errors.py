@@ -50,9 +50,11 @@ async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:
     http = cast(StarletteHTTPException, exc)
-    codes = {404: "not_found", 405: "method_not_allowed"}
+    codes = {401: "unauthenticated", 404: "not_found", 405: "method_not_allowed"}
     error = AppError(http.status_code, codes.get(http.status_code, "http_error"), str(http.detail))
-    return error_response(request, error)
+    response = error_response(request, error)
+    response.headers.update(http.headers or {})  # e.g. WWW-Authenticate for the docs login
+    return response
 
 
 async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
