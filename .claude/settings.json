@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/check_size.py\" --hook",
+            "timeout": 15,
+            "statusMessage": "Checking file and function size"
+          }
+        ]
+      }
+    ]
+  }
+}

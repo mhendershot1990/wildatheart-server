@@ -1,0 +1,59 @@
+"""FastAPI application factory. Run with: uvicorn wah_server.app:create_app --factory"""
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from uuid import uuid7
+
+from fastapi import FastAPI, Request, Response
+
+from wah_server import __version__
+from wah_server.api.v1 import router as v1_router
+from wah_server.config import get_settings
+from wah_server.db.engine import dispose_engine
+from wah_server.db.lock import ServerLock
+from wah_server.errors import AppError, error_response, install_error_handlers
+
+Handler = Callable[[Request], Awaitable[Response]]
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    lock = ServerLock(get_settings().db_path)
+    lock.acquire()  # refuse to start twice, and block `restore` while running
+    try:
+        yield
+    finally:
+        dispose_engine()
+        lock.release()
+
+
+async def request_id_middleware(request: Request, call_next: Handler) -> Response:
+    request_id = request.headers.get("x-request-id") or str(uuid7())
+    request.state.request_id = request_id[:36]
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    return response
+
+
+async def body_limit_middleware(request: Request, call_next: Handler) -> Response:
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > get_settings().max_body_bytes:
+        return error_response(request, AppError(413, "body_too_large", "Request body too large."))
+    return await call_next(request)
+
+
+def create_app() -> FastAPI:
+    production = get_settings().env == "production"
+    app = FastAPI(
+        title="wah-server",
+        version=__version__,
+        lifespan=lifespan,
+        openapi_url=None if production else "/api/v1/openapi.json",
+        docs_url=None if production else "/api/v1/docs",
+        redoc_url=None,
+    )
+    install_error_handlers(app)
+    app.middleware("http")(body_limit_middleware)
+    app.middleware("http")(request_id_middleware)  # added last = runs first
+    app.include_router(v1_router)
+    return app

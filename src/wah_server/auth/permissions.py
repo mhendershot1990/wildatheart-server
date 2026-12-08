@@ -1,0 +1,60 @@
+"""Capability table: which roles and API-key scopes may do what (dev-docs/05 Roles, Scopes).
+
+Endpoints declare a capability; they never check roles directly.
+"""
+
+from dataclasses import dataclass
+
+from wah_server.auth.principal import Principal
+from wah_server.errors import AppError
+from wah_server.models.enums import Role
+
+KNOWN_SCOPES = frozenset(
+    {
+        "hooks:offshoot",
+        "proxy:work",
+        "projects:read",
+        "admin:read",
+        "admin:backup",
+    }
+)
+ALL_ROLES = frozenset(Role)
+
+
+@dataclass(frozen=True)
+class Rule:
+    roles: frozenset[Role] = frozenset()
+    scopes: frozenset[str] = frozenset()  # an API key needs at least one of these
+    any_key: bool = False  # any valid API key may use it
+
+
+ADMIN_ONLY = Rule(roles=frozenset({Role.ADMIN}))
+
+CAPABILITIES: dict[str, Rule] = {
+    "me": Rule(roles=ALL_ROLES, any_key=True),
+    "session.self": Rule(roles=ALL_ROLES),
+    "users.manage": ADMIN_ONLY,
+    "api_keys.manage": ADMIN_ONLY,
+    "workstations.manage": ADMIN_ONLY,
+    "audit.read": ADMIN_ONLY,
+    "admin.read": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:read"})),
+    "admin.backup": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
+}
+
+# The only things a user who must change their password may do.
+ALLOWED_BEFORE_PASSWORD_CHANGE = frozenset({"me", "session.self"})
+
+
+def is_allowed(principal: Principal, capability: str) -> bool:
+    rule = CAPABILITIES[capability]
+    if principal.is_user:
+        return principal.role in rule.roles
+    return rule.any_key or bool(rule.scopes & principal.scopes)
+
+
+def check(principal: Principal, capability: str) -> None:
+    """Raise 403 unless the principal may use the capability."""
+    if principal.must_change_password and capability not in ALLOWED_BEFORE_PASSWORD_CHANGE:
+        raise AppError(403, "password_change_required", "Change your password first.")
+    if not is_allowed(principal, capability):
+        raise AppError(403, "forbidden", "Not allowed.", {"required": capability})

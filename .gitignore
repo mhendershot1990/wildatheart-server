@@ -1,0 +1,24 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Local data — never commit databases, backups or secrets
+*.db
+*.db-wal
+*.db-shm
+*.db.zst
+.env
+var/
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# macOS
+.DS_Store
