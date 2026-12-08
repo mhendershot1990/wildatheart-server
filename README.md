@@ -37,6 +37,21 @@ python3 scripts/check_size.py
 
 Settings are `WAH_*` environment variables or a `.env` file — see [`.env.example`](.env.example).
 
+## Menu bar app
+
+`wah-menubar` shows the server's status in the macOS menu bar of the server Mac (🟢 / 🟡 backup failed or over 2 h old / 🔴 server unreachable or DB check failing), with **Back up now**, **Show logs**, **Restart server** and notifications when the status changes. It is an optional extra (`rumps`, `truststore`), macOS only.
+
+On the server Mac, as the admin user (not `_wahdb`):
+
+1. Create an API key in the admin API: kind `menubar`, scopes `admin:read` + `admin:backup`.
+2. Install with the extra (`uv sync --extra menubar`), then run:
+   ```bash
+   /opt/wah/current/.venv/bin/wah-menubar install
+   ```
+   It asks for the key, stores it in the login Keychain (service `wah-menubar`), writes `~/Library/LaunchAgents/com.wildatheart.wah-menubar.plist` and loads it. The app then starts at every login.
+
+It talks to `https://wah-db.local` (override with `WAH_MENUBAR_URL`, e.g. `http://127.0.0.1:8000` in development; set it before `install` to bake it into the LaunchAgent) and trusts Caddy's CA through the macOS trust store. Run `wah-menubar` with no arguments to start it by hand. Its own log: `~/Library/Logs/wah-menubar.log`.
+
 ## Layout
 
 ```
@@ -48,5 +63,6 @@ src/wah_server/
   db/         engine, PRAGMAs, migrations helpers, server lock
   backup/     snapshot, retention, restore
   cli/        wah-server commands
+  menubar/    wah-menubar status app (rumps UI in app.py only)
 migrations/   Alembic
 ```
