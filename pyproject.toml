@@ -14,8 +14,15 @@ dependencies = [
     "uvicorn>=0.56.0",
 ]
 
+[project.optional-dependencies]
+menubar = [
+    "rumps>=0.4.0; sys_platform == 'darwin'",
+    "truststore>=0.10.5",
+]
+
 [project.scripts]
 wah-server = "wah_server.cli:main"
+wah-menubar = "wah_server.menubar:main"
 
 [build-system]
 requires = ["uv_build>=0.9.25,<0.10.0"]
@@ -72,6 +79,8 @@ max-nested-blocks = 3
 "tests/**" = ["S101", "S105", "S106", "PLR0913", "ARG"]
 "migrations/**" = ["ALL"]
 "scripts/**" = ["T201"]
+# S603 flags every subprocess call; the menu bar app only runs fixed /usr/bin tools, argv lists.
+"src/wah_server/menubar/**" = ["S603"]
 
 [tool.wah.size]
 max_file_lines = 300
