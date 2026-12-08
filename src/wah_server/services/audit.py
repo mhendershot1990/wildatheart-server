@@ -1,7 +1,7 @@
 """Audit rows, written inside the same transaction as the change they describe."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date
 from enum import Enum
 from typing import Any
 
@@ -31,7 +31,7 @@ class Change:
 def _jsonable(value: Any) -> Any:
     if isinstance(value, Enum):
         return value.value
-    if isinstance(value, datetime):
+    if isinstance(value, date):  # datetime is a date too
         return value.isoformat()
     return value
 
