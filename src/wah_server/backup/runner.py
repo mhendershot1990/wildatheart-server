@@ -1,7 +1,10 @@
 """`wah-server backup run`: snapshot → verify → compress → copy to NAS → manifest → prune."""
 
+import fcntl
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -63,7 +66,24 @@ def prune(settings: Settings, now: datetime) -> list[str]:
     return removed
 
 
+@contextmanager
+def exclusive(settings: Settings) -> Iterator[None]:
+    """One backup at a time across processes (hourly launchd job vs. "Back up now")."""
+    settings.backup_staging_dir.mkdir(parents=True, exist_ok=True)
+    with (settings.backup_staging_dir / "backup.lock").open("w") as lock_file:
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise files.BackupError("another backup is already running") from exc
+        yield
+
+
 def run_backup(settings: Settings, kind: Kind = "hourly") -> BackupRecord:
+    with exclusive(settings):
+        return _run_backup(settings, kind)
+
+
+def _run_backup(settings: Settings, kind: Kind) -> BackupRecord:
     now = datetime.now(UTC)
     state = replace(read_state(settings.backup_state_path), last_attempt_at=now.isoformat())
     try:
