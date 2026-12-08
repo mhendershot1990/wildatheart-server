@@ -10,7 +10,8 @@ Requires [uv](https://docs.astral.sh/uv/) (the pinned version in `pyproject.toml
 uv sync                                   # install exactly what uv.lock says
 uv run wah-server migrate                 # create/upgrade var/wah.db
 uv run wah-server create-admin --username you
-uv run wah-server serve                   # http://127.0.0.1:8000/api/v1/docs
+uv run wah-server serve                   # admin pages: http://127.0.0.1:8000/admin
+                                          # API docs:    http://127.0.0.1:8000/api/v1/docs
 ```
 
 ## Check before pushing (CI runs the same)
@@ -39,11 +40,11 @@ Settings are `WAH_*` environment variables or a `.env` file — see [`.env.examp
 
 ## Menu bar app
 
-`wah-menubar` shows the server's status in the macOS menu bar of the server Mac (🟢 / 🟡 backup failed or over 2 h old / 🔴 server unreachable or DB check failing), with **Back up now**, **Show logs**, **Restart server** and notifications when the status changes. It is an optional extra (`rumps`, `truststore`), macOS only.
+`wah-menubar` shows the server's status in the macOS menu bar of the server Mac (🟢 / 🟡 backup failed or over 2 h old / 🔴 server unreachable or DB check failing), with **Open admin UI** (`/admin`), **Back up now**, **Show logs**, **Restart server** and notifications when the status changes. It is an optional extra (`rumps`, `truststore`), macOS only.
 
 On the server Mac, as the admin user (not `_wahdb`):
 
-1. Create an API key in the admin API: kind `menubar`, scopes `admin:read` + `admin:backup`.
+1. Create an API key on the admin pages (`/admin/api-keys`): kind `menubar`, scopes `admin:read` + `admin:backup`.
 2. `deploy.sh` installs releases with the extra already (`uv sync --extra menubar` for a dev checkout), so just run:
    ```bash
    /opt/wah/current/.venv/bin/wah-menubar install
@@ -61,6 +62,7 @@ Releases are git tags `vX.Y.Z` matching the `pyproject.toml` version `X.Y.Z`. Pu
 ```
 src/wah_server/
   api/        HTTP routers (validate, authorize, call one service)
+  admin_ui/   server-rendered admin pages at /admin (cookie session + CSRF, Jinja2, no JS)
   auth/       passwords, tokens, permission table, who-is-calling
   services/   all business logic and writes, one transaction each, audited
   models/     SQLAlchemy tables      schemas/  request/response models

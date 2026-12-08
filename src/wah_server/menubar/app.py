@@ -56,7 +56,7 @@ class MenuBarApp(rumps.App):
             item.title = getattr(text, name)
 
     def open_admin(self, _sender: object) -> None:
-        actions.open_url(f"{self.client.base_url}/api/v1/docs")
+        actions.open_url(f"{self.client.base_url}/admin")
 
     def back_up_now(self, _sender: object) -> None:
         threading.Thread(target=self._request_backup, daemon=True).start()
