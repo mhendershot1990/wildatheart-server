@@ -14,7 +14,7 @@ from wah_server.models import Camera, Project, Roll, RollStatus, ShootDay
 from wah_server.schemas.rolls import RollCreate, RollUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
-from wah_server.services.projects import ensure_active
+from wah_server.services.project_guard import ensure_active
 
 AUDITED_FIELDS = [
     "project_uuid",

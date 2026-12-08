@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Path profiles{% endblock %}
+{% block content %}
+<h1>Path profiles</h1>
+<p class="hint">Where each kind of file is written, relative to the project root. These are the studio-wide defaults; a project can override any of them. Variables: <code>{project_code} {day} {camera} {roll} {clip} {preset} {timeline} {user} {date} {asset_type} {ext}</code>, and <code>{version}</code> in file names only (allocated by the server).</p>
+<table>
+  <thead><tr><th>Key</th><th>Label</th><th>Asset type</th><th>Folder</th><th>File name</th><th>Tools</th><th></th></tr></thead>
+  <tbody>
+  {% for p in profiles %}
+    <tr>
+      <td><code>{{ p.key }}</code></td>
+      <td>{{ p.label }}</td>
+      <td><code>{{ p.asset_type_key }}</code></td>
+      <td><code>{{ p.folder_template }}</code></td>
+      <td>{% if p.filename_template %}<code>{{ p.filename_template }}</code>{% else %}<span class="hint">source name</span>{% endif %}</td>
+      <td>{{ p.app.value }}</td>
+      <td><a href="/admin/path-profiles/{{ p.uuid }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add a path profile</h2>
+<form method="post" action="/admin/path-profiles" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,64}" required></label>
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Asset type
+    <select name="asset_type">
+      {% for t in asset_types %}<option value="{{ t.key }}" {% if values.asset_type == t.key %}selected{% endif %}>{{ t.label }} ({{ t.key }})</option>{% endfor %}
+    </select>
+  </label>
+  <label>Folder template <input name="folder_template" value="{{ values.folder_template }}" placeholder="Editorial/Exports/{timeline}" required></label>
+  <label>File name template <input name="filename_template" value="{{ values.filename_template }}" placeholder="{project_code}_{timeline}_v{version}.{ext}"></label>
+  <label>Version digits <input name="version_padding" type="number" min="1" max="6" value="{{ values.version_padding }}"></label>
+  <label>Offered in
+    <select name="app">
+      {% for a in apps %}<option value="{{ a.value }}" {% if values.app == a.value %}selected{% endif %}>{{ a.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Add</button>
+</form>
+{% endblock %}

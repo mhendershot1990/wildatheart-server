@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Asset types{% endblock %}
+{% block content %}
+<h1>Asset types</h1>
+<p class="hint">Every file the system tracks has one asset type. <code>ocf</code> and <code>proxy</code> are built in. Archived types can't be given to new files; files that already have them keep them.</p>
+<table>
+  <thead><tr><th>Key</th><th>Label</th><th>Description</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for t in asset_types %}
+    <tr>
+      <td><code>{{ t.key }}</code></td>
+      <td>{{ t.label }}</td>
+      <td>{{ t.description or "" }}</td>
+      <td>{% if t.is_system %}built in{% elif t.archived_at %}archived {{ t.archived_at | when }}{% else %}active{% endif %}</td>
+      <td>{% if not t.is_system %}<a href="/admin/asset-types/{{ t.uuid }}">Edit</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add an asset type</h2>
+<form method="post" action="/admin/asset-types" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <p class="hint">The key is permanent: lowercase letters, digits and <code>_</code>, e.g. <code>podcast_audio</code>.</p>
+  <button type="submit">Add</button>
+</form>
+{% endblock %}

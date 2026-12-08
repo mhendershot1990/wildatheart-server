@@ -12,6 +12,8 @@ from wah_server.models import Project, ProjectStatus, Roll, RollStatus
 from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
+from wah_server.services.path_profiles import sync_project_ocf
+from wah_server.services.project_guard import ensure_active
 
 AUDITED_FIELDS = [
     "code",
@@ -30,17 +32,6 @@ AUDITED_FIELDS = [
 class ProjectSummary:
     project: Project
     rolls_by_status: dict[RollStatus, int]
-
-
-def ensure_active(project: Project) -> None:
-    """Archived (or deleted) projects are read-only: 409 on any edit to them or their children."""
-    if project.status is not ProjectStatus.ACTIVE:
-        raise AppError(
-            409,
-            "project_not_active",
-            f"Project {project.code} is {project.status.value} and can't be changed.",
-            {"project": project.uuid, "status": project.status.value},
-        )
 
 
 def list_projects(
@@ -79,6 +70,7 @@ def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
     db.flush()
     after = audit.snapshot(project, AUDITED_FIELDS)
     audit.record(db, actor, "project.create", project, audit.Change(after=after))
+    sync_project_ocf(db, actor, project)
     return project
 
 
@@ -96,6 +88,8 @@ def update_project(
     # Raising required_copies will need recompute_* once files exist (phase 3).
     change = audit.diff(before, audit.snapshot(project, AUDITED_FIELDS))
     audit.record(db, actor, "project.update", project, change)
+    if "destination_template" in (change.after or {}):
+        sync_project_ocf(db, actor, project)
     return project
 
 

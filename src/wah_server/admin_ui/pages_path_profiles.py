@@ -1,0 +1,108 @@
+"""Studio-wide path profiles: list, add, edit, archive (dev-docs/02 path_profiles)."""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+
+from wah_server.admin_ui.rendering import build, record_version, render, text, values
+from wah_server.admin_ui.session import UiPost, UiUser, form, page
+from wah_server.db.engine import transaction
+from wah_server.errors import AppError
+from wah_server.models import PathProfile, ProfileApp
+from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
+from wah_server.services import asset_types, path_profiles
+from wah_server.services.common import get_by_uuid
+
+router = APIRouter(prefix="/path-profiles")
+Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
+ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
+TEMPLATE_FIELDS = ["label", "folder_template", "filename_template", "version_padding", "app"]
+CREATE_FIELDS = ["key", "asset_type", *TEMPLATE_FIELDS]
+
+
+def _clean(fields: dict[str, Any]) -> dict[str, Any]:
+    """An empty file name template means "none"."""
+    if fields.get("filename_template") == "":
+        fields["filename_template"] = None
+    return fields
+
+
+def _choices() -> dict[str, Any]:
+    with transaction(write=False) as db:
+        types = asset_types.list_asset_types(db)
+    return {"asset_types": types, "apps": list(ProfileApp)}
+
+
+def _list_page(
+    request: Request, me: UiUser, context: dict[str, Any] | None = None, status: int = 200
+) -> HTMLResponse:
+    with transaction(write=False) as db:
+        rows = path_profiles.list_global_profiles(db)
+    defaults = {"version_padding": "3", "app": ProfileApp.ANY.value}
+    full = {"profiles": rows, "values": defaults, **_choices(), **(context or {})}
+    return render(request, "path_profiles.html", me, full, status)
+
+
+def _edit_page(
+    request: Request, me: UiUser, uuid: str, context: dict[str, Any], status: int = 200
+) -> HTMLResponse:
+    with transaction(write=False) as db:
+        profile = get_by_uuid(db, PathProfile, uuid)
+    defaults = {
+        "label": profile.label,
+        "folder_template": profile.folder_template,
+        "filename_template": profile.filename_template or "",
+        "version_padding": str(profile.version_padding),
+        "app": profile.app.value,
+        "version": str(profile.version),
+    }
+    full = {"profile": profile, "values": defaults, "apps": list(ProfileApp), **context}
+    return render(request, "path_profile_edit.html", me, full, status)
+
+
+@router.get("")
+def list_profiles(request: Request, me: Manager) -> HTMLResponse:
+    return _list_page(request, me)
+
+
+@router.post("")
+def create_profile(request: Request, post: ManagerPost) -> HTMLResponse:
+    fields = _clean(values(post.form, CREATE_FIELDS))
+    try:
+        data = build(PathProfileCreate, fields)
+        with transaction(write=True) as db:
+            created = path_profiles.create_profile(db, post.user.actor, data)
+    except AppError as error:
+        return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
+    return _list_page(request, post.user, {"notice": f"Added {created.key}."})
+
+
+@router.get("/{uuid}")
+def edit_profile(request: Request, uuid: str, me: Manager) -> HTMLResponse:
+    return _edit_page(request, me, uuid, {})
+
+
+@router.post("/{uuid}")
+def update_profile(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
+    fields = _clean(values(post.form, [*TEMPLATE_FIELDS, "version"]))
+    try:
+        version = record_version(fields.pop("version"))
+        data = build(PathProfileUpdate, fields)
+        with transaction(write=True) as db:
+            path_profiles.update_profile(db, post.user.actor, uuid, data, version)
+    except AppError as error:
+        context = {"error": error, "values": {**fields, "version": text(post.form, "version")}}
+        return _edit_page(request, post.user, uuid, context, error.status)
+    return _edit_page(request, post.user, uuid, {"notice": "Saved."})
+
+
+@router.post("/{uuid}/archive")
+def archive_profile(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
+    try:
+        version = record_version(text(post.form, "version"))
+        with transaction(write=True) as db:
+            path_profiles.archive_profile(db, post.user.actor, uuid, version)
+    except AppError as error:
+        return _edit_page(request, post.user, uuid, {"error": error}, error.status)
+    return _edit_page(request, post.user, uuid, {"notice": "Archived."})

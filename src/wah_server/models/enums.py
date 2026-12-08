@@ -46,3 +46,20 @@ class CardFormat(StrEnum):
     BRAW = "braw"
     CANON = "canon"
     GENERIC = "generic"
+
+
+class ProfileApp(StrEnum):
+    """Which tools offer a path profile (dev-docs/02 path_profiles)."""
+
+    LAUNCHER = "launcher"
+    RESOLVE = "resolve"
+    ANY = "any"
+
+
+class AssetStatus(StrEnum):
+    """A tool output's life: reserved by /paths/resolve, then written or failed."""
+
+    RESERVED = "reserved"
+    WRITTEN = "written"
+    FAILED = "failed"
+    DELETED = "deleted"
