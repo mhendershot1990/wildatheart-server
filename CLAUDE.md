@@ -39,3 +39,14 @@ Exemptions are rare and need a reason a reviewer would accept: `# size: allow <r
 - One module per responsibility; a module over ~250 lines is a sign it has two.
 
 For the full rulebook and the refactoring playbook, use the `clean-code` skill (`/clean-code` reviews your current changes).
+
+## Git workflow
+
+`main` is protected (PR + green CI, linear history). Design: `../dev-docs/09-ci-cd.md`.
+
+- **Never commit on `main`.** Start each task from fresh `origin/main` on a branch: `git fetch origin && git switch -c <type>/<short-name> origin/main` (`feat/`, `fix/`, `chore/`, `docs/`, `refactor/`). If another task already has a branch or worktree, don't touch it.
+- Commit at each working step. Conventional Commit subject (`feat: add roll import`), body says why. Never commit secrets, `.env`, databases or build output.
+- Before pushing, run what CI runs: `uv lock --check && uv run ruff check . && uv run ruff format --check . && python3 scripts/check_size.py && uv run pyright && uv run pytest`.
+- When the task is done: `git push -u origin HEAD`, then `gh pr create` with a summary and how it was tested. The user merges; don't merge PRs yourself.
+- If CI fails on your PR, fix it on the same branch with a new commit. Never force-push a branch someone else has reviewed.
+- **Never** create, move or delete tags, create GitHub Releases, or push to `main`. Releasing happens only through `/deploy-server`, started by the user.
