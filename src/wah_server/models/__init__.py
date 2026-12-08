@@ -23,6 +23,8 @@ from wah_server.models.enums import (
     Role,
     RollStatus,
     Severity,
+    SoftwarePackage,
+    SoftwareStatus,
     WorkstationOS,
 )
 from wah_server.models.identity import ApiKey, AuthSession, User, Workstation
@@ -30,6 +32,7 @@ from wah_server.models.issues import OffloadIssue, TransferEvent
 from wah_server.models.media import Clip, FileCopy, MediaFile
 from wah_server.models.offloads import ManifestLine, Offload, OffloadDestination, UploadPage
 from wah_server.models.projects import Camera, Project, Roll, ShootDay
+from wah_server.models.software import SoftwareRelease
 
 __all__ = [
     "ApiKey",
@@ -69,6 +72,9 @@ __all__ = [
     "RollStatus",
     "Severity",
     "ShootDay",
+    "SoftwarePackage",
+    "SoftwareRelease",
+    "SoftwareStatus",
     "TransferEvent",
     "UploadPage",
     "User",

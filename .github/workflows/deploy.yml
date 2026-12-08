@@ -168,6 +168,12 @@ jobs:
           else
             sudo -n "$DEPLOY_SH" rollback --strategy "$STRATEGY"
           fi
+      - name: Sync launcher/plugin builds to the NAS
+        # dev-docs/07: new builds still need promoting in the admin UI. A failed sync is
+        # reported but never fails the deploy.
+        if: env.ACTION == 'deploy' && success()
+        continue-on-error: true
+        run: sudo -n "$DEPLOY_SH" software-sync
       - name: Status
         if: always()
         run: sudo -n "$DEPLOY_SH" status

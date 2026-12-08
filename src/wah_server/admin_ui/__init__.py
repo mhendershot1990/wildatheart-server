@@ -17,6 +17,7 @@ from wah_server.admin_ui import (
     pages_dashboard,
     pages_keys,
     pages_path_profiles,
+    pages_software,
     pages_users,
     pages_workstations,
 )
@@ -38,6 +39,7 @@ for module in (
     pages_workstations,
     pages_asset_types,
     pages_path_profiles,
+    pages_software,
     pages_audit,
 ):
     router.include_router(module.router, prefix="/admin")

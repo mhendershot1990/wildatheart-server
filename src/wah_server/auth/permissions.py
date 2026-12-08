@@ -50,6 +50,10 @@ CAPABILITIES: dict[str, Rule] = {
     "offloads.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     "issues.accept": Rule(roles=PRODUCERS),
     "clips.edit": Rule(roles=PRODUCERS | {Role.EDITOR}),
+    # Software distribution (dev-docs/07): any user or tool may ask what to install.
+    "software.read": Rule(roles=ALL_ROLES, any_key=True),
+    "software.sync": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
+    "software.manage": ADMIN_ONLY,
     "issues.ignore": ADMIN_ONLY,
     # wah-copyd events and transfer-log/clip-metadata uploads, sent by the launcher.
     "transfer.report": Rule(

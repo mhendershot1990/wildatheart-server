@@ -18,6 +18,7 @@ from wah_server.api.v1 import (
     projects,
     rolls,
     shoot_metadata,
+    software,
     system,
 )
 
@@ -39,5 +40,6 @@ for module in (
     issues,
     admin_transfers,
     clips,
+    software,
 ):
     router.include_router(module.router)

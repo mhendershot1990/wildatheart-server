@@ -181,3 +181,16 @@ class Resolution(StrEnum):
     ACCEPTED = "accepted"
     IGNORED = "ignored"
     AUTO_CLEARED = "auto_cleared"
+
+
+class SoftwarePackage(StrEnum):
+    """Builds the server publishes to the NAS for workstations (dev-docs/07)."""
+
+    LAUNCHER = "launcher"
+    RESOLVE_PLUGIN = "resolve_plugin"
+
+
+class SoftwareStatus(StrEnum):
+    AVAILABLE = "available"
+    PROMOTED = "promoted"
+    RETIRED = "retired"
