@@ -29,6 +29,7 @@ class Rule:
 
 
 ADMIN_ONLY = Rule(roles=frozenset({Role.ADMIN}))
+PRODUCERS = frozenset({Role.PRODUCER, Role.ADMIN})
 
 CAPABILITIES: dict[str, Rule] = {
     "me": Rule(roles=ALL_ROLES, any_key=True),
@@ -39,6 +40,9 @@ CAPABILITIES: dict[str, Rule] = {
     "audit.read": ADMIN_ONLY,
     "admin.read": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:read"})),
     "admin.backup": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
+    "projects.read": Rule(roles=ALL_ROLES, scopes=frozenset({"projects:read"})),
+    "projects.manage": Rule(roles=PRODUCERS),
+    "shoot_metadata.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
 }
 
 # The only things a user who must change their password may do.
