@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Workstations{% endblock %}
+{% block content %}
+<h1>Workstations</h1>
+<table>
+  <thead><tr><th>Name</th><th>Hostname</th><th>OS</th><th>NAS mount</th><th>Render node</th><th>Last seen</th><th></th></tr></thead>
+  <tbody>
+  {% for w in workstations %}
+    <tr>
+      <td>{{ w.display_name }}</td>
+      <td><code>{{ w.hostname }}</code></td>
+      <td>{{ w.os.value }}</td>
+      <td><code>{{ w.nas_mount_path }}</code></td>
+      <td>{{ "yes" if w.is_render_node else "no" }}</td>
+      <td>{{ w.last_seen_at | when }}</td>
+      <td><a href="/admin/workstations/{{ w.uuid }}">Edit</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="hint">No workstations registered yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Register a workstation</h2>
+<form method="post" action="/admin/workstations" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Hostname <input name="hostname" value="{{ values.hostname }}" required></label>
+  <label>Display name <input name="display_name" value="{{ values.display_name }}" required></label>
+  <label>OS
+    <select name="os">
+      {% for system in systems %}<option value="{{ system.value }}" {% if values.os == system.value %}selected{% endif %}>{{ system.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>NAS mount path <input name="nas_mount_path" value="{{ values.nas_mount_path }}" required></label>
+  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node</label>
+  <button type="submit">Register</button>
+</form>
+{% endblock %}

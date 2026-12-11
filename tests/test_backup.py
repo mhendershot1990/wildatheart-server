@@ -33,7 +33,7 @@ def test_backup_writes_verified_file_manifest_and_state() -> None:
     assert manifest.read_manifest(get_settings().backup_dir) == [record]
     state = read_state(get_settings().backup_state_path)
     assert state.last_ok is True and state.last_file == record.file
-    assert not list(get_settings().backup_staging_dir.iterdir())
+    assert not list(get_settings().backup_staging_dir.glob("wah-*"))  # nothing left pending
 
 
 def test_unreachable_nas_keeps_backup_pending_then_pushes_it(
@@ -60,6 +60,15 @@ def test_restore_test_reports_counts_and_detects_damage() -> None:
         f.write(b"corruption")
     with pytest.raises(files.BackupError, match="checksum"):
         restore.restore_test(get_settings(), _backup_path(record))
+
+
+def test_only_one_backup_runs_at_a_time() -> None:
+    with (
+        runner.exclusive(get_settings()),
+        pytest.raises(files.BackupError, match="already running"),
+    ):
+        runner.run_backup(get_settings(), "manual")
+    runner.run_backup(get_settings(), "manual")  # free again afterwards
 
 
 def test_restore_refuses_while_server_holds_the_lock() -> None:

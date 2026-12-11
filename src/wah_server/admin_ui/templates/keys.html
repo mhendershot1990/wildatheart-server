@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}API keys{% endblock %}
+{% block content %}
+<h1>API keys</h1>
+<table>
+  <thead><tr><th>Prefix</th><th>Name</th><th>Kind</th><th>Scopes</th><th>Workstation</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for k in keys %}
+    <tr>
+      <td><code>{{ k.key_prefix }}</code></td>
+      <td>{{ k.name }}</td>
+      <td>{{ k.kind.value }}</td>
+      <td>{{ k.scopes | join(", ") }}</td>
+      <td>{{ k.workstation.display_name if k.workstation else "any" }}</td>
+      <td>{{ k.last_used_at | when }}</td>
+      <td>{{ k.expires_at | when }}</td>
+      <td>{% if k.revoked_at %}<span class="bad">revoked</span>{% else %}active{% endif %}</td>
+      <td>{% if not k.revoked_at %}<a href="/admin/api-keys/{{ k.uuid }}/revoke">Revoke…</a>{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="9" class="hint">No API keys yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Create a key</h2>
+<form method="post" action="/admin/api-keys" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Name <input name="name" value="{{ values.name }}" required></label>
+  <label>Kind
+    <select name="kind">
+      {% for kind in kinds %}<option value="{{ kind.value }}" {% if values.kind == kind.value %}selected{% endif %}>{{ kind.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <fieldset>
+    <legend>Scopes</legend>
+    {% for scope in known_scopes %}
+    <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" {% if scope in scopes %}checked{% endif %}> {{ scope }}</label>
+    {% endfor %}
+  </fieldset>
+  <label>Bound to workstation
+    <select name="workstation_uuid">
+      <option value="">Any (not bound)</option>
+      {% for w in workstations %}<option value="{{ w.uuid }}" {% if values.workstation_uuid == w.uuid %}selected{% endif %}>{{ w.display_name }} ({{ w.hostname }})</option>{% endfor %}
+    </select>
+  </label>
+  <label>Expires on (optional; stops working at 00:00 UTC that day) <input name="expires_on" type="date" value="{{ values.expires_on }}"></label>
+  <button type="submit">Create key</button>
+</form>
+{% endblock %}

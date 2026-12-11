@@ -3,12 +3,13 @@
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Query, Request
 
 from wah_server.auth import permissions
 from wah_server.auth.principal import Principal
 from wah_server.auth.resolve import RequestInfo, apply_touch, needs_touch, resolve, unauthenticated
 from wah_server.db.engine import transaction
+from wah_server.services.common import PageRequest
 
 
 def request_info(
@@ -29,11 +30,8 @@ def bearer_token(authorization: Annotated[str | None, Header()] = None) -> str:
     return token.strip()
 
 
-def current_principal(
-    request: Request,
-    token: Annotated[str, Depends(bearer_token)],
-    info: Annotated[RequestInfo, Depends(request_info)],
-) -> Principal:
+def authenticate(request: Request, token: str, info: RequestInfo) -> Principal:
+    """Resolve a session token or API key, slide/touch it, and remember who is calling."""
     with transaction(write=False) as db:
         principal, touch = resolve(db, token, info)
     if needs_touch(touch):
@@ -41,6 +39,14 @@ def current_principal(
             apply_touch(db, touch)
     request.state.principal = principal
     return principal
+
+
+def current_principal(
+    request: Request,
+    token: Annotated[str, Depends(bearer_token)],
+    info: Annotated[RequestInfo, Depends(request_info)],
+) -> Principal:
+    return authenticate(request, token, info)
 
 
 def require(capability: str) -> Callable[..., Principal]:
@@ -63,3 +69,10 @@ def if_match(if_match: Annotated[str | None, Header()] = None) -> int | None:
         return int(if_match.strip('"W/'))
     except ValueError:
         return None
+
+
+def page_request(
+    limit: Annotated[int, Query(ge=1, le=500)] = 100, cursor: str | None = None
+) -> PageRequest:
+    """`?limit=&cursor=` for list endpoints (dev-docs/04 Pagination)."""
+    return PageRequest(limit=limit, cursor=cursor)

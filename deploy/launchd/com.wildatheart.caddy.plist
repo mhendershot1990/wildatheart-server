@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Caddy: HTTPS on :443 in front of wah-server (dev-docs/07). Runs as root to bind :443;
+     HOME keeps its internal CA in /var/root/Library/Application Support/Caddy. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.wildatheart.caddy</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/caddy</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/usr/local/etc/caddy/Caddyfile</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/var/root</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>/Library/Logs/WildAtHeart/caddy-run.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/WildAtHeart/caddy-run.log</string>
+</dict>
+</plist>

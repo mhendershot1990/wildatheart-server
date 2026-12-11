@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<section>
+  <h2>Server</h2>
+  <dl class="facts">
+    <dt>Database</dt><dd>{% if summary.db_ok %}<span class="ok">OK</span>{% else %}<span class="bad">Error</span>{% endif %}</dd>
+    <dt>Version</dt><dd>{{ summary.version }}</dd>
+    <dt>Schema</dt><dd><code>{{ summary.schema_revision or "none" }}</code></dd>
+    <dt>Up since</dt><dd>{{ summary.started_at | when }}</dd>
+    <dt>Active users</dt><dd>{{ summary.active_users }}</dd>
+    <dt>Active API keys</dt><dd>{{ summary.active_api_keys }}</dd>
+    <dt>Workstations</dt><dd>{{ summary.workstations }}</dd>
+  </dl>
+</section>
+<section>
+  <h2>Backups</h2>
+  <dl class="facts">
+    <dt>Last backup</dt><dd>{{ summary.last_backup_at | when }}</dd>
+    <dt>Last result</dt>
+    <dd>
+      {% if summary.last_backup_ok is none %}No backup yet
+      {% elif summary.last_backup_ok %}<span class="ok">OK</span>
+      {% else %}<span class="bad">Failed</span>: {{ summary.last_backup_error }}{% endif %}
+    </dd>
+  </dl>
+  {% if can_back_up %}
+  <form method="post" action="/admin/backups">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Back up now</button>
+  </form>
+  {% endif %}
+  {% if backups %}
+  <table>
+    <thead><tr><th>Created</th><th>Kind</th><th>File</th><th class="num">Size</th><th>Schema</th></tr></thead>
+    <tbody>
+    {% for b in backups %}
+      <tr><td>{{ b.created | when }}</td><td>{{ b.kind }}</td><td><code>{{ b.file }}</code></td><td class="num">{{ b.bytes | filesizeformat }}</td><td><code>{{ b.schema_rev or "—" }}</code></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">No backups in the manifest yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

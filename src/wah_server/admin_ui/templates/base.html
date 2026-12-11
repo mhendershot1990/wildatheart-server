@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}Admin{% endblock %} · wah-server</title>
+  <link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/admin">wah-server admin</a>
+    {% if me and not me.principal.must_change_password %}
+    <nav>
+      <a href="/admin">Dashboard</a>
+      <a href="/admin/users">Users</a>
+      <a href="/admin/api-keys">API keys</a>
+      <a href="/admin/workstations">Workstations</a>
+      <a href="/admin/audit">Audit log</a>
+    </nav>
+    {% endif %}
+    {% if me %}
+    <form method="post" action="/admin/logout" class="logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <span class="who">{{ me.actor.label }}</span>
+      <button type="submit" class="link">Log out</button>
+    </form>
+    {% endif %}
+  </header>
+  <main>
+    {% if error %}
+    <p class="message error" role="alert">
+      {{ error.message }}
+      {% if error.code == "stale_version" %}<a href="">Reload the page</a> to see the latest version, then make your change again.{% endif %}
+    </p>
+    {% endif %}
+    {% if notice %}<p class="message notice" role="status">{{ notice }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

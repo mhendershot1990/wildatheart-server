@@ -37,7 +37,7 @@ def error_response(request: Request, error: AppError) -> JSONResponse:
 
 
 # Starlette types every handler as (Request, Exception); each is registered for one type only.
-async def _app_error(request: Request, exc: Exception) -> JSONResponse:
+async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     return error_response(request, cast(AppError, exc))
 
 
@@ -50,9 +50,11 @@ async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:
     http = cast(StarletteHTTPException, exc)
-    codes = {404: "not_found", 405: "method_not_allowed"}
+    codes = {401: "unauthenticated", 404: "not_found", 405: "method_not_allowed"}
     error = AppError(http.status_code, codes.get(http.status_code, "http_error"), str(http.detail))
-    return error_response(request, error)
+    response = error_response(request, error)
+    response.headers.update(http.headers or {})  # e.g. WWW-Authenticate for the docs login
+    return response
 
 
 async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
@@ -61,7 +63,7 @@ async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(Exception, _unexpected_error)

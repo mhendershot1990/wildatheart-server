@@ -22,3 +22,27 @@ class WorkstationOS(StrEnum):
     MACOS = "macos"
     WINDOWS = "windows"
     LINUX = "linux"
+
+
+class ProjectStatus(StrEnum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+    DELETED = "deleted"
+
+
+class RollStatus(StrEnum):
+    """Derived from the roll's offloads, files and issues (dev-docs/02 Roll lifecycle)."""
+
+    REGISTERED = "registered"
+    OFFLOADING = "offloading"
+    SECURED = "secured"
+    HAS_ISSUES = "has_issues"
+
+
+class CardFormat(StrEnum):
+    RED = "red"
+    SONY_XAVC = "sony_xavc"
+    SONY_XOCN = "sony_xocn"
+    BRAW = "braw"
+    CANON = "canon"
+    GENERIC = "generic"

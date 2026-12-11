@@ -1,0 +1,8 @@
+# Pinned server tools (dev-docs/09 "What is pinned"). install-tools.sh reads this file.
+# Update through a reviewed PR: change version and sha256 together.
+# zstd is not listed: backups use Python's built-in compression.zstd, no binary needed.
+
+[caddy]
+version = "2.11.9"
+# sha256 of caddy_<version>_mac_arm64.tar.gz from github.com/caddyserver/caddy/releases
+sha256 = "d075afc620376679a77b453399bf7ada264cab3280b2833e4ed1372abc0c1c13"

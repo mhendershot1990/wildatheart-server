@@ -1,0 +1,173 @@
+# CD: build a release from a vX.Y.Z tag, then deploy it to the server Mac after a person
+# approves the `production` environment (dev-docs/09). Also rollback / redeploy on demand:
+#   gh workflow run deploy.yml --ref vX.Y.Z -f action=rollback -f version=vX.Y.Z -f strategy=downgrade
+# Actions are pinned to full commit SHAs, like ci.yml.
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy (an existing release) or rollback"
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      version:
+        description: "Release tag vX.Y.Z (deploy: defaults to the ref; rollback: empty = previous)"
+        type: string
+        required: false
+      strategy:
+        description: "Rollback only: downgrade (keeps data) or restore (LOSES data since the backup)"
+        type: choice
+        options: [downgrade, restore]
+        default: downgrade
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.9"
+  UV_FROZEN: "1"
+
+jobs:
+  resolve:
+    name: Resolve action and version
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.resolve.outputs.action }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # production only accepts deployments from tags
+          [[ $REF_TYPE == tag ]] || { echo "::error::run this from a tag (--ref vX.Y.Z)"; exit 1; }
+          action=deploy version=$REF_NAME
+          if [[ $EVENT == workflow_dispatch ]]; then
+            action=$INPUT_ACTION
+            version=$INPUT_VERSION
+            [[ -n $version || $action == rollback ]] || version=$REF_NAME
+          fi
+          if [[ -n $version && ! $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must look like vX.Y.Z, got '$version'"
+            exit 1
+          fi
+          echo "action=$action" >>"$GITHUB_OUTPUT"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  build:
+    name: Check, build and publish the release
+    needs: resolve
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    permissions:
+      contents: write # create the GitHub Release; no other job gets this
+    env:
+      TAG: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Tag commit is on main and matches the package version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$TAG is not on main"; exit 1; }
+          grep -qx "version = \"${TAG#v}\"" pyproject.toml ||
+            { echo "::error::pyproject.toml version is not ${TAG#v}"; exit 1; }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv lock --check
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: python3 scripts/check_size.py
+      - run: uv run pyright
+      - run: uv run pytest --cov=wah_server --cov-fail-under=85
+      - name: Migrations up, check, down, up
+        env:
+          WAH_DB_PATH: ${{ runner.temp }}/release-check/wah.db
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade -1
+          uv run alembic upgrade head
+      - name: Dependency audit
+        run: |
+          uv export --no-hashes --no-emit-project --format requirements-txt > "$RUNNER_TEMP/requirements.txt"
+          uv run pip-audit --strict -r "$RUNNER_TEMP/requirements.txt"
+      - name: Build tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          name="wah-server-$TAG.tar.gz"
+          git archive --format=tar.gz -o "$RUNNER_TEMP/dist/$name" "$GITHUB_SHA" \
+            src migrations deploy alembic.ini pyproject.toml uv.lock .python-version \
+            .env.example README.md
+          cd "$RUNNER_TEMP/dist" && shasum -a 256 "$name" > "$name.sha256" && cat "$name.sha256"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+            --notes-from-tag "$RUNNER_TEMP/dist/wah-server-$TAG.tar.gz" \
+            "$RUNNER_TEMP/dist/wah-server-$TAG.tar.gz.sha256"
+
+  deploy:
+    name: ${{ needs.resolve.outputs.action }} ${{ needs.resolve.outputs.version }} on the server Mac
+    needs: [resolve, build]
+    # build is skipped for workflow_dispatch (the release already exists)
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: [self-hosted, macOS, wah-server]
+    environment: production
+    concurrency: production
+    permissions:
+      contents: read
+    env:
+      ACTION: ${{ needs.resolve.outputs.action }}
+      TAG: ${{ needs.resolve.outputs.version }}
+      STRATEGY: ${{ inputs.strategy || 'downgrade' }}
+      # The root-owned deploy.sh of the installed release (the only sudo rule _wahdeploy has).
+      DEPLOY_SH: /opt/wah/current/deploy/deploy.sh
+    steps:
+      - name: Download and verify the release tarball
+        if: env.ACTION == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/wah-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir "$dir" && cd "$dir"
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$api/tags/$TAG" -o release.json
+          count=$(plutil -extract assets raw -o - release.json)
+          for ((i = 0; i < count; i++)); do
+            name=$(plutil -extract "assets.$i.name" raw -o - release.json)
+            [[ $name == "wah-server-$TAG.tar.gz" || $name == "wah-server-$TAG.tar.gz.sha256" ]] || continue
+            id=$(plutil -extract "assets.$i.id" raw -o - release.json)
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+              "$api/assets/$id" -o "$name"
+          done
+          shasum -a 256 -c "wah-server-$TAG.tar.gz.sha256"
+          echo "TARBALL=$dir/wah-server-$TAG.tar.gz" >>"$GITHUB_ENV"
+      - name: Install
+        if: env.ACTION == 'deploy'
+        run: sudo -n "$DEPLOY_SH" install "$TAG" --tarball "$TARBALL"
+      - name: Roll back
+        if: env.ACTION == 'rollback'
+        run: |
+          if [[ -n $TAG ]]; then
+            sudo -n "$DEPLOY_SH" rollback "$TAG" --strategy "$STRATEGY"
+          else
+            sudo -n "$DEPLOY_SH" rollback --strategy "$STRATEGY"
+          fi
+      - name: Status
+        if: always()
+        run: sudo -n "$DEPLOY_SH" status

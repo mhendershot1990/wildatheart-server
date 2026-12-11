@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Key created{% endblock %}
+{% block content %}
+<h1>API key created: {{ key.name }}</h1>
+<p class="message notice"><strong>Copy this key now.</strong> It is shown only once; only its hash is stored, so it cannot be shown again. If you lose it, revoke it and create a new one.</p>
+<p class="secret"><code>{{ full_key }}</code></p>
+<dl class="facts">
+  <dt>Prefix</dt><dd><code>{{ key.key_prefix }}</code></dd>
+  <dt>Kind</dt><dd>{{ key.kind.value }}</dd>
+  <dt>Scopes</dt><dd>{{ key.scopes | join(", ") }}</dd>
+  <dt>Expires</dt><dd>{{ key.expires_at | when }}</dd>
+</dl>
+<p><a href="/admin/api-keys">Back to API keys</a></p>
+{% endblock %}
