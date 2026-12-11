@@ -55,6 +55,14 @@ class Clip(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     def roll_uuid(self) -> str:
         return self.roll.uuid
 
+    @property
+    def camera_uuid(self) -> str | None:
+        return self.roll.camera_uuid
+
+    @property
+    def shoot_day_uuid(self) -> str | None:
+        return self.roll.shoot_day_uuid
+
 
 class MediaFile(IdMixin, TimestampMixin, Base):
     """One file of a registered card. `relative_path` is its planned target, if any."""

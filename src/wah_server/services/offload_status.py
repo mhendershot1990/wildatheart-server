@@ -18,6 +18,7 @@ from wah_server.models import (
     RollStatus,
     Severity,
 )
+from wah_server.services import event_feed
 from wah_server.services.issues import open_counts
 
 S = OffloadStatus
@@ -54,6 +55,7 @@ def transition(offload: Offload, to: OffloadStatus) -> bool:
         offload.started_at = utcnow()
     if to in {S.COMPLETED, S.CANCELED}:
         offload.completed_at = utcnow()
+    event_feed.offload_changed(offload)
     return True
 
 
@@ -82,6 +84,7 @@ def recompute_roll(db: Session, roll: Roll) -> None:
         )
         .limit(1)
     )
+    was_secured = roll.status is RollStatus.SECURED
     if open_errors is not None:
         roll.status = RollStatus.HAS_ISSUES
     elif any(o.status in IN_PROGRESS for o in offloads):
@@ -91,6 +94,7 @@ def recompute_roll(db: Session, roll: Roll) -> None:
         roll.secured_at = roll.secured_at or utcnow()
     else:
         roll.status = RollStatus.REGISTERED
+    event_feed.roll_changed(db, roll, was_secured)
 
 
 def _all_files_safe(db: Session, roll: Roll) -> bool:

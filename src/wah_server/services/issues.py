@@ -16,6 +16,7 @@ from wah_server.models import (
     Resolution,
     Severity,
 )
+from wah_server.services import event_feed
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ def raise_issue(db: Session, offload: Offload, spec: IssueSpec) -> OffloadIssue:
     )
     db.add(issue)
     db.flush()
+    event_feed.issue_changed(db, issue)
     return issue
 
 
@@ -75,6 +77,7 @@ def auto_clear(db: Session, offload: Offload, kinds: set[IssueKind]) -> int:
     for issue in open_issues:
         issue.resolved_at = utcnow()
         issue.resolution = Resolution.AUTO_CLEARED
+        event_feed.issue_changed(db, issue)
     return len(open_issues)
 
 

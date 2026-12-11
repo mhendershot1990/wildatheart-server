@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.base import Base
 from wah_server.models import AuditLog
+from wah_server.services import event_feed
 from wah_server.services.common import PageRequest
 
 SECRET_FIELDS = frozenset({"password_hash", "key_hash", "token_hash"})
@@ -70,6 +71,7 @@ def record(
             ip=actor.ip,
         )
     )
+    event_feed.from_audit(db, action, entity)
 
 
 def list_entries(

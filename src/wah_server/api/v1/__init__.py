@@ -11,6 +11,7 @@ from wah_server.api.v1 import (
     auth,
     clips,
     copy_rules,
+    events,
     issues,
     offloads,
     path_profiles,
@@ -53,5 +54,6 @@ for module in (
     resolve_config,
     resolve_jobs,
     resolve_worker,
+    events,
 ):
     router.include_router(module.router)
