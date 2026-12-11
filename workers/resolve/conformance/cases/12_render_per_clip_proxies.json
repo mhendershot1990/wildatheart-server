@@ -1,6 +1,6 @@
 {
-  "name": "render one proxy per clip, preset imported, proxies linked",
-  "description": "The preset 'WAH Proxy' is missing, so its XML is imported (ImportRenderPreset) before LoadRenderPreset succeeds. Clips (including one without timecode: proxies don't need it) are laid end to end on a new render timeline D03_2026-12-10_render in the timeline bin; a new timeline starts at Resolve's default 01:00:00:00 (90000 at 25 fps). Each clip gets a single-clip render job (mode 1) marked to its range, written to TargetDir/CustomName from the caller's output path, and each output is linked back with LinkProxyMedia.",
+  "name": "render one proxy per clip at its source timecode, preset imported, proxies linked",
+  "description": "The preset 'WAH Proxy' is missing, so its XML is imported (ImportRenderPreset) before LoadRenderPreset succeeds. Each clip (including one without timecode: proxies don't need it) gets its own new render timeline D03_2026-12-10_render_<output stem> in the timeline bin, started at the clip's source timecode so the proxy carries it (LinkProxyMedia refuses a proxy whose timecode differs from its source): A001C001 at 10:00:00:00 = 36000 s x 25 = 900000, A001C002 at 10:01:00:00 = 36060 x 25 = 901500; IMG_0001 has none and keeps Resolve's default 01:00:00:00 (90000). Each timeline is rendered whole as a single-clip job (mode 1) to TargetDir/CustomName from the caller's output path, and each output is linked back with LinkProxyMedia.",
   "job": {
     "id": "job-12", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
     "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
@@ -25,21 +25,15 @@
     "status": "completed",
     "flags": {"IMG_0001": ["no_timecode"]},
     "preset_imports": ["/presets/wah_proxy.xml"],
-    "timelines": [{
-      "name": "D03_2026-12-10_render", "bin": "Timelines/D03", "start_timecode": "01:00:00:00",
-      "tracks": {
-        "video": [{"name": "V1", "items": [
-          {"clip": "A001C001", "recordFrame": 90000, "startFrame": 0, "endFrame": 249, "mediaType": null},
-          {"clip": "A001C002", "recordFrame": 90250, "startFrame": 0, "endFrame": 499, "mediaType": null},
-          {"clip": "IMG_0001", "recordFrame": 90750, "startFrame": 0, "endFrame": 99, "mediaType": null}]}],
-        "audio": [{"name": "A1", "items": []}]
-      },
-      "links": []
-    }],
+    "timelines": [
+      {"name": "D03_2026-12-10_render_A001C001", "bin": "Timelines/D03", "start_timecode": "10:00:00:00", "tracks": {"video": [{"name": "V1", "items": [{"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": null}]}], "audio": [{"name": "A1", "items": []}]}, "links": []},
+      {"name": "D03_2026-12-10_render_A001C002", "bin": "Timelines/D03", "start_timecode": "10:01:00:00", "tracks": {"video": [{"name": "V1", "items": [{"clip": "A001C002", "recordFrame": 901500, "startFrame": 0, "endFrame": 499, "mediaType": null}]}], "audio": [{"name": "A1", "items": []}]}, "links": []},
+      {"name": "D03_2026-12-10_render_IMG_0001", "bin": "Timelines/D03", "start_timecode": "01:00:00:00", "tracks": {"video": [{"name": "V1", "items": [{"clip": "IMG_0001", "recordFrame": 90000, "startFrame": 0, "endFrame": 99, "mediaType": null}]}], "audio": [{"name": "A1", "items": []}]}, "links": []}
+    ],
     "render_jobs": [
-      {"timeline": "D03_2026-12-10_render", "preset": "WAH Proxy", "mode": 1, "SelectAllFrames": false, "MarkIn": 90000, "MarkOut": 90249, "TargetDir": "{out}/proxies", "CustomName": "A001C001", "status": "Complete"},
-      {"timeline": "D03_2026-12-10_render", "preset": "WAH Proxy", "mode": 1, "SelectAllFrames": false, "MarkIn": 90250, "MarkOut": 90749, "TargetDir": "{out}/proxies", "CustomName": "A001C002", "status": "Complete"},
-      {"timeline": "D03_2026-12-10_render", "preset": "WAH Proxy", "mode": 1, "SelectAllFrames": false, "MarkIn": 90750, "MarkOut": 90849, "TargetDir": "{out}/proxies", "CustomName": "IMG_0001", "status": "Complete"}
+      {"timeline": "D03_2026-12-10_render_A001C001", "preset": "WAH Proxy", "mode": 1, "TargetDir": "{out}/proxies", "CustomName": "A001C001", "SelectAllFrames": true, "status": "Complete"},
+      {"timeline": "D03_2026-12-10_render_A001C002", "preset": "WAH Proxy", "mode": 1, "TargetDir": "{out}/proxies", "CustomName": "A001C002", "SelectAllFrames": true, "status": "Complete"},
+      {"timeline": "D03_2026-12-10_render_IMG_0001", "preset": "WAH Proxy", "mode": 1, "TargetDir": "{out}/proxies", "CustomName": "IMG_0001", "SelectAllFrames": true, "status": "Complete"}
     ],
     "proxy_links": {
       "A001C001": "{out}/proxies/A001C001.mov",

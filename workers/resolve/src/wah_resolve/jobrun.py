@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 from wah_resolve.heartbeat import Heartbeat
@@ -14,7 +15,9 @@ from wah_resolve.runner import STOPPING_ERRORS, run_step, save_project
 from wah_resolve.server import Json, Server
 from wah_resolve.server_job import to_spec
 from wah_resolve.session import ResolveSession
-from wah_resolve.spec import Job, Step
+from wah_resolve.spec import Job, RenderOutputs, Step
+
+ALLOCATED = "(path from the server)"
 
 
 @dataclass(frozen=True)
@@ -74,13 +77,20 @@ def _done(reserved: Reserved, result: StepResult, index: int) -> dict[str, list[
 
 def run_dry(run: Run) -> str | None:
     """The plan only: each step reported `skipped` with its planned actions; Resolve untouched."""
-    job = to_spec(run.detail, job_presets(run.detail, run.server, None))
+    job = _placeholder_outputs(to_spec(run.detail, job_presets(run.detail, run.server, None)))
     lines = plan_job(job)
     for index, step in enumerate(job.steps):
         run.beat.check()
         run.reporter.skipped(index, "dry run: " + "; ".join(_step_lines(lines, step.type, index)))
     run.reporter.close_items("skipped")
     return None
+
+
+def _placeholder_outputs(job: Job) -> Job:
+    """A dry run reserves nothing; the plan shows where the server would put each render."""
+    clips = {clip.id: ALLOCATED for clip in job.clips}
+    outputs = {key: RenderOutputs(clips, ALLOCATED) for key in job.render_presets}
+    return dataclasses.replace(job, outputs=outputs)
 
 
 def _step_lines(lines: list[str], step_type: str, index: int) -> list[str]:

@@ -2,7 +2,7 @@
 
 The **headless Resolve worker**: a Python library that runs "Resolve job" steps (`open_project`, `import`, `sync_audio`, `build_timeline`, `render`) inside DaVinci Resolve Studio. Design: [`dev-docs/10-resolve-jobs.md`](../../../dev-docs/10-resolve-jobs.md). Resolve is the transcoder; nothing here runs ffmpeg.
 
-This package has no job queue yet. It runs one job spec (a JSON file) against the local Resolve. The server's claim/lease API is being built separately (see [Later: the job queue](#later-the-job-queue)). The headed path (an editor's open Resolve) is a separate TypeScript implementation inside the Resolve plugin. Both run the same [conformance cases](conformance/README.md).
+Two commands: `wah-resolve-run` runs one job spec (a JSON file) against the local Resolve, and `wah-resolve-worker` claims jobs from the wah-server and runs them (see [The job loop](#the-job-loop)). The headed path (an editor's open Resolve) is a separate TypeScript implementation inside the Resolve plugin. Both run the same [conformance cases](conformance/README.md).
 
 ## Python version
 
@@ -43,6 +43,12 @@ src/wah_resolve/
   steps/            open_project, import_media, sync_audio, build_timeline, render
   runner.py         run_job: steps in order, stop at the first failing step, SaveProject
   plan.py, cli.py   --dry-run plan and the wah-resolve-run command
+  server.py         the server's worker API over urllib (claim, heartbeat, steps, items, outputs, complete)
+  server_job.py     claimed JobDetail -> job spec (item uuids become clip ids)
+  presets.py        preset XML from the server, cached; force_import when its sha256 changed
+  outputs.py        ask the server where each render goes; what to report once written
+  reporting.py      step and item reports; heartbeat.py: side-thread heartbeat, cancel
+  jobrun.py, worker.py, worker_cli.py   one claimed job; the loop; the wah-resolve-worker command
 tests/fake/         in-memory fake Resolve (recorded calls, never-edit-existing violations)
 conformance/        language-neutral JSON cases shared with the TypeScript plugin
 ```
@@ -86,7 +92,7 @@ Each step is `fn(session, job, options, state) -> StepResult`. A `StepResult` ho
 | import | `MediaPool.GetRootFolder`, `Folder.GetSubFolderList`/`GetName`, `MediaPool.AddSubFolder`, `Folder.GetClipList` + `MediaPoolItem.GetClipProperty("File Path")` to reuse clips already in the bin, `MediaPool.SetCurrentFolder`, `MediaPool.ImportMedia(paths)` |
 | sync_audio | `MediaPool.AutoSyncAudio(items, {AUDIO_SYNC_MODE, AUDIO_SYNC_CHANNEL_NUMBER, AUDIO_SYNC_RETAIN_EMBEDDED_AUDIO, AUDIO_SYNC_RETAIN_VIDEO_METADATA})` |
 | build_timeline | `Project.GetSetting("timelineFrameRate")`, `GetTimelineCount`/`GetTimelineByIndex`/`Timeline.GetName` (to pick `_v02`), `MediaPool.SetCurrentFolder` + `CreateEmptyTimeline`, `Project.SetCurrentTimeline`, `Timeline.SetStartTimecode`, `GetTrackCount`/`AddTrack`/`SetTrackName`, `GetStartFrame`, `MediaPool.AppendToTimeline([{mediaPoolItem, startFrame, endFrame, recordFrame, trackIndex, mediaType}])`, `Timeline.SetClipsLinked` |
-| render | `Project.LoadRenderPreset`; if missing (or `force_import`) `Resolve.ImportRenderPreset(file)` then `LoadRenderPreset` again; `SetCurrentTimeline`, `SetCurrentRenderMode(1)`, `SetRenderSettings({TargetDir, CustomName, SelectAllFrames \| MarkIn/MarkOut})`, `AddRenderJob`, `StartRendering([ids])`, poll `IsRenderingInProgress`, `GetRenderJobStatus`; per clip, `TimelineItem.GetStart`/`GetEnd` and `MediaPoolItem.LinkProxyMedia(output)` when `link_as_proxy` |
+| render | `Project.LoadRenderPreset`; if missing (or `force_import`) `Resolve.ImportRenderPreset(file)` then `LoadRenderPreset` again; per clip `CreateEmptyTimeline` + `SetStartTimecode(clip's Start TC)` + `AppendToTimeline`; `SetCurrentRenderMode(1)`, `SetRenderSettings({TargetDir, CustomName, SelectAllFrames})`, `AddRenderJob`, `StartRendering([ids])`, poll `IsRenderingInProgress`, `GetRenderJobStatus`; per clip, `MediaPoolItem.LinkProxyMedia(output)` when `link_as_proxy` |
 | end of job | `ProjectManager.SaveProject` |
 
 ### Rules the code follows
@@ -96,7 +102,7 @@ Each step is `fn(session, job, options, state) -> StepResult`. A `StepResult` ho
 - **Timeline**: always a new one. The name comes from the template; if it's taken, the next free `_v02`, `_v03`, …. Existing timelines are only read. The start is the earliest placed clip's timecode. Each clip's record frame is its own timecode at the timeline rate (label-aligned, half-up rounding of the frame part when the rates differ), offset by `Timeline.GetStartFrame()`. Video goes on one video track per camera, video only (`mediaType` 1), cameras in alphabetical order. A camera whose clips overlap gets an extra track (`A 2`).
   - `audio_sources: primary`, or no recorders: each video's own (synced) audio is placed with `mediaType` 2 on the audio track with the same number as its video track, then linked to the video.
   - `audio_sources: all`: each recorder's files go on their own audio tracks (`MixPre`, `Zoom`, …) at their own timecode. In this mode the video's embedded audio isn't placed.
-- **Render per clip**: the clips go end to end on a new `{name}_render` timeline (in the timeline bin), each with a single-clip render job marked to its range. A clip doesn't need timecode to get a proxy. **Per day**: renders the timeline this job built, or the newest existing version of the day timeline, whole.
+- **Render per clip**: each clip goes on its own new `{name}_render_{output stem}` timeline (in the timeline bin) that starts at the clip's source timecode (Resolve's `Start TC`, else the job's), rendered whole. A clip doesn't need timecode to get a proxy. **Per day**: renders the timeline this job built, or the newest existing version of the day timeline, whole.
 
 ## What the Resolve API couldn't do as the design assumed
 
@@ -104,7 +110,7 @@ These are gaps in the API, or behaviour the README doesn't specify and only a re
 
 1. **AutoSyncAudio reports only one Bool for the whole call.** It doesn't say which clips matched. `no_audio_match` is therefore worked out by the worker from timecode overlap, not reported by Resolve. In waveform mode the worker can't flag anything.
 2. **No control over where synced audio lands with several recorders.** `AutoSyncAudio` links audio into the video clip; the API can't put "each recorder on its own audio tracks" for a synced clip. So `all` places the recorder files themselves on per-recorder tracks, and the camera clips go on as video only. `primary` uses the synced clip's audio.
-3. **Per-clip renders need a timeline.** There's no "render this media pool clip" call, and `CustomName` only applies to a single-file render. So per-clip output uses a new `_render` timeline with `MarkIn`/`MarkOut` per job. Rendering the day timeline per clip isn't an option: cameras overlap there.
+3. **Per-clip renders need a timeline.** There's no "render this media pool clip" call, and `CustomName` only applies to a single-file render. So per-clip output uses a new `_render_…` timeline per clip. One shared timeline with `MarkIn`/`MarkOut` doesn't work: the render takes the timeline's timecode, and on Resolve 20.2 `LinkProxyMedia` refuses a proxy whose timecode (or frame rate) differs from its source clip. So each render timeline starts at its clip's timecode, and the project's timeline rate must match the footage for proxies to link. Rendering the day timeline per clip isn't an option: cameras overlap there.
 4. **Timelines can't be created in a chosen bin directly.** `CreateEmptyTimeline` uses the current media-pool folder, so the worker calls `SetCurrentFolder` first. There's also no `MoveTimeline`.
 5. **No timeline lookup by name.** The worker scans `GetTimelineByIndex`.
 6. **Timeline frame rate:** read from the project's `timelineFrameRate` (`"29.97 DF"` style). The worker doesn't change it: the README documents `SetSetting("timelineFrameRate")` for projects, but Resolve only lets it change while the project has no timelines. A day shot at a different rate is retimed by label onto the project rate.
@@ -121,16 +127,25 @@ These are gaps in the API, or behaviour the README doesn't specify and only a re
     - The clip property keys `"File Path"` and `"Frames"`.
 11. **Midnight-crossing days** aren't handled: the timeline starts at the earliest label, and labels wrap at 24 h.
 
-## Later: the job queue
+## The job loop
 
-The HTTP loop will be a thin layer over `run_job`:
+`wah-resolve-worker` is the headless worker (dev-docs/10, Phase 5 of dev-docs/12). It authenticates with an API key with scopes `resolve:work` and `projects:read`, bound to this machine's workstation (a render node), and sends `X-WAH-Workstation` on every request:
 
-1. `POST /resolve-jobs/claim` (worker kind, workstation, `cloud_ready`, Resolve version from `GetVersionString`).
-2. Turn the claimed job into the spec above with `parse_job`, resolving paths and the cloud media path from this worker's mounts.
-3. Run each step, posting `/steps/{step}` and `PATCH /items/{item}` from each `StepResult` (flags, outputs, failures), with a heartbeat every 60 s from a side thread.
-4. `/complete` with `JobResult.status`.
+```bash
+export WAH_SERVER_URL=http://127.0.0.1:8000 WAH_WORKSTATION=<workstation uuid>
+export WAH_API_KEY=...            # from Admin > API keys; never on the command line
+export WAH_CLOUD_READY=1          # only if this Resolve is signed in to Blackmagic Cloud
+uv run wah-resolve-worker --dry-run --max-jobs 1   # claim one job, report its plan, touch no Resolve
+uv run wah-resolve-worker                          # run jobs until stopped
+```
 
-The launcher keeps Resolve running with `-nogui` and restarts it if it exits; the lease sweeper requeues the job.
+1. `POST /resolve-jobs/claim` with `worker_kind: headless`, `cloud_ready` and the Resolve version. 204: wait `--poll-seconds` (10). Resolve unreachable: don't claim. The server only hands out jobs for this workstation (or any render node), and no cloud project's job without `cloud_ready`.
+2. The JobDetail becomes the job spec (`server_job.py`): paths are the project folder on this workstation plus each item's files; an image sequence (many files in one folder) is imported as its folder. Item uuids are the clip ids.
+3. Each step: `POST …/steps/{i}` running, run it, `PATCH …/items/{uuid}` for every item it touched (flags, failure, progress), then the step completed or failed. A failed step ends the job.
+4. Before a render step the preset is loaded (its XML downloaded from `GET /render-presets/{uuid}/file` and imported when the server's sha256 differs from the last import here), its format gives the extension, and `POST …/outputs` gives each clip's path (reserved as a project asset). After rendering, each item reports its output written (size, `linked_in_resolve`), so the server registers the asset and its `proxies` row.
+5. `POST …/complete` (with `error` if a step failed); items that didn't fail are marked completed.
+
+A side thread heartbeats every 60 s. If the server answers `job_canceled` (or the job was taken back), the worker stops before the next step, or during render polling, where it calls `StopRendering`. A worker that dies just stops heartbeating: the server's lease sweeper requeues the job after 5 minutes, and the next run reuses clips already imported. `--dry-run` reports every step `skipped` with its plan and never connects to Resolve.
 
 ## Develop
 
@@ -143,4 +158,4 @@ uv run pyright                                   # strict
 python3 ../../scripts/check_size.py "$PWD/src" "$PWD/tests"
 ```
 
-The repo's CI doesn't run these yet. It needs a job with `working-directory: workers/resolve`.
+CI runs these in the `resolve-worker` job.

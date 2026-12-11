@@ -115,6 +115,7 @@ def test_dry_run_plans_without_resolve(server: FakeServer, tmp_path: Path) -> No
     steps = server.named("step")
     assert [body["status"] for _, body in steps] == ["skipped"] * 5
     assert "local project 'CAP_Edit'" in steps[0][1]["message"]
+    assert "a1 -> (path from the server) + LinkProxyMedia" in steps[4][1]["message"]
     assert [body["status"] for _, body in server.named("item")] == ["skipped"] * 3
     assert server.named("output") == []
     assert server.named("complete") == [{"error": None}]
@@ -190,3 +191,19 @@ def test_per_timeline_render_reports_its_output_on_the_step(
     last = server.named("step")[-1][1]
     assert last["status"] == "completed"
     assert last["outputs"][0]["asset"] == "asset-day"
+
+
+def test_image_sequence_imports_once_then_is_reused(server: FakeServer, tmp_path: Path) -> None:
+    folder = f"{ROOT}/01_ORIGINALS/VIDEO/03/A/A001/C003C002"
+    frames = [f"01_ORIGINALS/VIDEO/03/A/A001/C003C002/C003C002.{n:08}.exr" for n in range(3)]
+    fake = build_fake(resolve_state())
+    fake.rec.world.sequences[folder] = f"{folder}/C003C002.[00000000-00000002].exr"
+    fake.rec.world.frames[folder] = 3
+    for uuid in ("job-1", "job-2"):
+        detail = job_detail(uuid, steps=steps_with(4)[:2])
+        detail["items"][0]["files"] = frames
+        server.queue.append(detail)
+        work_once(make_worker(server, tmp_path, fake))
+    imports = [args for name, args in fake.rec.calls if name == "MediaPool.ImportMedia"]
+    assert [folder in paths for _, paths in imports].count(True) == 1
+    assert server.named("complete") == [{"error": None}, {"error": None}]

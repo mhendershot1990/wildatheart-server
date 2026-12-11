@@ -97,7 +97,8 @@ class FakeMediaPool:
         for path in items:
             if path in self.rec.world.missing_files:
                 continue
-            clip = FakeClip(path, self.rec.world.frames.get(path), rec=self.rec)
+            reported = self.rec.world.sequences.get(path, path)
+            clip = FakeClip(reported, self.rec.world.frames.get(path), rec=self.rec)
             self.current.clips.append(clip)
             imported.append(clip)
         return imported

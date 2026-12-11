@@ -14,6 +14,8 @@ class World:
     missing_files: set[str] = field(default_factory=set[str])
     preset_files: dict[str, str] = field(default_factory=lambda: {})  # preset XML -> preset name
     render_extension: str = ".mov"
+    # image-sequence folder -> the File Path Resolve reports for the clip it imports from it
+    sequences: dict[str, str] = field(default_factory=lambda: {})
 
 
 @dataclass

@@ -42,6 +42,15 @@ def clips_by_path(folder: Folder) -> dict[str, MediaPoolItem]:
     return {clip_path(item): item for item in folder.GetClipList()}
 
 
+def find_clip(items: dict[str, MediaPoolItem], path: str) -> MediaPoolItem | None:
+    """The item for a file, or for an image-sequence folder: Resolve imports a folder holding
+    one sequence as one clip whose File Path is a frame-range name inside that folder."""
+    if path in items:
+        return items[path]
+    folder = path.rstrip("/")
+    return next((item for p, item in items.items() if p.rpartition("/")[0] == folder), None)
+
+
 def import_into(pool: MediaPool, folder: Folder, paths: list[str]) -> dict[str, MediaPoolItem]:
     """Import files into `folder`; returns the new items by file path (missing = not imported)."""
     if not paths:
