@@ -4,14 +4,15 @@
 <h1>Path profiles</h1>
 <p class="hint">Where each kind of file is written: inside the project folder (scope <code>project</code>) or directly under a storage root (scope <code>root</code>). These are the studio-wide defaults; a project can override any of them. Variables: project <code>{project_code} {title} {name} {year} {project_path}</code>, every <a href="/admin/project-fields">project field</a> (<code>{program}</code>, <code>{program.category}</code> …), tool/offload <code>{day} {day_date} {session} {camera} {roll} {clip} {preset} {timeline} {ext}</code>, server <code>{user} {date} {asset_type}</code>, and <code>{version}</code> in file names only (allocated by the server).</p>
 <table>
-  <thead><tr><th>Key</th><th>Label</th><th>Asset type</th><th>Folder</th><th>File name</th><th>Tools</th><th></th></tr></thead>
+  <thead><tr><th>Key</th><th>Label</th><th>Asset type</th><th>Root</th><th>Folder</th><th>File name</th><th>Tools</th><th></th></tr></thead>
   <tbody>
   {% for p in profiles %}
     <tr>
       <td><code>{{ p.key }}</code></td>
       <td>{{ p.label }}</td>
-      <td><code>{{ p.asset_type_key }}</code></td>
-      <td><code>{{ p.folder_template }}</code></td>
+      <td>{% if p.asset_type_key %}<code>{{ p.asset_type_key }}</code>{% else %}<span class="hint">folder</span>{% endif %}</td>
+      <td><code>{{ p.storage_root_key }}</code>{% if p.scope.value == "project" %} / project{% endif %}</td>
+      <td><code>{{ p.folder_template }}</code>{% if p.create_on_project_start %} <span class="hint">(skeleton)</span>{% endif %}</td>
       <td>{% if p.filename_template %}<code>{{ p.filename_template }}</code>{% else %}<span class="hint">source name</span>{% endif %}</td>
       <td>{{ p.app.value }}</td>
       <td><a href="/admin/path-profiles/{{ p.uuid }}">Edit</a></td>
@@ -27,6 +28,7 @@
   <label>Label <input name="label" value="{{ values.label }}" required></label>
   <label>Asset type
     <select name="asset_type">
+      <option value="">(none: folder only)</option>
       {% for t in asset_types %}<option value="{{ t.key }}" {% if values.asset_type == t.key %}selected{% endif %}>{{ t.label }} ({{ t.key }})</option>{% endfor %}
     </select>
   </label>

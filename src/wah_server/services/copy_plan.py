@@ -143,7 +143,7 @@ class _FolderResolver:
                 "or the project's fields.",
                 {"missing": missing, "profile": profile.key},
             )
-        values = {**self.values, "asset_type": profile.asset_type.key}
+        values = {**self.values, "asset_type": profile.asset_type_key}
         try:
             check_used(values, used)
             return normalize_relative_path(fill(profile.folder_template, values))

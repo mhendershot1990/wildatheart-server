@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from wah_server.admin_ui.rendering import build, record_version, render, text, values
+from wah_server.admin_ui.rendering import build, checked, record_version, render, text, values
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
@@ -33,6 +33,8 @@ def _clean(fields: dict[str, Any]) -> dict[str, Any]:
     """An empty file name template means "none"; an unsent root or scope means the default."""
     if fields.get("filename_template") == "":
         fields["filename_template"] = None
+    if fields.get("asset_type") == "":
+        fields["asset_type"] = None  # a folder-only profile
     return {k: v for k, v in fields.items() if not (k in {"storage_root", "scope"} and v == "")}
 
 
@@ -71,6 +73,7 @@ def _edit_page(
         "app": profile.app.value,
         "storage_root": profile.storage_root.key,
         "scope": profile.scope.value,
+        "create_on_project_start": profile.create_on_project_start,
         "version": str(profile.version),
     }
     full = {"profile": profile, "values": defaults, **_choices(), **context}
@@ -85,6 +88,7 @@ def list_profiles(request: Request, me: Manager) -> HTMLResponse:
 @router.post("")
 def create_profile(request: Request, post: ManagerPost) -> HTMLResponse:
     fields = _clean(values(post.form, CREATE_FIELDS))
+    fields["create_on_project_start"] = checked(post.form, "create_on_project_start")
     try:
         data = build(PathProfileCreate, fields)
         with transaction(write=True) as db:
@@ -102,6 +106,7 @@ def edit_profile(request: Request, uuid: str, me: Manager) -> HTMLResponse:
 @router.post("/{uuid}")
 def update_profile(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
     fields = _clean(values(post.form, [*TEMPLATE_FIELDS, "version"]))
+    fields["create_on_project_start"] = checked(post.form, "create_on_project_start")
     try:
         version = record_version(fields.pop("version"))
         data = build(PathProfileUpdate, fields)

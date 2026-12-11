@@ -8,14 +8,14 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import PRIMARY_ROOT, Project, ProjectStatus, Roll, RollStatus, StorageRoot
+from wah_server.models import Project, ProjectStatus, Roll, RollStatus, StorageRoot
 from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
-from wah_server.services.path_profiles import sync_project_ocf
+from wah_server.services.path_profiles import effective_ocf_template, sync_project_ocf
 from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_guard import ensure_active
-from wah_server.services.storage_roots import find_root
+from wah_server.services.project_root import name_project_folder
 
 AUDITED_FIELDS = [
     "code",
@@ -63,19 +63,17 @@ def get_project_summary(db: Session, uuid: str) -> ProjectSummary:
 
 
 def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
-    """Create a project record. The folder itself is made by people, not the server."""
-    root_path = data.root_path or f"Projects/{data.code}"
-    storage_root = find_root(db, PRIMARY_ROOT)
+    """Create a project record and name its folder. The folders are made by the launcher."""
     _ensure_code_free(db, data.code)
-    _ensure_root_path_free(db, storage_root, root_path)
     project = Project(
-        **data.model_dump(exclude={"root_path", "fields"}),
-        root_path=root_path,
-        storage_root=storage_root,
+        **data.model_dump(exclude={"root_path", "fields", "destination_template"}),
+        destination_template=data.destination_template or effective_ocf_template(db),
         created_by=actor.user_id,
     )
-    db.add(project)
     apply_values(db, project, dict(data.fields), creating=True)
+    name_project_folder(db, project, data.root_path)
+    _ensure_root_path_free(db, project.storage_root, project.root_path)
+    db.add(project)
     db.flush()
     after = audit.snapshot(project, AUDITED_FIELDS)
     audit.record(db, actor, "project.create", project, audit.Change(after=after))

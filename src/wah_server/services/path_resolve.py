@@ -98,7 +98,8 @@ def _variables(
     )
     server = project_values(project)
     server["date"] = utcnow().astimezone(UTC).date().isoformat()
-    server["asset_type"] = profile.asset_type.key
+    if profile.asset_type is not None:
+        server["asset_type"] = profile.asset_type.key
     server["user"] = _username(db, principal)
     missing = sorted(used - server.keys() - {"version"} - set(supplied))
     if missing:

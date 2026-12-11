@@ -9,7 +9,7 @@ from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import PathProfile, ProfileApp, Project
-from wah_server.models.assets import SYSTEM_ASSET_TYPES
+from wah_server.models.assets import PROJECT_ROOT, SYSTEM_ASSET_TYPES
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
 from wah_server.services import audit
 from wah_server.services.asset_types import get_active_type
@@ -18,12 +18,13 @@ from wah_server.services.profile_checks import OCF, ProfileShape, check_profile
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.storage_roots import get_active_root
 
-SHAPE_FIELDS = {"key", "folder_template", "filename_template", "scope"}
+SHAPE_FIELDS = {"key", "folder_template", "filename_template", "scope", "asset_type"}
 AUDITED_FIELDS = [
     "project_uuid",
     "key",
     "label",
     "asset_type_key",
+    "create_on_project_start",
     "folder_template",
     "filename_template",
     "version_padding",
@@ -50,7 +51,7 @@ def effective_profiles(db: Session, project_uuid: str, app: ProfileApp | None) -
         PathProfile.archived_at.is_(None),
     )
     by_key: dict[str, PathProfile] = {}
-    for profile in db.scalars(stmt):
+    for profile in db.scalars(stmt.where(PathProfile.key != PROJECT_ROOT)):
         if profile.project_id is not None or profile.key not in by_key:
             by_key[profile.key] = profile
     wanted = {app, ProfileApp.ANY} if app else set(ProfileApp)
@@ -73,12 +74,14 @@ def create_profile(
     if project is not None:
         ensure_active(project)
     _ensure_key_free(db, project, data.key)
+    if project is not None and data.key == PROJECT_ROOT:
+        raise AppError(422, "reserved_profile", "project_root can only be a global profile.")
     check_profile(db, ProfileShape(**data.model_dump(include=SHAPE_FIELDS)))
     fields = data.model_dump(exclude={"asset_type", "storage_root"})
     profile = PathProfile(
         **fields,
         project=project,
-        asset_type=get_active_type(db, data.asset_type),
+        asset_type=get_active_type(db, data.asset_type) if data.asset_type else None,
         storage_root=get_active_root(db, data.storage_root),
     )
     db.add(profile)
@@ -119,7 +122,7 @@ def archive_profile(
     if profile.archived_at is not None:
         return profile
     ensure_version(profile, expected_version)
-    if profile.project_id is None and profile.key in SYSTEM_ASSET_TYPES:
+    if profile.project_id is None and profile.key in {*SYSTEM_ASSET_TYPES, PROJECT_ROOT}:
         raise AppError(409, "system_profile", f"The global '{profile.key}' profile is required.")
     before = audit.snapshot(profile, AUDITED_FIELDS)
     profile.archived_at = utcnow()
@@ -127,6 +130,17 @@ def archive_profile(
     change = audit.diff(before, audit.snapshot(profile, AUDITED_FIELDS))
     audit.record(db, actor, "path_profile.archive", profile, change)
     return profile
+
+
+def effective_ocf_template(db: Session) -> str:
+    """The global ocf profile's folder template (what a new project starts with)."""
+    stmt = select(PathProfile.folder_template).where(
+        PathProfile.key == OCF, PathProfile.project_id.is_(None)
+    )
+    template = db.scalar(stmt)
+    if template is None:
+        raise AppError(409, "no_ocf_profile", "The global ocf path profile is missing.")
+    return template
 
 
 def sync_project_ocf(db: Session, actor: Actor, project: Project) -> None:

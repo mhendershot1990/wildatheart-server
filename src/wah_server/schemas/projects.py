@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from wah_server.models.enums import ProjectStatus, RollStatus
-from wah_server.models.projects import DEFAULT_DESTINATION_TEMPLATE, DEFAULT_UNIT
+from wah_server.models.projects import DEFAULT_UNIT
 from wah_server.paths import normalize_relative_path, validate_destination_template
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.project_fields import FieldValue
@@ -33,11 +33,15 @@ class ProjectCreate(Strict):
     name: str = Field(min_length=1, max_length=200)
     client: str | None = Field(default=None, max_length=200)
     root_path: RelativePath | None = Field(
-        default=None, description="Relative to the NAS share; defaults to Projects/<code>."
+        default=None,
+        description="Admins only: the folder relative to its storage root. Default: the "
+        "project_root profile's template, filled in once and stored.",
     )
     default_fps: str | None = Field(default=None, pattern=FPS)
     required_copies: int = Field(default=2, ge=1, le=10)
-    destination_template: DestinationTemplate = DEFAULT_DESTINATION_TEMPLATE
+    destination_template: DestinationTemplate | None = Field(
+        default=None, description="Deprecated: default the global ocf profile's template."
+    )
     fields: dict[str, FieldValue] = Field(
         default_factory=dict, description="Custom project field values by key."
     )
@@ -134,3 +138,18 @@ class CameraOut(BaseModel):
     model: str | None
     serial: str | None
     version: int
+
+
+class SkeletonFolderOut(BaseModel):
+    profile: str
+    storage_root: str
+    root_relative_path: str = Field(description="Relative to the top of the storage root.")
+    absolute_path: str | None = Field(
+        description="On the calling workstation; null if it doesn't mount the root."
+    )
+
+
+class SkeletonCreated(BaseModel):
+    created: list[str] = Field(description="`<root>:<path>` folders made just now.")
+    existing: list[str]
+    skipped_roots: list[str] = Field(description="Roots the server doesn't mount.")

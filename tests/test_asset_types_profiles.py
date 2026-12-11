@@ -77,9 +77,12 @@ def test_create_edit_archive_asset_type(client: TestClient, producer: H, viewer:
 
 def test_global_profiles_are_seeded(client: TestClient, viewer: H) -> None:
     rows = client.get("/api/v1/path-profiles", headers=viewer).json()
-    assert _keys(rows) == ["ocf", "proxy"]
+    assert _keys(rows) == ["ocf", "project_root", "proxy"]
     assert rows[0]["folder_template"] == "Footage/D{day:02}/{camera}/{roll}"
     assert rows[0]["asset_type_key"] == "ocf"
+    assert rows[1]["folder_template"] == "Projects/{project_code}"
+    assert rows[1]["scope"] == "root"
+    assert rows[1]["asset_type_key"] is None
 
 
 @pytest.mark.parametrize(

@@ -52,7 +52,11 @@ class AssetTypeOut(BaseModel):
 class PathProfileCreate(Strict):
     key: str = Field(pattern=PROFILE_KEY)
     label: Label
-    asset_type: str = Field(pattern=ASSET_TYPE_KEY, description="Asset type key.")
+    asset_type: str | None = Field(
+        default=None,
+        pattern=ASSET_TYPE_KEY,
+        description="Asset type key; leave out for a folder-only profile (no file names).",
+    )
     folder_template: FolderTemplate
     filename_template: FilenameTemplate | None = None
     version_padding: int = Field(default=3, ge=1, le=6)
@@ -61,6 +65,9 @@ class PathProfileCreate(Strict):
     scope: ProfileScope = Field(
         default=ProfileScope.PROJECT,
         description="`project`: under the project folder; `root`: directly under the root.",
+    )
+    create_on_project_start: bool = Field(
+        default=False, description="Create the folder's fixed part with every new project."
     )
 
 
@@ -72,6 +79,7 @@ class PathProfileUpdate(Strict):
     app: Annotated[ProfileApp | None, NotNull] = None
     storage_root: Annotated[str | None, NotNull] = Field(default=None, pattern=ROOT_KEY)
     scope: Annotated[ProfileScope | None, NotNull] = None
+    create_on_project_start: Annotated[bool | None, NotNull] = None
 
 
 class PathProfileOut(BaseModel):
@@ -81,13 +89,14 @@ class PathProfileOut(BaseModel):
     project_uuid: str | None
     key: str
     label: str
-    asset_type_key: str
+    asset_type_key: str | None
     folder_template: str
     filename_template: str | None
     version_padding: int
     app: ProfileApp
     storage_root_key: str
     scope: ProfileScope
+    create_on_project_start: bool
     archived_at: dt.datetime | None
     version: int
 

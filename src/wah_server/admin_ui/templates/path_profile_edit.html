@@ -3,7 +3,7 @@
 {% block content %}
 <p><a href="/admin/path-profiles">← Path profiles</a></p>
 <h1>{{ profile.label }}</h1>
-<p class="hint">Key <code>{{ profile.key }}</code> · asset type <code>{{ profile.asset_type_key }}</code>{% if profile.archived_at %} · archived {{ profile.archived_at | when }}{% endif %}</p>
+<p class="hint">Key <code>{{ profile.key }}</code> · asset type <code>{{ profile.asset_type_key or "none" }}</code>{% if profile.archived_at %} · archived {{ profile.archived_at | when }}{% endif %}</p>
 <p class="hint">Changing a template only affects new files. Files already written keep their paths.</p>
 <form method="post" action="/admin/path-profiles/{{ profile.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -20,7 +20,7 @@
   </label>
   <button type="submit">Save</button>
 </form>
-{% if not profile.archived_at and profile.key not in ("ocf", "proxy") %}
+{% if not profile.archived_at and profile.key not in ("ocf", "proxy", "project_root") %}
 <h2>Archive</h2>
 <form method="post" action="/admin/path-profiles/{{ profile.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

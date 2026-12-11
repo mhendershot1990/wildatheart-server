@@ -13,6 +13,8 @@ from wah_server.models.storage import StorageRoot
 
 # Code relies on these keys, so they can't be renamed or archived.
 SYSTEM_ASSET_TYPES = ("ocf", "proxy")
+# The reserved global profile whose folder template names a new project's folder.
+PROJECT_ROOT = "project_root"
 
 
 class AssetType(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -43,7 +45,11 @@ class PathProfile(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     )
     key: Mapped[str] = mapped_column(String(64))
     label: Mapped[str] = mapped_column(String(100))
-    asset_type_id: Mapped[int] = mapped_column(ForeignKey("asset_types.id", ondelete="RESTRICT"))
+    # Null for folder-only profiles (the project folder, skeleton folders): no files are
+    # registered through them, so they can't have a file name template.
+    asset_type_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset_types.id", ondelete="RESTRICT")
+    )
     folder_template: Mapped[str] = mapped_column(String(500))
     filename_template: Mapped[str | None] = mapped_column(String(200))
     version_padding: Mapped[int] = mapped_column(default=3)
@@ -54,10 +60,12 @@ class PathProfile(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     scope: Mapped[ProfileScope] = mapped_column(
         str_enum(ProfileScope), default=ProfileScope.PROJECT
     )
+    # The static part of the folder is created with every new project (the skeleton).
+    create_on_project_start: Mapped[bool] = mapped_column(default=False)
     archived_at: Mapped[datetime | None]
 
     project: Mapped[Project | None] = relationship(lazy="joined")
-    asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    asset_type: Mapped[AssetType | None] = relationship(lazy="joined")
     storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
 
     @property
@@ -65,8 +73,8 @@ class PathProfile(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
         return self.project.uuid if self.project else None
 
     @property
-    def asset_type_key(self) -> str:
-        return self.asset_type.key
+    def asset_type_key(self) -> str | None:
+        return self.asset_type.key if self.asset_type else None
 
     @property
     def storage_root_key(self) -> str:

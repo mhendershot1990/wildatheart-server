@@ -8,3 +8,4 @@
       {% for s in scopes %}<option value="{{ s.value }}" {% if values.scope == s.value %}selected{% endif %}>{{ s.value }}{% if s.value == "project" %}: inside the project folder{% else %}: directly under the root{% endif %}</option>{% endfor %}
     </select>
   </label>
+  <label class="check"><input type="checkbox" name="create_on_project_start" value="1" {% if values.create_on_project_start %}checked{% endif %}> Create with every new project (the folder's fixed part)</label>

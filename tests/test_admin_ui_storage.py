@@ -89,3 +89,23 @@ def test_project_fields_and_options_pages(admin: TestClient) -> None:
     assert "Saved." in post_form(admin, field_page, field_page, edit_field).text
     archive = post_form(admin, field_page, f"{field_page}/archive", {"version": "2"})
     assert "Archived." in archive.text
+
+
+def test_folder_only_skeleton_profile_from_the_page(admin: TestClient) -> None:
+    page = "/admin/path-profiles"
+    form = {
+        "key": "docs",
+        "label": "Documents",
+        "asset_type": "",
+        "folder_template": "02_OTHER ASSETS/DOCUMENTS",
+        "version_padding": "2",
+        "app": "any",
+        "storage_root": "primary",
+        "scope": "project",
+        "create_on_project_start": "1",
+    }
+    added = post_form(admin, page, page, form)
+    assert "Added docs." in added.text
+    assert "(skeleton)" in added.text
+    named = post_form(admin, page, page, {**form, "key": "named", "filename_template": "{ext}"})
+    assert named.status_code == 422, "file names need an asset type"

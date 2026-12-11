@@ -18,7 +18,7 @@ from wah_server.paths import UnsafePathError, normalize_relative_path
 
 # Supplied by the calling tool (resolve) or by the roll and shoot day (offloads).
 CALLER_FIELDS = frozenset(
-    {"day", "day_date", "session", "camera", "roll", "clip", "preset", "timeline", "ext"}
+    {"day", "day_date", "session", "camera", "roll", "clip", "preset", "timeline", "lang", "ext"}
 )
 # Filled in by the server from the request, never by the caller.
 REQUEST_FIELDS = frozenset({"user", "date", "asset_type", "version"})
@@ -51,6 +51,7 @@ SAMPLE_VALUES: dict[str, Any] = {
     "clip": "A001C001",
     "preset": "ProRes_Proxy",
     "timeline": "Edit_v1",
+    "lang": "en",
     "user": "editor",
     "date": "2026-01-31",
     "asset_type": "ocf",
