@@ -29,6 +29,7 @@ class MenuBarApp(rumps.App):
             None,
             rumps.MenuItem("Open admin UI", callback=self.open_admin),
             rumps.MenuItem("Back up now", callback=self.back_up_now),
+            rumps.MenuItem("Sync software now", callback=self.sync_software),
             rumps.MenuItem("Show logs", callback=self.show_logs),
             rumps.MenuItem("Restart server…", callback=self.restart_server),
             None,
@@ -68,6 +69,17 @@ class MenuBarApp(rumps.App):
             actions.notify("Backup not started", str(exc))
             return
         actions.notify("Backup started", "The menu shows the result within a minute.")
+
+    def sync_software(self, _sender: object) -> None:
+        threading.Thread(target=self._request_software_sync, daemon=True).start()
+
+    def _request_software_sync(self) -> None:
+        try:
+            self.client.start_software_sync()
+        except (ApiError, UnreachableError) as exc:
+            actions.notify("Software sync not started", str(exc))
+            return
+        actions.notify("Software sync started", "New builds appear in Admin → Software.")
 
     def show_logs(self, _sender: object) -> None:
         actions.show_logs()

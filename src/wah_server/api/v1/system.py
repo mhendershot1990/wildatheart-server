@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from wah_server import __version__
+from wah_server import API_VERSION, __version__
 from wah_server.api.deps import require
 from wah_server.auth.principal import Principal
 from wah_server.backup.state import read_state
@@ -28,6 +28,7 @@ class Health(BaseModel):
     last_backup_at: str | None
     last_backup_ok: bool | None
     min_client_version: str
+    api_version: str
 
 
 class Me(BaseModel):
@@ -62,6 +63,7 @@ def health() -> Health:
         last_backup_at=backup.last_success_at,
         last_backup_ok=backup.last_ok,
         min_client_version=settings.min_client_version,
+        api_version=API_VERSION,
     )
 
 

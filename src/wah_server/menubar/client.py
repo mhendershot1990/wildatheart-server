@@ -85,6 +85,7 @@ class Poll:
     health: Health | None
     summary: Summary | None = None
     problem: str | None = None
+    software: dict[str, str] | None = None  # promoted builds: package -> version
 
 
 @cache
@@ -115,13 +116,21 @@ class Client:
     def start_backup(self) -> None:
         self._call("POST", "/api/v1/admin/backups")
 
+    def software(self) -> dict[str, str]:
+        """The builds workstations are being told to run, by package."""
+        builds = self._call("GET", "/api/v1/software")
+        return {str(b["package"]): str(b["version"]) for b in builds}
+
+    def start_software_sync(self) -> None:
+        self._call("POST", "/api/v1/admin/software/sync")
+
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json", "User-Agent": f"wah-menubar/{__version__}"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _call(self, method: str, path: str) -> dict[str, Any]:
+    def _call(self, method: str, path: str) -> Any:  # a JSON object, or a list for /software
         request = urllib.request.Request(  # noqa: S310 — URL is our own server, http(s) only
             self.base_url + path, method=method, headers=self._headers()
         )
@@ -150,4 +159,8 @@ def poll(client: Client) -> Poll:
         summary = client.summary()
     except (UnreachableError, ApiError) as exc:
         return Poll(health=health, problem=f"Summary unavailable ({exc})")
-    return Poll(health=health, summary=summary)
+    try:
+        software = client.software()
+    except UnreachableError, ApiError:
+        software = None  # an older server without software distribution
+    return Poll(health=health, summary=summary, software=software)

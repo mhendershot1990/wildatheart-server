@@ -4,6 +4,7 @@
 #   deploy.sh install vX.Y.Z --tarball /path/wah-server-vX.Y.Z.tar.gz
 #   deploy.sh rollback [vX.Y.Z] [--strategy downgrade|restore]
 #   deploy.sh status
+#   deploy.sh software-sync
 #
 # Runs as root: from the deploy workflow via sudo, or by an admin by hand. Releases are named
 # after the git tag (vX.Y.Z); the server itself reports the pyproject version (X.Y.Z).
@@ -37,7 +38,7 @@ source "$LIB/common.sh"
 source "$LIB/rollback.sh"
 
 usage() {
-  sed -n '4,6p' "$SELF" | sed 's/^# *//' >&2
+  sed -n '4,7p' "$SELF" | sed 's/^# *//' >&2
   exit 64
 }
 
@@ -209,6 +210,13 @@ cmd_status() {
   echo "health:   $(fetch_health 2>&1 || true)"
 }
 
+cmd_software_sync() {  # pull new launcher/plugin builds onto the NAS (dev-docs/07)
+  local current
+  current="$(link_target current)"
+  [[ -n $current ]] || die "no release is installed"
+  wah "$current" software sync
+}
+
 main() {
   [[ $# -ge 1 ]] || usage
   mkdir -p "$WAH_LOG_DIR" "$WAH_ROOT/releases"
@@ -218,6 +226,7 @@ main() {
     install) cmd_install "$@" ;;
     rollback) cmd_rollback "$@" ;;
     status) cmd_status ;;
+    software-sync) cmd_software_sync ;;
     *) usage ;;
   esac
 }

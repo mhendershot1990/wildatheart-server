@@ -330,6 +330,13 @@ def test_status_shows_releases_and_health(upgraded: Server) -> None:
     assert '"version": "0.2.0"' in result.stdout
 
 
+def test_software_sync_runs_the_current_release_as_the_service_user(upgraded: Server) -> None:
+    result = upgraded.run("software-sync")
+
+    assert result.returncode == 0, result.stderr
+    assert "v0.2.0 wah-server software sync" in upgraded.calls()
+
+
 @pytest.mark.parametrize(
     "script", sorted([*REPO.glob("deploy/*.sh"), *REPO.glob("deploy/lib/*.sh")]), ids=str
 )
