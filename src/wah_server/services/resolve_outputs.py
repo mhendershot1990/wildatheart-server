@@ -80,11 +80,20 @@ def finish_outputs(
     for done in outputs:
         options = _step_options(job, done.step)
         asset = get_by_uuid(db, ProjectAsset, done.asset)
-        if asset.project_id != job.project_id:
-            raise AppError(422, "wrong_project", "That asset belongs to another project.")
+        _ensure_from_job(db, job, asset)
         _mark(db, principal, asset, done)
         if not done.failed and item is not None and options.get("link_as_proxy"):
             _upsert_proxy(db, item, asset, options, linked=done.linked_in_resolve)
+
+
+def _ensure_from_job(db: Session, job: ResolveJob, asset: ProjectAsset) -> None:
+    """Only outputs reserved for this job's clips (POST …/outputs) can be reported."""
+    clip_ids = [item.clip_id for item in job.items]
+    source = select(ProjectAssetSource.id).where(
+        ProjectAssetSource.project_asset_id == asset.id, ProjectAssetSource.clip_id.in_(clip_ids)
+    )
+    if asset.project_id != job.project_id or db.scalar(source.limit(1)) is None:
+        raise AppError(422, "not_a_job_output", "That asset wasn't reserved for this job.")
 
 
 def _mark(db: Session, principal: Principal, asset: ProjectAsset, done: OutputDone) -> None:

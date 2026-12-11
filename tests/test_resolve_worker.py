@@ -218,6 +218,14 @@ def test_proxy_outputs_are_linked(studio: Studio, worker: H, client: TestClient)
     with transaction(write=False) as db:
         rows = db.execute(text("SELECT linked_in_resolve_at IS NOT NULL FROM proxies")).all()
     assert [tuple(r) for r in rows] == [(1,)]
+    other = client.post(
+        f"/api/v1/projects/{studio.project['uuid']}/assets",
+        json={"asset_type": "proxy", "relative_path": "Elsewhere/x.mov"},
+        headers=studio.producer,
+    ).json()
+    stray = {"status": "completed", "outputs": [{"asset": other["uuid"], "step": 2}]}
+    refused = client.patch(f"{url}/items/{item['uuid']}", json=stray, headers=worker)
+    assert refused.json()["error"]["code"] == "not_a_job_output"
     wrong = client.post(f"{url}/outputs", json={"step": 1, "ext": "mov"}, headers=worker)
     assert wrong.json()["error"]["code"] == "not_a_render_step"
 
