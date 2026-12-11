@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ recipe.label }}{% endblock %}
+{% block content %}
+<p><a href="/admin/job-recipes">← Job recipes</a></p>
+<h1>{{ recipe.label }}</h1>
+<p class="hint">Key <code>{{ recipe.key }}</code>{% if recipe.archived_at %} · archived {{ recipe.archived_at | when }}{% endif %}</p>
+<form method="post" action="/admin/job-recipes/{{ recipe.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <label>Steps <textarea name="steps" rows="14" required>{{ values.steps }}</textarea></label>
+{% include "_recipe_help.html" %}
+  <button type="submit">Save</button>
+</form>
+{% if not recipe.archived_at %}
+<h2>Archive</h2>
+<form method="post" action="/admin/job-recipes/{{ recipe.uuid }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ recipe.version }}">
+  <p class="hint">No new jobs can use this recipe. Jobs already sent run as they were sent.</p>
+  <button type="submit">Archive {{ recipe.key }}</button>
+</form>
+{% endif %}
+{% endblock %}

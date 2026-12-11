@@ -9,14 +9,17 @@ from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig
 from wah_server.services import (
     asset_types,
     copy_rules,
+    job_recipes,
     path_profiles,
     project_fields,
+    render_presets,
     storage_roots,
 )
+from wah_server.services.pipeline_config.resolve import export_preset, export_recipe
 
 
 def export_config(db: Session) -> PipelineConfig:
-    """Every active asset type, root, field (with options), global profile and global rule."""
+    """Every active type, root, field (with options), global profile and rule, preset, recipe."""
     return PipelineConfig(
         version=FORMAT_VERSION,
         asset_types=[_asset_type(t) for t in asset_types.list_asset_types(db)],
@@ -24,6 +27,8 @@ def export_config(db: Session) -> PipelineConfig:
         project_fields=[_field(f) for f in project_fields.list_fields(db)],
         path_profiles=[_profile(p) for p in path_profiles.list_global_profiles(db)],
         copy_rules=[_rule(r) for r in copy_rules.list_rules(db, None)],
+        render_presets=[export_preset(p) for p in render_presets.list_presets(db)],
+        job_recipes=[export_recipe(r) for r in job_recipes.list_recipes(db)],
     )
 
 

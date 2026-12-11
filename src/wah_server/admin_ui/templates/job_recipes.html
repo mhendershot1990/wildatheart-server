@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Job recipes{% endblock %}
+{% block content %}
+<h1>Job recipes</h1>
+<p class="hint">What a Resolve job does: a named list of steps, run by a Resolve worker on one shoot day's clips. Jobs keep the steps they were sent with, so editing a recipe only changes new jobs.</p>
+<table>
+  <thead><tr><th>Key</th><th>Label</th><th>Steps</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in recipes %}
+    <tr>
+      <td><code>{{ r.key }}</code></td>
+      <td>{{ r.label }}</td>
+      <td>{% for s in r.steps %}<code>{{ s.type }}</code>{% if not loop.last %} → {% endif %}{% endfor %}</td>
+      <td>{% if r.archived_at %}archived {{ r.archived_at | when }}{% else %}active{% endif %}</td>
+      <td><a href="/admin/job-recipes/{{ r.uuid }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add a job recipe</h2>
+<form method="post" action="/admin/job-recipes" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <label>Steps <textarea name="steps" rows="12" required>{{ values.steps }}</textarea></label>
+{% include "_recipe_help.html" %}
+  <button type="submit">Add</button>
+</form>
+{% endblock %}

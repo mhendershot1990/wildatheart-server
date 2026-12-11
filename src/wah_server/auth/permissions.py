@@ -17,6 +17,7 @@ KNOWN_SCOPES = frozenset(
         "admin:read",
         "admin:backup",
         "assets:write",
+        "resolve:work",
     }
 )
 ALL_ROLES = frozenset(Role)
@@ -65,6 +66,20 @@ CAPABILITIES: dict[str, Rule] = {
     ),
     # Resolving versioned paths and registering tool outputs (dev-docs/05 Scopes).
     "assets.write": Rule(roles=PRODUCERS | {Role.EDITOR}, scopes=frozenset({"assets:write"})),
+    # Sending clips to Resolve (dev-docs/10); a `session` job for someone else needs
+    # `resolve_jobs.send_others`.
+    "resolve_jobs.send": Rule(roles=PRODUCERS | {Role.EDITOR, Role.ASSISTANT}),
+    "resolve_jobs.send_others": Rule(roles=PRODUCERS),
+    # Resolve workers: the headless worker's key, or the plugin signed in as its user.
+    # `proxy:work` is the scope's earlier name.
+    "resolve.work": Rule(
+        roles=PRODUCERS | {Role.EDITOR, Role.ASSISTANT},
+        scopes=frozenset({"resolve:work", "proxy:work"}),
+    ),
+    # Render presets and their files: everyone who reads projects, and workers.
+    "render_presets.read": Rule(
+        roles=ALL_ROLES, scopes=frozenset({"projects:read", "resolve:work", "proxy:work"})
+    ),
 }
 
 # The only things a user who must change their password may do.

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ preset.label }}{% endblock %}
+{% block content %}
+<p><a href="/admin/render-presets">← Render presets</a></p>
+<h1>{{ preset.label }}</h1>
+<p class="hint">Key <code>{{ preset.key }}</code>{% if preset.archived_at %} · archived {{ preset.archived_at | when }}{% endif %}</p>
+<form method="post" action="/admin/render-presets/{{ preset.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+{% include "_preset_fields.html" %}
+  <button type="submit">Save</button>
+</form>
+
+<h2>Preset file</h2>
+<p class="hint">{% if preset.preset_file_name %}Stored: <code>{{ preset.preset_file_name }}</code> (sha256 <code>{{ preset.preset_file_sha256[:12] }}…</code>). {% endif %}Export the preset from Resolve's render settings and upload it here. Workers import it when their Resolve doesn't have the preset or the file changed.</p>
+<form method="post" action="/admin/render-presets/{{ preset.uuid }}/file" enctype="multipart/form-data" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>File <input type="file" name="preset_file" accept=".xml" required></label>
+  <button type="submit">Upload</button>
+</form>
+{% if not preset.archived_at %}
+<h2>Archive</h2>
+<form method="post" action="/admin/render-presets/{{ preset.uuid }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ preset.version }}">
+  <p class="hint">Recipes can't use this preset any more. Proxies already rendered keep it.</p>
+  <button type="submit">Archive {{ preset.key }}</button>
+</form>
+{% endif %}
+{% endblock %}

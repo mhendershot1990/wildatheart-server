@@ -18,6 +18,7 @@ from wah_server.api.v1 import (
     project_assets,
     project_fields,
     projects,
+    resolve_config,
     rolls,
     shoot_metadata,
     software,
@@ -47,5 +48,6 @@ for module in (
     software,
     storage_roots,
     pipeline,
+    resolve_config,
 ):
     router.include_router(module.router)

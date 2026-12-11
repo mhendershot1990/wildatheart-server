@@ -194,3 +194,36 @@ copy_rules:
     action: copy
     asset_type: ocf
     path_profile: ocf
+
+# Resolve jobs (dev-docs/10): DaVinci Resolve does the rendering; these only say which
+# preset, what the output is and where it goes. Upload the exported preset file on the
+# preset's admin page (/admin/render-presets) so every worker can import it.
+render_presets:
+  - key: proxy_lucidlink
+    label: Proxy on LucidLink
+    # TODO (studio): the preset's name as saved in Resolve's render settings.
+    resolve_preset_name: WAH Proxy
+    asset_type: proxy
+    path_profile: proxy
+    link_as_proxy: true
+
+job_recipes:
+  - key: ingest_day
+    label: Ingest day
+    description: >-
+      Import a shoot day into the main Resolve project (bins mirror the NAS folders),
+      sync the recorders' audio by timecode, build the day's timeline and render proxies
+      to LucidLink.
+    steps:
+      - type: open_project
+      - type: import
+      - type: sync_audio
+        audio_asset_type: audio_original
+        mode: timecode
+        audio_sources: all
+      - type: build_timeline
+        name: "{session}_{date}"
+        bin: "Timelines/{session}"
+      - type: render
+        preset: proxy_lucidlink
+        per: clip

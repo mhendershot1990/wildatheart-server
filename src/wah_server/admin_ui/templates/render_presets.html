@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Render presets{% endblock %}
+{% block content %}
+<h1>Render presets</h1>
+<p class="hint">A render preset names a preset inside DaVinci Resolve, what its output is (asset type) and where the output goes (path profile, resolved per project and per worker). Job recipes render with these presets. Archived presets can't be used by recipes; proxies already rendered keep them.</p>
+<table>
+  <thead><tr><th>Key</th><th>Label</th><th>Resolve preset</th><th>Output</th><th>Proxy</th><th>Preset file</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for p in presets %}
+    <tr>
+      <td><code>{{ p.key }}</code></td>
+      <td>{{ p.label }}</td>
+      <td>{{ p.resolve_preset_name }}</td>
+      <td><code>{{ p.asset_type_key }}</code> → <code>{{ p.path_profile }}</code></td>
+      <td>{{ "yes" if p.link_as_proxy else "no" }}</td>
+      <td>{{ p.preset_file_name or "—" }}</td>
+      <td>{% if p.archived_at %}archived {{ p.archived_at | when }}{% else %}active{% endif %}</td>
+      <td><a href="/admin/render-presets/{{ p.uuid }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add a render preset</h2>
+<form method="post" action="/admin/render-presets" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>
+{% include "_preset_fields.html" %}
+  <p class="hint">The key is permanent, e.g. <code>proxy_lucidlink</code>. Upload the exported preset file on the preset's page.</p>
+  <button type="submit">Add</button>
+</form>
+{% endblock %}
