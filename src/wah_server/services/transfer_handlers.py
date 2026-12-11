@@ -52,8 +52,17 @@ def on_state(db: Session, offload: Offload, payload: Payload) -> None:
     elif state == "suspended" and offload.status in RUNNING:
         transition(offload, S.SUSPENDED)
     elif state == "cancelled" and offload.status in RUNNING | {S.PENDING, S.NOT_STARTED}:
-        transition(offload, S.CANCELED)
-        recompute_roll(db, offload.roll)
+        _cancel(db, offload)
+
+
+def _cancel(db: Session, offload: Offload) -> None:
+    """A cancel sends no job.completed and no transfer log: the offload ends here."""
+    transition(offload, S.CANCELED)
+    # A warning, not an error: someone chose to stop it, and an open error on a final
+    # offload would hold its roll at has_issues for good.
+    message = "The copy job was cancelled in wah-copyd before it finished"
+    raise_issue(db, offload, IssueSpec(IssueKind.TRANSFER_CANCELED, Severity.WARNING, message))
+    recompute_roll(db, offload.roll)
 
 
 def on_completed(db: Session, offload: Offload, payload: Payload) -> None:

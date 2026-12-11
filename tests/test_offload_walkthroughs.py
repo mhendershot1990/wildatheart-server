@@ -96,8 +96,9 @@ def test_d_duplicate_and_late_events(copyd: Copyd) -> None:
         state="completed",
         destinations=copyd.destinations("completed"),
     )
-    assert copyd.upload_log(copyd.log_lines(), per_page=100) == ["reconciled"]
-    assert copyd.upload_log(copyd.log_lines(), per_page=100) == ["duplicate"]
+    log = copyd.log_lines()
+    assert copyd.upload_log(log, per_page=100) == ["reconciled"]
+    assert copyd.upload_log(log, per_page=100) == ["duplicate"]
     assert copyd.state()["status"] == "completed_with_warnings"
     assert _issues() == {"event_spooled_late": "warning"}
     assert copyd.roll()["status"] == "secured", "warnings don't block secured"

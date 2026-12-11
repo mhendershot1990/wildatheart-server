@@ -61,11 +61,9 @@ def retry_offload(db: Session, actor: Actor, uuid: str, label: str | None) -> Of
 
 def resolve_retried(db: Session, offload: Offload) -> None:
     """After a good attempt: close issues on destinations it redid and on files now secured."""
-    completed = {
-        d.label
-        for d in current_attempt(offload)
-        if d.attempt > 1 and d.state is DestinationState.COMPLETED
-    }
+    # Not only attempt > 1: a wah-copyd `retry` that finished before POST /retry reran the
+    # destinations under their old attempt rows.
+    completed = {d.label for d in current_attempt(offload) if d.state is DestinationState.COMPLETED}
     open_issues = db.scalars(
         select(OffloadIssue).where(
             OffloadIssue.offload_id == offload.id, OffloadIssue.resolved_at.is_(None)

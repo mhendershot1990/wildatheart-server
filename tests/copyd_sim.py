@@ -81,6 +81,7 @@ class Copyd:
             "jobId": JOB,
             "mode": "offload",
             "state": state,
+            "finishedAt": datetime.now(UTC).isoformat(),  # a new value for every run of JOB
             "destinations": self.destinations(**statuses),
         }
         plan = self.plan()

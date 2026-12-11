@@ -23,12 +23,19 @@ from wah_server.services import copy_destinations
 from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_clips, recompute_files
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
-from wah_server.services.offload_actions import resolve_retried
+from wah_server.services.offload_actions import RETRYABLE, resolve_retried
 from wah_server.services.offload_register import record_page
-from wah_server.services.offload_status import RUNNING, recompute_roll, settle_offload
+from wah_server.services.offload_status import (
+    RUNNING,
+    recompute_roll,
+    settle_offload,
+    transition,
+)
 from wah_server.services.reconcile import JobContext, reconcile_lines
+from wah_server.services.upload_streams import digest, stream_for
 
 SCHEMA = "wah-transfer-log/1"
+SETTLES = RUNNING | {OffloadStatus.RECONCILING} | RETRYABLE
 CLEARED_BY_SUCCESS = {IssueKind.STALLED, IssueKind.NOT_STARTED, IssueKind.VOLUME_REMOVED}
 
 
@@ -37,10 +44,10 @@ def add_page(db: Session, uuid: str, page: TransferLogPage) -> LogPageResult:
     offload = get_by_uuid(db, Offload, uuid)
     if offload.committed_at is None:
         raise AppError(409, "offload_not_committed", "Commit the manifest first.")
-    stream = f"transfer_log:{page.job_id}:{copy_destinations.attempt_number(offload)}"
+    header = next((line for line in page.lines if "schema" in line), None)
+    stream = _stream(db, offload, page.job_id, header)
     if not record_page(db, offload, stream, page.page, len(page.lines)):
         return "duplicate"
-    header = next((line for line in page.lines if "schema" in line), None)
     if header is not None:
         _apply_header(offload, page.job_id, header)
     job = JobContext(
@@ -55,6 +62,18 @@ def add_page(db: Session, uuid: str, page: TransferLogPage) -> LogPageResult:
         _finish(db, offload, job)
         return "reconciled"
     return "stored"
+
+
+def _stream(db: Session, offload: Offload, job_id: str, header: dict[str, Any] | None) -> str:
+    """One stream per run of a job: wah-copyd's `retry` reruns the same job id, so the run's
+    `finishedAt` tells two logs apart even when the retry beat `POST /retry` here."""
+    prefix = f"transfer_log:{digest(job_id)}"
+    if header is None:
+        return stream_for(db, offload, prefix, None)
+    finished = header.get("finishedAt")
+    run = finished if isinstance(finished, str) and finished else None
+    identity = run or f"attempt:{copy_destinations.attempt_number(offload)}"
+    return stream_for(db, offload, prefix, identity)
 
 
 def _apply_header(offload: Offload, job_id: str, header: dict[str, Any]) -> None:
@@ -76,7 +95,9 @@ def _finish(db: Session, offload: Offload, job: JobContext) -> None:
     for media in _unconfirmed(db, offload, job):
         _settle_unconfirmed(db, offload, media, job_ok)
     recompute_clips(db, offload.roll)
-    if not job.is_index and (offload.status in RUNNING | {OffloadStatus.RECONCILING}):
+    if not job.is_index and (offload.status in SETTLES):
+        if offload.status in RETRYABLE:
+            transition(offload, OffloadStatus.QUEUED)  # wah-copyd reran it before POST /retry
         if job_ok:
             auto_clear(db, offload, CLEARED_BY_SUCCESS)
             resolve_retried(db, offload)

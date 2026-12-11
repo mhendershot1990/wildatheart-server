@@ -112,6 +112,7 @@ class PlanLine(BaseModel):
     action: PlanAction
     asset_type: str
     target_folder: str | None
+    target: str | None  # target_folder + "/" + path: wah-copyd's PlanStore reads this one
 
 
 class PlanPage(BaseModel):
