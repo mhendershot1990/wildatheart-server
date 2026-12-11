@@ -20,6 +20,7 @@ from wah_server.models import (
 from wah_server.services.issues import IssueSpec, raise_issue
 from wah_server.services.offload_status import recompute_roll, transition
 from wah_server.services.project_assets import expire_reservations
+from wah_server.services.resolve_sweeper import sweep_leases
 
 NOT_STARTED_AFTER = timedelta(minutes=2)
 METADATA_AFTER = timedelta(minutes=30)
@@ -29,13 +30,15 @@ FINISHED = {OffloadStatus.COMPLETED, OffloadStatus.COMPLETED_WITH_WARNINGS, Offl
 
 
 def run_watchdog(db: Session, now: datetime | None = None) -> dict[str, int]:
-    """One pass: not started, stalled, missing clip metadata, stale path reservations."""
+    """One pass: not started, stalled, missing clip metadata, stale path reservations,
+    expired Resolve job leases."""
     now = now or utcnow()
     return {
         "not_started": _not_started(db, now),
         "stalled": _stalled(db, now),
         "metadata_failed": _metadata_missing(db, now),
         "reservations_expired": expire_reservations(db),
+        "resolve_leases_expired": sweep_leases(db, now),
     }
 
 

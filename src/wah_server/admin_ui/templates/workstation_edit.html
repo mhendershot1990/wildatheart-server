@@ -10,7 +10,7 @@
   <label>Display name <input name="display_name" value="{{ values.display_name }}" required></label>
   <label>NAS mount path <input name="nas_mount_path" value="{{ values.nas_mount_path }}" required></label>
   <p class="hint">Deprecated: the same as the <code>primary</code> mount below.</p>
-  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node</label>
+  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node (runs headless Resolve jobs)</label>
   <button type="submit">Save</button>
 </form>
 

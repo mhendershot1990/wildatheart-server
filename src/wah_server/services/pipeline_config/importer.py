@@ -15,7 +15,7 @@ from wah_server.db.engine import transaction
 from wah_server.models import FieldType
 from wah_server.schemas.pipeline import PipelineConfig, ProjectFieldConfig
 from wah_server.services import audit
-from wah_server.services.pipeline_config import catalog, paths
+from wah_server.services.pipeline_config import catalog, paths, resolve
 from wah_server.services.pipeline_config.keyed import Section, archive_missing, sync
 
 
@@ -60,6 +60,8 @@ def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: 
     changes += _fields(run, config.project_fields)
     changes += _profiles(run, config)
     changes += _rules(run, config)
+    changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
+    changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
     summary = {"changes": len(changes), "archive_missing": archive}
     ref = audit.EntityRef("pipeline_config")
     audit.record(db, actor, "pipeline.import", ref, audit.Change(after=summary))

@@ -22,6 +22,7 @@ class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     os: Mapped[WorkstationOS] = mapped_column(str_enum(WorkstationOS))
     # Deprecated: mirrors the workstation's `primary` mount (workstation_mounts).
     nas_mount_path: Mapped[str] = mapped_column(String(500))
+    # Runs a headless Resolve worker: may claim jobs targeted at it or at any render node.
     is_render_node: Mapped[bool] = mapped_column(default=False)
     last_seen_at: Mapped[datetime | None]
 

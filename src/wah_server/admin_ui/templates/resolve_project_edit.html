@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ reference.label }}{% endblock %}
+{% block content %}
+<p><a href="/admin/resolve-projects">← Resolve projects</a></p>
+<h1>{{ reference.label }}</h1>
+<p class="hint">{{ reference.project.code }} · key <code>{{ reference.key }}</code> · {{ reference.kind.value }}{% if reference.archived_at %} · archived {{ reference.archived_at | when }}{% endif %}</p>
+<form method="post" action="/admin/resolve-projects/{{ reference.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+{% include "_resolve_project_fields.html" %}
+  <button type="submit">Save</button>
+</form>
+{% if not reference.archived_at %}
+<h2>Archive</h2>
+<form method="post" action="/admin/resolve-projects/{{ reference.uuid }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ reference.version }}">
+  <p class="hint">No new jobs go to this Resolve project. Jobs already sent keep it.</p>
+  <button type="submit">Archive {{ reference.key }}</button>
+</form>
+{% endif %}
+{% endblock %}

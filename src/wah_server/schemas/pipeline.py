@@ -1,5 +1,6 @@
 """The pipeline config file: asset types, storage roots, project fields, global path
-profiles and global copy rules (dev-docs/04 Pipeline config import/export).
+profiles, global copy rules, render presets and job recipes (dev-docs/04 Pipeline config
+import/export).
 
 Items reuse the API's create models, so a file is validated exactly like API calls.
 """
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from wah_server.schemas.assets import AssetTypeCreate, PathProfileCreate
 from wah_server.schemas.copy_rules import CopyRuleCreate
 from wah_server.schemas.project_fields import OptionCreate, ProjectFieldCreate
+from wah_server.schemas.resolve_config import PresetCreate, RecipeCreate
 from wah_server.schemas.storage import StorageRootCreate
 from wah_server.schemas.users import Strict
 
@@ -21,7 +23,7 @@ class ProjectFieldConfig(ProjectFieldCreate):
 
 class PipelineConfig(Strict):
     """Each section is keyed: asset types, roots, fields and profiles by `key`, options by
-    `value`, copy rules by `position`."""
+    `value`, copy rules by `position`, presets and recipes by `key`."""
 
     version: int = Field(default=FORMAT_VERSION, ge=1, le=FORMAT_VERSION)
     asset_types: list[AssetTypeCreate] = Field(default_factory=list)
@@ -29,6 +31,8 @@ class PipelineConfig(Strict):
     project_fields: list[ProjectFieldConfig] = Field(default_factory=list)
     path_profiles: list[PathProfileCreate] = Field(default_factory=list)
     copy_rules: list[CopyRuleCreate] = Field(default_factory=list)
+    render_presets: list[PresetCreate] = Field(default_factory=list)
+    job_recipes: list[RecipeCreate] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _keys_are_unique(self) -> PipelineConfig:
@@ -38,6 +42,8 @@ class PipelineConfig(Strict):
             "project_fields": [i.key for i in self.project_fields],
             "path_profiles": [i.key for i in self.path_profiles],
             "copy_rules": [str(i.position) for i in self.copy_rules],
+            "render_presets": [i.key for i in self.render_presets],
+            "job_recipes": [i.key for i in self.job_recipes],
         }
         sections.update(
             {f"{f.key}.options": [o.value for o in f.options] for f in self.project_fields}

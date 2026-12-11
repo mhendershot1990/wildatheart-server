@@ -32,7 +32,7 @@
     </select>
   </label>
   <label>NAS mount path <input name="nas_mount_path" value="{{ values.nas_mount_path }}" required></label>
-  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node</label>
+  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node (runs headless Resolve jobs)</label>
   <button type="submit">Register</button>
 </form>
 {% endblock %}

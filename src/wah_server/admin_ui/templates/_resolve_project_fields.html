@@ -1,0 +1,27 @@
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Resolve project name <input name="project_name" value="{{ values.project_name }}" required></label>
+  <label class="check"><input type="checkbox" name="is_main" value="1" {% if values.is_main %}checked{% endif %}> Main Resolve project (jobs go here unless told otherwise)</label>
+  <label class="check"><input type="checkbox" name="create_if_missing" value="1" {% if values.create_if_missing %}checked{% endif %}> Create it in Resolve on first use</label>
+  <fieldset>
+    <legend>Local project library</legend>
+    <label>Library type
+      <select name="db_type">
+        <option value="" {% if not values.db_type %}selected{% endif %}>—</option>
+        <option value="disk" {% if values.db_type == "disk" %}selected{% endif %}>Disk</option>
+        <option value="postgresql" {% if values.db_type == "postgresql" %}selected{% endif %}>PostgreSQL</option>
+      </select>
+    </label>
+    <label>Library name <input name="db_name" value="{{ values.db_name }}"></label>
+    <label>Server IP (PostgreSQL) <input name="db_ip" value="{{ values.db_ip }}"></label>
+    <label>Project manager folder <input name="folder_path" value="{{ values.folder_path }}" placeholder="Podcasts/CAP"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Blackmagic Cloud project</legend>
+    <label>Media path profile <input name="cloud_media_profile" value="{{ values.cloud_media_profile }}" placeholder="ocf"></label>
+    <label>Sync mode
+      <select name="cloud_sync_mode">
+        {% for mode in ["none", "proxy_only", "proxy_and_orig"] %}<option value="{{ mode }}" {% if values.cloud_sync_mode == mode %}selected{% endif %}>{{ mode }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="cloud_is_collab" value="1" {% if values.cloud_is_collab %}checked{% endif %}> Collaboration project</label>
+  </fieldset>
