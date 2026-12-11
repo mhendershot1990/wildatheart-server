@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from tests.conftest import make_asset_types
 from tests.offload_helpers import RED_CARD, Setup, make_setup, register, start_body
 from wah_server.db.engine import transaction
 from wah_server.models import Clip, MediaFile, Offload
@@ -13,6 +14,7 @@ H = dict[str, str]
 
 @pytest.fixture
 def setup(client: TestClient, admin_headers: H) -> Setup:
+    make_asset_types("podcast_audio")
     return make_setup(client, admin_headers)
 
 

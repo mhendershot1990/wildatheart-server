@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import login, make_user
+from tests.conftest import login, make_asset_types, make_user
 from wah_server.models import Role
 
 H = dict[str, str]
@@ -11,6 +11,7 @@ H = dict[str, str]
 
 @pytest.fixture
 def producer(client: TestClient) -> H:
+    make_asset_types("edit")
     make_user("pat", Role.PRODUCER)
     return login(client, "pat")
 
@@ -30,7 +31,7 @@ def _keys(rows: list[dict]) -> list[str]:
 
 def test_seeded_types_and_system_protection(client: TestClient, producer: H, viewer: H) -> None:
     rows = client.get("/api/v1/asset-types", headers=viewer).json()
-    assert _keys(rows) == ["edit", "final", "ocf", "podcast_audio", "proxy"]
+    assert _keys(rows) == ["edit", "ocf", "proxy"], "only ocf/proxy are seeded"
     ocf = next(r for r in rows if r["key"] == "ocf")
     assert ocf["is_system"] is True
 

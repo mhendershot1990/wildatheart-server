@@ -14,6 +14,7 @@ from wah_server.api.v1 import (
     issues,
     offloads,
     path_profiles,
+    pipeline,
     project_assets,
     project_fields,
     projects,
@@ -45,5 +46,6 @@ for module in (
     clips,
     software,
     storage_roots,
+    pipeline,
 ):
     router.include_router(module.router)

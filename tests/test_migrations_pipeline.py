@@ -62,6 +62,11 @@ def _check_old_data_kept() -> None:
     assert _rows("SELECT relative_path, root_relative_path FROM project_assets") == [
         ("Edit/cut_v001.mov", "Clients/Old Job/Edit/cut_v001.mov")
     ]
+    # Unused starter types are gone; `edit` is used by the asset, so it stays.
+    assert _rows("SELECT key FROM asset_types ORDER BY key") == [("edit",), ("ocf",), ("proxy",)]
+    assert _rows("SELECT folder_template, scope FROM path_profiles WHERE key = 'project_root'") == [
+        ("Projects/{project_code}", "root")
+    ]
 
 
 def test_existing_data_survives_upgrade_and_round_trip() -> None:
