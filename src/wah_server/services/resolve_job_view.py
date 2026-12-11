@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from wah_server.models import (
     Project,
     ResolveJob,
+    ResolveJobItem,
     ResolveProject,
     ResolveProjectKind,
     User,
@@ -18,7 +19,7 @@ from wah_server.schemas.resolve_jobs import JobDetail, JobItemOut, JobOut, Resol
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.path_resolve import root_relative
 from wah_server.services.project_variables import day_values, project_values
-from wah_server.services.resolve_clips import describe
+from wah_server.services.resolve_clips import ClipInfo, describe
 from wah_server.services.resolve_projects import resolve_project_name
 from wah_server.services.skeleton import fixed_part
 from wah_server.services.workstation_mounts import mount_path
@@ -63,32 +64,38 @@ def job_out(db: Session, job: ResolveJob) -> JobOut:
 def job_detail(db: Session, job: ResolveJob, workstation_id: int | None) -> JobDetail:
     """A job with its items, its Resolve project and paths on `workstation_id`."""
     infos = {info.clip.id: info for info in describe(db, [item.clip for item in job.items])}
-    items = [
-        JobItemOut(
-            uuid=item.uuid,
-            clip_uuid=item.clip.uuid,
-            clip_name=item.clip.clip_name,
-            role=item.role,
-            roll=item.clip.roll.name,
-            camera=item.clip.roll.camera.label if item.clip.roll.camera else None,
-            recorder=item.recorder,
-            start_tc=item.clip.start_tc,
-            fps=item.clip.fps,
-            duration_frames=item.clip.duration_frames,
-            bin=infos[item.clip_id].bin,
-            files=infos[item.clip_id].files,
-            status=item.status,
-            progress=item.progress,
-            flags=list(item.flags),
-            error=item.error,
-        )
-        for item in job.items
-    ]
     return JobDetail(
         **job_out(db, job).model_dump(),
         resolve_project=project_ref(db, job.resolve_project, workstation_id),
         project_folder=project_folder(db, job.project, workstation_id),
-        items=items,
+        items=[_item_out(item, infos[item.clip_id]) for item in job.items],
+    )
+
+
+def item_out(db: Session, item: ResolveJobItem) -> JobItemOut:
+    """One job item with its clip's bin and essence files."""
+    return _item_out(item, describe(db, [item.clip])[0])
+
+
+def _item_out(item: ResolveJobItem, info: ClipInfo) -> JobItemOut:
+    clip = item.clip
+    return JobItemOut(
+        uuid=item.uuid,
+        clip_uuid=clip.uuid,
+        clip_name=clip.clip_name,
+        role=item.role,
+        roll=clip.roll.name,
+        camera=clip.roll.camera.label if clip.roll.camera else None,
+        recorder=item.recorder,
+        start_tc=clip.start_tc,
+        fps=clip.fps,
+        duration_frames=clip.duration_frames,
+        bin=info.bin,
+        files=info.files,
+        status=item.status,
+        progress=item.progress,
+        flags=list(item.flags),
+        error=item.error,
     )
 
 
