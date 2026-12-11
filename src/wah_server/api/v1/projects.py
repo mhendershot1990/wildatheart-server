@@ -5,12 +5,21 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from wah_server.api.deps import if_match, page_request, require
+from wah_server.auth import permissions
 from wah_server.auth.principal import Principal
+from wah_server.config import get_settings
 from wah_server.db.engine import transaction
 from wah_server.models import ProjectStatus
 from wah_server.schemas.common import Page
-from wah_server.schemas.projects import ProjectCreate, ProjectDetail, ProjectOut, ProjectUpdate
-from wah_server.services import projects
+from wah_server.schemas.projects import (
+    ProjectCreate,
+    ProjectDetail,
+    ProjectOut,
+    ProjectUpdate,
+    SkeletonCreated,
+    SkeletonFolderOut,
+)
+from wah_server.services import projects, skeleton
 from wah_server.services.common import PageRequest
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -30,6 +39,8 @@ def list_projects(_: Reader, page: Paging, status: ProjectStatus | None = None) 
 
 @router.post("", response_model=ProjectOut, status_code=201)
 def create_project(body: ProjectCreate, principal: Manager) -> ProjectOut:
+    if body.root_path is not None:
+        permissions.check(principal, "projects.root_path")
     with transaction(write=True) as db:
         return ProjectOut.model_validate(projects.create_project(db, principal.actor, body))
 
@@ -60,3 +71,20 @@ def archive_project(uuid: str, principal: Manager, version: Version) -> ProjectO
     with transaction(write=True) as db:
         project = projects.archive_project(db, principal.actor, uuid, version)
         return ProjectOut.model_validate(project)
+
+
+@router.get("/{uuid}/skeleton", response_model=list[SkeletonFolderOut])
+def get_skeleton(uuid: str, principal: Reader) -> list[SkeletonFolderOut]:
+    """The empty folders a new project needs, for the launcher to create."""
+    with transaction(write=False) as db:
+        folders = skeleton.project_skeleton(db, uuid, principal.actor.workstation_id)
+        return [SkeletonFolderOut(**vars(f)) for f in folders]
+
+
+@router.post("/{uuid}/skeleton", response_model=SkeletonCreated)
+def create_skeleton(uuid: str, principal: Manager) -> SkeletonCreated:
+    """Create the folders on the roots this server mounts (WAH_SERVER_MOUNTS)."""
+    mounts = get_settings().server_mounts
+    with transaction(write=True) as db:
+        result = skeleton.create_skeleton(db, principal.actor, uuid, mounts)
+        return SkeletonCreated(**vars(result))

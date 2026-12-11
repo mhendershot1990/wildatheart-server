@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from wah_server.models.enums import ApiKeyKind, WorkstationOS
+from wah_server.schemas.storage import MountOut
 from wah_server.schemas.users import Strict
 
 
@@ -44,7 +45,8 @@ class WorkstationOut(BaseModel):
     hostname: str
     display_name: str
     os: WorkstationOS
-    nas_mount_path: str
+    nas_mount_path: str = Field(description="Deprecated: the `primary` mount.")
+    mounts: list[MountOut]
     is_render_node: bool
     last_seen_at: datetime | None
     version: int

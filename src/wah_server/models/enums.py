@@ -56,6 +56,22 @@ class ProfileApp(StrEnum):
     ANY = "any"
 
 
+class ProfileScope(StrEnum):
+    """Where a path profile's folder lives on its storage root (dev-docs/02 path_profiles)."""
+
+    PROJECT = "project"  # under the project folder
+    ROOT = "root"  # directly under the storage root, e.g. a shared proxy cache
+
+
+class FieldType(StrEnum):
+    """What an admin-defined project field holds (dev-docs/02 project_fields)."""
+
+    TEXT = "text"
+    DATE = "date"
+    CHOICE = "choice"
+    NUMBER = "number"
+
+
 class AssetStatus(StrEnum):
     """A tool output's life: reserved by /paths/resolve, then written or failed."""
 

@@ -14,11 +14,14 @@ from wah_server.api.v1 import (
     issues,
     offloads,
     path_profiles,
+    pipeline,
     project_assets,
+    project_fields,
     projects,
     rolls,
     shoot_metadata,
     software,
+    storage_roots,
     system,
 )
 
@@ -29,6 +32,7 @@ for module in (
     admin,
     admin_system,
     audit,
+    project_fields,
     projects,
     shoot_metadata,
     rolls,
@@ -41,5 +45,7 @@ for module in (
     admin_transfers,
     clips,
     software,
+    storage_roots,
+    pipeline,
 ):
     router.include_router(module.router)

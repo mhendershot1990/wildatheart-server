@@ -43,9 +43,13 @@ CAPABILITIES: dict[str, Rule] = {
     "admin.backup": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
     "projects.read": Rule(roles=ALL_ROLES, scopes=frozenset({"projects:read"})),
     "projects.manage": Rule(roles=PRODUCERS),
+    # Typing a project's folder instead of the project_root template naming it.
+    "projects.root_path": ADMIN_ONLY,
     "shoot_metadata.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     # Asset types, path profiles and (later) copy rules: how the studio organises files.
     "pipeline.manage": Rule(roles=PRODUCERS),
+    # Exporting/importing the whole pipeline config in one go.
+    "pipeline.config": ADMIN_ONLY,
     # Registering, cancelling and retrying offloads (dev-docs/05 Roles).
     "offloads.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     "issues.accept": Rule(roles=PRODUCERS),

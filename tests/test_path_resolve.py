@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
-from tests.conftest import login, make_user
+from tests.conftest import login, make_asset_types, make_user
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
 from wah_server.models import AssetStatus, ProjectAsset, Role
@@ -25,6 +25,7 @@ EXPORT = {
 
 @pytest.fixture
 def producer(client: TestClient) -> H:
+    make_asset_types("edit", "podcast_audio")
     make_user("pat", Role.PRODUCER)
     return login(client, "pat")
 

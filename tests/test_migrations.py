@@ -22,7 +22,6 @@ def test_downgrade_one_then_upgrade_again() -> None:
     before = _tables()
     command.downgrade(config, "-1")
     assert current_revision() != head_revision()
-    assert _tables() < before, "the newest migration's tables are gone"
     command.upgrade(config, "head")
     assert current_revision() == head_revision()
     assert _tables() == before

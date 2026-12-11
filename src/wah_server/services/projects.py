@@ -8,22 +8,26 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Project, ProjectStatus, Roll, RollStatus
+from wah_server.models import Project, ProjectStatus, Roll, RollStatus, StorageRoot
 from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
-from wah_server.services.path_profiles import sync_project_ocf
+from wah_server.services.path_profiles import effective_ocf_template, sync_project_ocf
+from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.project_root import name_project_folder
 
 AUDITED_FIELDS = [
     "code",
     "name",
     "client",
     "status",
+    "storage_root_key",
     "root_path",
     "default_fps",
     "required_copies",
     "destination_template",
+    "fields",
     "archived_at",
 ]
 
@@ -59,13 +63,16 @@ def get_project_summary(db: Session, uuid: str) -> ProjectSummary:
 
 
 def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
-    """Create a project record. The folder itself is made by people, not the server."""
-    root_path = data.root_path or f"Projects/{data.code}"
+    """Create a project record and name its folder. The folders are made by the launcher."""
     _ensure_code_free(db, data.code)
-    _ensure_root_path_free(db, root_path)
     project = Project(
-        **data.model_dump(exclude={"root_path"}), root_path=root_path, created_by=actor.user_id
+        **data.model_dump(exclude={"root_path", "fields", "destination_template"}),
+        destination_template=data.destination_template or effective_ocf_template(db),
+        created_by=actor.user_id,
     )
+    apply_values(db, project, dict(data.fields), creating=True)
+    name_project_folder(db, project, data.root_path)
+    _ensure_root_path_free(db, project.storage_root, project.root_path)
     db.add(project)
     db.flush()
     after = audit.snapshot(project, AUDITED_FIELDS)
@@ -82,7 +89,9 @@ def update_project(
     ensure_version(project, expected_version)
     ensure_active(project)
     before = audit.snapshot(project, AUDITED_FIELDS)
-    for field, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    apply_values(db, project, changes.pop("fields", None) or {}, creating=False)
+    for field, value in changes.items():
         setattr(project, field, value)
     db.flush()
     # Raising required_copies will need recompute_* once files exist (phase 3).
@@ -114,8 +123,11 @@ def _ensure_code_free(db: Session, code: str) -> None:
         raise AppError(409, "project_code_taken", f"A project with code {code} exists.")
 
 
-def _ensure_root_path_free(db: Session, root_path: str) -> None:
-    if db.scalar(select(Project.id).where(Project.root_path == root_path)) is not None:
+def _ensure_root_path_free(db: Session, storage_root: StorageRoot, root_path: str) -> None:
+    stmt = select(Project.id).where(
+        Project.storage_root_id == storage_root.id, Project.root_path == root_path
+    )
+    if db.scalar(stmt) is not None:
         raise AppError(
             409,
             "root_path_taken",

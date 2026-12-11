@@ -10,6 +10,7 @@ from wah_server.models.enums import (
     ClipStatus,
     CopyStatus,
     DestinationState,
+    FieldType,
     FileRole,
     IssueKind,
     MetadataSource,
@@ -18,6 +19,7 @@ from wah_server.models.enums import (
     PlanAction,
     PlanState,
     ProfileApp,
+    ProfileScope,
     ProjectStatus,
     Resolution,
     Role,
@@ -31,10 +33,13 @@ from wah_server.models.identity import ApiKey, AuthSession, User, Workstation
 from wah_server.models.issues import OffloadIssue, TransferEvent
 from wah_server.models.media import Clip, FileCopy, MediaFile
 from wah_server.models.offloads import ManifestLine, Offload, OffloadDestination, UploadPage
+from wah_server.models.project_fields import ProjectField, ProjectFieldOption, ProjectFieldValue
 from wah_server.models.projects import Camera, Project, Roll, ShootDay
 from wah_server.models.software import SoftwareRelease
+from wah_server.models.storage import PRIMARY_ROOT, StorageRoot, WorkstationMount
 
 __all__ = [
+    "PRIMARY_ROOT",
     "ApiKey",
     "ApiKeyKind",
     "AssetStatus",
@@ -48,6 +53,7 @@ __all__ = [
     "CopyRule",
     "CopyStatus",
     "DestinationState",
+    "FieldType",
     "FileCopy",
     "FileRole",
     "IssueKind",
@@ -63,8 +69,12 @@ __all__ = [
     "PlanAction",
     "PlanState",
     "ProfileApp",
+    "ProfileScope",
     "Project",
     "ProjectAsset",
+    "ProjectField",
+    "ProjectFieldOption",
+    "ProjectFieldValue",
     "ProjectStatus",
     "Resolution",
     "Role",
@@ -75,9 +85,11 @@ __all__ = [
     "SoftwarePackage",
     "SoftwareRelease",
     "SoftwareStatus",
+    "StorageRoot",
     "TransferEvent",
     "UploadPage",
     "User",
     "Workstation",
+    "WorkstationMount",
     "WorkstationOS",
 ]

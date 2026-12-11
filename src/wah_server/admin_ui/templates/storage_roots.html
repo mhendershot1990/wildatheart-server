@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Storage roots{% endblock %}
+{% block content %}
+<h1>Storage roots</h1>
+<p class="hint">The shares files are written to. Each path profile writes to one root; each workstation says where it mounts each root (on its workstation page). <code>primary</code> is built in. Archived roots can't be given to new profiles; profiles and files already on them keep them.</p>
+<table>
+  <thead><tr><th>Key</th><th>Label</th><th>Description</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in roots %}
+    <tr>
+      <td><code>{{ r.key }}</code></td>
+      <td>{{ r.label }}</td>
+      <td>{{ r.description or "" }}</td>
+      <td>{% if r.archived_at %}archived {{ r.archived_at | when }}{% else %}active{% endif %}</td>
+      <td><a href="/admin/storage-roots/{{ r.uuid }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add a storage root</h2>
+<form method="post" action="/admin/storage-roots" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <p class="hint">The key is permanent: lowercase letters, digits and <code>_</code>, e.g. <code>archive</code>.</p>
+  <button type="submit">Add</button>
+</form>
+{% endblock %}

@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     software_plugin_repo: str | None = None
     github_api_url: str = "https://api.github.com"
     github_token: str | None = None  # WAH_GITHUB_TOKEN; else the token file below
+    # Storage roots this Mac mounts, by root key (WAH_SERVER_MOUNTS='{"primary": "/Volumes/X"}').
+    # Only then may the server create a project's skeleton folders itself; otherwise the
+    # launcher does it from GET /projects/{uuid}/skeleton.
+    server_mounts: dict[str, Path] = {}
 
     @property
     def data_dir(self) -> Path:

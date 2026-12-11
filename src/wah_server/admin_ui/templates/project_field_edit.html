@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ field.label }}{% endblock %}
+{% block content %}
+<p><a href="/admin/project-fields">← Project fields</a></p>
+<h1>{{ field.label }}</h1>
+<p class="hint">Key <code>{{ field.key }}</code> · {{ field.field_type.value }}{% if field.archived_at %} · archived {{ field.archived_at | when }}{% endif %}</p>
+<form method="post" action="/admin/project-fields/{{ field.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  {% if field.field_type.value == "text" %}<label>Pattern <input name="pattern" value="{{ values.pattern }}"></label>{% endif %}
+  <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ values.sort_order }}"></label>
+  <label class="check"><input type="checkbox" name="required" value="1" {% if values.required %}checked{% endif %}> Required on new projects</label>
+  <button type="submit">Save</button>
+</form>
+
+{% if field.field_type.value == "choice" %}
+<h2>Options</h2>
+<p class="hint">Attributes are extra variables: <code>category=02_PODCASTS</code> makes <code>{{ "{" }}{{ field.key }}.category{{ "}" }}</code>. Separate several with <code>;</code>. Values are permanent; archive an option to stop offering it.</p>
+<table>
+  <thead><tr><th>Value</th><th>Label, order, attributes</th><th></th></tr></thead>
+  <tbody>
+  {% for o in field.options %}
+    <tr>
+      <td><code>{{ o.value }}</code>{% if o.archived_at %} <span class="hint">archived</span>{% endif %}</td>
+      <td>
+        <form method="post" action="/admin/project-fields/{{ field.uuid }}/options/{{ o.uuid }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ o.version }}">
+          <input name="label" value="{{ o.label }}" aria-label="Label" required>
+          <input name="sort_order" type="number" min="0" max="9999" value="{{ o.sort_order }}" aria-label="Order">
+          <input name="attributes" value="{% for k, v in o.attributes.items() %}{{ k }}={{ v }}{% if not loop.last %}; {% endif %}{% endfor %}" aria-label="Attributes">
+          <button type="submit">Save</button>
+        </form>
+      </td>
+      <td>{% if not o.archived_at %}
+        <form method="post" action="/admin/project-fields/{{ field.uuid }}/options/{{ o.uuid }}/archive">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ o.version }}">
+          <button type="submit" class="link">Archive</button>
+        </form>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h3>Add an option</h3>
+<form method="post" action="/admin/project-fields/{{ field.uuid }}/options" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Value <input name="value" value="{{ option_values.value }}" required></label>
+  <label>Label <input name="label" value="{{ option_values.label }}" required></label>
+  <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ option_values.sort_order or 0 }}"></label>
+  <label>Attributes <input name="attributes" value="{{ option_values.attributes }}" placeholder="category=02_PODCASTS"></label>
+  <button type="submit">Add option</button>
+</form>
+{% endif %}
+
+{% if not field.archived_at %}
+<h2>Archive</h2>
+<form method="post" action="/admin/project-fields/{{ field.uuid }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ field.version }}">
+  <p class="hint">New projects stop asking for it. Values already stored stay and still fill templates.</p>
+  <button type="submit">Archive {{ field.key }}</button>
+</form>
+{% endif %}
+{% endblock %}

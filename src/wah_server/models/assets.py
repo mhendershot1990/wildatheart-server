@@ -7,11 +7,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.enums import AssetStatus, ProfileApp
+from wah_server.models.enums import AssetStatus, ProfileApp, ProfileScope
 from wah_server.models.projects import Project
+from wah_server.models.storage import StorageRoot
 
 # Code relies on these keys, so they can't be renamed or archived.
 SYSTEM_ASSET_TYPES = ("ocf", "proxy")
+# The reserved global profile whose folder template names a new project's folder.
+PROJECT_ROOT = "project_root"
 
 
 class AssetType(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -42,23 +45,40 @@ class PathProfile(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     )
     key: Mapped[str] = mapped_column(String(64))
     label: Mapped[str] = mapped_column(String(100))
-    asset_type_id: Mapped[int] = mapped_column(ForeignKey("asset_types.id", ondelete="RESTRICT"))
+    # Null for folder-only profiles (the project folder, skeleton folders): no files are
+    # registered through them, so they can't have a file name template.
+    asset_type_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset_types.id", ondelete="RESTRICT")
+    )
     folder_template: Mapped[str] = mapped_column(String(500))
     filename_template: Mapped[str | None] = mapped_column(String(200))
     version_padding: Mapped[int] = mapped_column(default=3)
     app: Mapped[ProfileApp] = mapped_column(str_enum(ProfileApp), default=ProfileApp.ANY)
+    storage_root_id: Mapped[int] = mapped_column(
+        ForeignKey("storage_roots.id", ondelete="RESTRICT")
+    )
+    scope: Mapped[ProfileScope] = mapped_column(
+        str_enum(ProfileScope), default=ProfileScope.PROJECT
+    )
+    # The static part of the folder is created with every new project (the skeleton).
+    create_on_project_start: Mapped[bool] = mapped_column(default=False)
     archived_at: Mapped[datetime | None]
 
     project: Mapped[Project | None] = relationship(lazy="joined")
-    asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    asset_type: Mapped[AssetType | None] = relationship(lazy="joined")
+    storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
 
     @property
     def project_uuid(self) -> str | None:
         return self.project.uuid if self.project else None
 
     @property
-    def asset_type_key(self) -> str:
-        return self.asset_type.key
+    def asset_type_key(self) -> str | None:
+        return self.asset_type.key if self.asset_type else None
+
+    @property
+    def storage_root_key(self) -> str:
+        return self.storage_root.key
 
 
 class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -79,6 +99,12 @@ class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     # profile changes; `folder` is its parent, kept for version allocation.
     relative_path: Mapped[str] = mapped_column(String(1000))
     folder: Mapped[str] = mapped_column(String(1000))
+    # Where the file really is: its storage root and the path from that root's top. For a
+    # project-scoped profile that is `<projects.root_path>/<relative_path>`.
+    storage_root_id: Mapped[int] = mapped_column(
+        ForeignKey("storage_roots.id", ondelete="RESTRICT")
+    )
+    root_relative_path: Mapped[str] = mapped_column(String(1500))
     version_number: Mapped[int | None]
     status: Mapped[AssetStatus] = mapped_column(str_enum(AssetStatus))
     size_bytes: Mapped[int | None]
@@ -100,10 +126,15 @@ class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     project: Mapped[Project] = relationship(lazy="joined")
     asset_type: Mapped[AssetType] = relationship(lazy="joined")
     path_profile: Mapped[PathProfile | None] = relationship(lazy="joined")
+    storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
 
     @property
     def project_uuid(self) -> str:
         return self.project.uuid
+
+    @property
+    def storage_root_key(self) -> str:
+        return self.storage_root.key
 
     @property
     def asset_type_key(self) -> str:
