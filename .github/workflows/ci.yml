@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-15, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,9 +56,9 @@ jobs:
   migrations:
     name: Migrations up, check, down, up
     runs-on: ubuntu-latest
-    env:
-      WAH_DB_PATH: ${{ runner.temp }}/ci/wah.db
     steps:
+      # `runner` isn't available in job-level env, so set the path from a step.
+      - run: echo "WAH_DB_PATH=$RUNNER_TEMP/ci/wah.db" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
