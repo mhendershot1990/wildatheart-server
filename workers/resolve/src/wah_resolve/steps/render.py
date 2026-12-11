@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from wah_resolve.api import Project, Timeline
+from wah_resolve.api import MediaPoolItem, Project, Timeline
 from wah_resolve.naming import (
     find_timeline,
     latest_version,
@@ -24,6 +25,7 @@ from wah_resolve.render_queue import (
 from wah_resolve.results import JobState, StepError, StepResult
 from wah_resolve.session import ResolveSession
 from wah_resolve.spec import (
+    Clip,
     Job,
     Json,
     RenderOutputs,
@@ -35,6 +37,7 @@ from wah_resolve.spec import (
 from wah_resolve.steps.build_timeline import DEFAULT_BIN, DEFAULT_NAME
 from wah_resolve.timeline_write import create_timeline
 
+START_TC = "Start TC"  # clip property: the source timecode
 DAY = "day_timeline"  # the item id a per-timeline render reports under
 OPTIONS = {"preset", "output", "name_template", "bin_template", "poll_seconds", "timeout_seconds"}
 
@@ -116,23 +119,34 @@ def _queue_day(
 def _queue_clips(
     session: ResolveSession, job: Job, target: Target, opts: RenderOptions, state: JobState
 ) -> tuple[dict[str, str], bool]:
-    """Lay the clips end to end on a new render timeline, then one marked render per clip."""
+    """One new render timeline per clip, starting at the clip's own timecode, rendered whole.
+
+    LinkProxyMedia only accepts a proxy whose timecode matches its source clip (checked on
+    Resolve 20.2), so clips can't share one timeline."""
     project, preset, outputs = target
     wanted = [c for c in job.clips if c.id in outputs.clips and c.id in state.media]
     if not wanted:
         return {}, False
-    base = render_template(opts.name_template, job) + "_render"
-    name = next_version(base, timeline_names(project))
-    create_timeline(project, name, render_template(opts.bin_template, job), [])
-    pool = project.GetMediaPool()
-    ranges: dict[str, RenderRange] = {}
-    for clip in wanted:
-        placed = pool.AppendToTimeline([state.media[clip.id]])
-        if not placed:
-            raise StepError(f"Resolve didn't place {clip.id} on the render timeline")
-        ranges[clip.id] = RenderRange(placed[0].GetStart(), placed[0].GetEnd() - 1)
     imported = load_preset(session, project, preset)
-    return {cid: add_job(project, outputs.clips[cid], r) for cid, r in ranges.items()}, imported
+    base = render_template(opts.name_template, job) + "_render"
+    bin_path = render_template(opts.bin_template, job)
+    queued: dict[str, str] = {}
+    for clip in wanted:
+        output = outputs.clips[clip.id]
+        name = next_version(f"{base}_{Path(output).stem}", timeline_names(project))
+        timeline = create_timeline(project, name, bin_path, [])
+        _start_at_source(timeline, state.media[clip.id], clip)
+        if not project.GetMediaPool().AppendToTimeline([state.media[clip.id]]):
+            raise StepError(f"Resolve didn't place {clip.id} on its render timeline")
+        queued[clip.id] = add_job(project, output, RenderRange())
+    return queued, imported
+
+
+def _start_at_source(timeline: Timeline, item: MediaPoolItem, clip: Clip) -> None:
+    """The render keeps the clip's timecode: Resolve's own reading, else the job's."""
+    source = str(item.GetClipProperty(START_TC) or "") or (clip.timecode or "")
+    if source and not timeline.SetStartTimecode(source):
+        raise StepError(f"Resolve refused start timecode {source} for {clip.id}")
 
 
 def _finish(

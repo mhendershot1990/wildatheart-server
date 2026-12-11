@@ -102,3 +102,9 @@ class FakeProject:
     def GetRenderJobStatus(self, jobId: str) -> dict[str, Any]:
         job = self.render_jobs.get(jobId, {"status": "Failed"})
         return {"JobStatus": job["status"], "CompletionPercentage": 100}
+
+    def GetCurrentRenderFormatAndCodec(self) -> dict[str, str]:
+        return {"format": self.rec.world.render_extension.lstrip("."), "codec": "fake"}
+
+    def StopRendering(self) -> None:
+        self.rec.call("Project.StopRendering")

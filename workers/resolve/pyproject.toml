@@ -8,6 +8,7 @@ dependencies = []
 
 [project.scripts]
 wah-resolve-run = "wah_resolve.cli:main"
+wah-resolve-worker = "wah_resolve.worker_cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
@@ -67,3 +68,4 @@ max-nested-blocks = 3
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "PLR0913", "ARG"]
 "src/wah_resolve/cli.py" = ["T201"]
+"src/wah_resolve/worker_cli.py" = ["T201"]
