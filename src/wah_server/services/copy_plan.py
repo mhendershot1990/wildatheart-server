@@ -28,6 +28,7 @@ from wah_server.services.asset_types import get_active_type
 from wah_server.services.clip_grouping import ClipGroup, Grouping
 from wah_server.services.copy_rules import effective_rules
 from wah_server.services.path_profiles import OCF, effective_profile
+from wah_server.services.project_variables import check_used, day_values, project_values
 from wah_server.templates import fill, template_fields
 
 STATES = {
@@ -100,12 +101,11 @@ class _FolderResolver:
 
     def __init__(self, project: Project, roll: Roll) -> None:
         self.values: dict[str, Any] = {
-            "project_code": project.code,
+            **project_values(project),
+            **day_values(roll.shoot_day),
             "roll": roll.name,
             "date": utcnow().astimezone(UTC).date().isoformat(),
         }
-        if roll.shoot_day is not None:
-            self.values["day"] = roll.shoot_day.day_number
         if roll.camera is not None:
             self.values["camera"] = roll.camera.label
         self.cache: dict[int, str] = {}
@@ -133,16 +133,19 @@ class _FolderResolver:
         )
 
     def _fill(self, profile: PathProfile) -> str:
-        missing = sorted(template_fields(profile.folder_template) - {*self.values, "asset_type"})
+        used = template_fields(profile.folder_template)
+        missing = sorted(used - {*self.values, "asset_type"})
         if missing:
             raise AppError(
                 422,
                 "missing_variables",
-                f"Profile '{profile.key}' needs {', '.join(missing)}: set the roll's camera/day.",
+                f"Profile '{profile.key}' needs {', '.join(missing)}: set the roll's camera/day "
+                "or the project's fields.",
                 {"missing": missing, "profile": profile.key},
             )
         values = {**self.values, "asset_type": profile.asset_type.key}
         try:
+            check_used(values, used)
             return normalize_relative_path(fill(profile.folder_template, values))
         except UnsafePathError as error:
             raise AppError(422, "invalid_template", str(error)) from error

@@ -25,8 +25,9 @@ from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.project_variables import check_used, project_values
 from wah_server.services.workstation_mounts import require_mount
-from wah_server.templates import SERVER_FIELDS, Padded, check_value, fill, template_fields
+from wah_server.templates import Padded, fill, template_fields
 
 
 @dataclass(frozen=True)
@@ -91,23 +92,24 @@ def _variables(
     profile: PathProfile,
     supplied: dict[str, str | int],
 ) -> dict[str, Any]:
-    """Caller variables (checked) plus the ones only the server may fill in."""
+    """Caller variables plus the ones only the server fills in (project, date, user …)."""
     used = template_fields(profile.folder_template) | template_fields(
         profile.filename_template or ""
     )
-    missing = sorted(used - SERVER_FIELDS - set(supplied))
+    server = project_values(project)
+    server["date"] = utcnow().astimezone(UTC).date().isoformat()
+    server["asset_type"] = profile.asset_type.key
+    server["user"] = _username(db, principal)
+    missing = sorted(used - server.keys() - {"version"} - set(supplied))
     if missing:
         raise AppError(
             422, "missing_variables", f"Missing: {', '.join(missing)}", {"missing": missing}
         )
+    values: dict[str, Any] = {**supplied, **server}
     try:
-        values: dict[str, Any] = {k: check_value(k, v) for k, v in supplied.items()}
+        check_used(values, used)
     except UnsafePathError as error:
         raise AppError(422, "invalid_variable", str(error)) from error
-    values["project_code"] = project.code
-    values["date"] = utcnow().astimezone(UTC).date().isoformat()
-    values["asset_type"] = profile.asset_type.key
-    values["user"] = _username(db, principal)
     return values
 
 

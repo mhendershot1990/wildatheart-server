@@ -13,6 +13,7 @@ from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
 from wah_server.services.path_profiles import sync_project_ocf
+from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.storage_roots import find_root
 
@@ -26,6 +27,7 @@ AUDITED_FIELDS = [
     "default_fps",
     "required_copies",
     "destination_template",
+    "fields",
     "archived_at",
 ]
 
@@ -67,12 +69,13 @@ def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
     _ensure_code_free(db, data.code)
     _ensure_root_path_free(db, storage_root, root_path)
     project = Project(
-        **data.model_dump(exclude={"root_path"}),
+        **data.model_dump(exclude={"root_path", "fields"}),
         root_path=root_path,
         storage_root=storage_root,
         created_by=actor.user_id,
     )
     db.add(project)
+    apply_values(db, project, dict(data.fields), creating=True)
     db.flush()
     after = audit.snapshot(project, AUDITED_FIELDS)
     audit.record(db, actor, "project.create", project, audit.Change(after=after))
@@ -88,7 +91,9 @@ def update_project(
     ensure_version(project, expected_version)
     ensure_active(project)
     before = audit.snapshot(project, AUDITED_FIELDS)
-    for field, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    apply_values(db, project, changes.pop("fields", None) or {}, creating=False)
+    for field, value in changes.items():
         setattr(project, field, value)
     db.flush()
     # Raising required_copies will need recompute_* once files exist (phase 3).

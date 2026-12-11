@@ -9,7 +9,7 @@ from sqlalchemy import select
 from tests.conftest import make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.db.engine import transaction
-from wah_server.models import Role, StorageRoot, Workstation
+from wah_server.models import ProjectField, ProjectFieldOption, Role, StorageRoot, Workstation
 
 
 @pytest.fixture
@@ -60,3 +60,32 @@ def test_set_and_remove_a_mount(admin: TestClient) -> None:
     assert 'value="/V/Archive"' not in removed.text
     unknown = post_form(admin, page, f"{page}/mounts/nope", {"mount_path": "/x"})
     assert unknown.status_code == 404
+
+
+def test_project_fields_and_options_pages(admin: TestClient) -> None:
+    page = "/admin/project-fields"
+    form = {"key": "program", "label": "Program", "field_type": "choice", "sort_order": "1"}
+    assert "Added program." in post_form(admin, page, page, {**form, "required": "1"}).text
+    bad = post_form(admin, page, page, {**form, "key": "day"})
+    assert bad.status_code == 422
+    with transaction(write=False) as db:
+        field = db.scalars(select(ProjectField)).one()
+    field_page = f"{page}/{field.uuid}"
+    option = {"value": "CAP", "label": "Podcast", "attributes": "category=02_PODCASTS; tag=x"}
+    added = post_form(admin, field_page, f"{field_page}/options", option)
+    assert "Added CAP." in added.text
+    assert "category=02_PODCASTS; tag=x" in added.text
+    malformed = post_form(admin, field_page, f"{field_page}/options", {**option, "attributes": "x"})
+    assert malformed.status_code == 422
+    with transaction(write=False) as db:
+        stored = db.scalars(select(ProjectFieldOption)).one()
+    assert stored.attributes == {"category": "02_PODCASTS", "tag": "x"}
+    action = f"{field_page}/options/{stored.uuid}"
+    edit = {"label": "Cap", "sort_order": "2", "attributes": "", "version": str(stored.version)}
+    assert "Saved the option." in post_form(admin, field_page, action, edit).text
+    archived = post_form(admin, field_page, f"{action}/archive", {"version": "2"})
+    assert "Archived the option." in archived.text
+    edit_field = {"label": "Show", "sort_order": "3", "version": str(field.version)}
+    assert "Saved." in post_form(admin, field_page, field_page, edit_field).text
+    archive = post_form(admin, field_page, f"{field_page}/archive", {"version": "2"})
+    assert "Archived." in archive.text

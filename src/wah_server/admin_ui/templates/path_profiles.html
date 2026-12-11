@@ -2,7 +2,7 @@
 {% block title %}Path profiles{% endblock %}
 {% block content %}
 <h1>Path profiles</h1>
-<p class="hint">Where each kind of file is written, relative to the project root. These are the studio-wide defaults; a project can override any of them. Variables: <code>{project_code} {day} {camera} {roll} {clip} {preset} {timeline} {user} {date} {asset_type} {ext}</code>, and <code>{version}</code> in file names only (allocated by the server).</p>
+<p class="hint">Where each kind of file is written: inside the project folder (scope <code>project</code>) or directly under a storage root (scope <code>root</code>). These are the studio-wide defaults; a project can override any of them. Variables: project <code>{project_code} {title} {name} {year} {project_path}</code>, every <a href="/admin/project-fields">project field</a> (<code>{program}</code>, <code>{program.category}</code> …), tool/offload <code>{day} {day_date} {session} {camera} {roll} {clip} {preset} {timeline} {ext}</code>, server <code>{user} {date} {asset_type}</code>, and <code>{version}</code> in file names only (allocated by the server).</p>
 <table>
   <thead><tr><th>Key</th><th>Label</th><th>Asset type</th><th>Folder</th><th>File name</th><th>Tools</th><th></th></tr></thead>
   <tbody>

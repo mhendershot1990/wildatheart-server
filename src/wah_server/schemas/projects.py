@@ -12,6 +12,7 @@ from wah_server.models.enums import ProjectStatus, RollStatus
 from wah_server.models.projects import DEFAULT_DESTINATION_TEMPLATE, DEFAULT_UNIT
 from wah_server.paths import normalize_relative_path, validate_destination_template
 from wah_server.schemas.common import NotNull
+from wah_server.schemas.project_fields import FieldValue
 from wah_server.schemas.users import Strict
 
 RelativePath = Annotated[
@@ -23,6 +24,8 @@ DestinationTemplate = Annotated[
 PROJECT_CODE = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
 FPS = r"^[1-9][0-9]{0,5}(/[1-9][0-9]{0,5})?$"  # rational: 25, 24000/1001
 CAMERA_LABEL = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$"
+# {session} in paths: one plain segment.
+DAY_LABEL = r"^[A-Za-z0-9][A-Za-z0-9 _.+-]{0,63}$"
 
 
 class ProjectCreate(Strict):
@@ -35,6 +38,9 @@ class ProjectCreate(Strict):
     default_fps: str | None = Field(default=None, pattern=FPS)
     required_copies: int = Field(default=2, ge=1, le=10)
     destination_template: DestinationTemplate = DEFAULT_DESTINATION_TEMPLATE
+    fields: dict[str, FieldValue] = Field(
+        default_factory=dict, description="Custom project field values by key."
+    )
 
 
 class ProjectUpdate(Strict):
@@ -43,6 +49,9 @@ class ProjectUpdate(Strict):
     default_fps: str | None = Field(default=None, pattern=FPS)
     required_copies: Annotated[int | None, NotNull] = Field(default=None, ge=1, le=10)
     destination_template: Annotated[DestinationTemplate | None, NotNull] = None
+    fields: Annotated[dict[str, FieldValue | None] | None, NotNull] = Field(
+        default=None, description="Field values to set; null clears one. Files never move."
+    )
 
 
 class ProjectOut(BaseModel):
@@ -58,6 +67,7 @@ class ProjectOut(BaseModel):
     default_fps: str | None
     required_copies: int
     destination_template: str
+    fields: dict[str, str]
     archived_at: dt.datetime | None
     created_at: dt.datetime
     updated_at: dt.datetime
@@ -73,6 +83,9 @@ class ShootDayCreate(Strict):
     day_number: int = Field(ge=1, le=9999)
     date: dt.date | None = None
     unit: str = Field(default=DEFAULT_UNIT, min_length=1, max_length=50)
+    label: str | None = Field(
+        default=None, pattern=DAY_LABEL, description="{session} in paths; default the day number."
+    )
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -80,6 +93,7 @@ class ShootDayUpdate(Strict):
     day_number: Annotated[int | None, NotNull] = Field(default=None, ge=1, le=9999)
     date: dt.date | None = None
     unit: Annotated[str | None, NotNull] = Field(default=None, min_length=1, max_length=50)
+    label: str | None = Field(default=None, pattern=DAY_LABEL)
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -91,6 +105,7 @@ class ShootDayOut(BaseModel):
     day_number: int
     date: dt.date | None
     unit: str
+    label: str | None
     notes: str | None
     version: int
 

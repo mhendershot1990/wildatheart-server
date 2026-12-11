@@ -13,7 +13,7 @@ from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
 from wah_server.services.project_guard import ensure_active
 
-SHOOT_DAY_FIELDS = ["project_uuid", "day_number", "date", "unit", "notes"]
+SHOOT_DAY_FIELDS = ["project_uuid", "day_number", "date", "unit", "label", "notes"]
 CAMERA_FIELDS = ["project_uuid", "label", "make", "model", "serial"]
 
 
