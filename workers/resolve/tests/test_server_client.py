@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 from collections.abc import Iterator
@@ -71,14 +72,17 @@ def _preset_detail(sha: str) -> Json:
 def test_preset_file_downloaded_once_and_reimported_when_changed(tmp_path: Path) -> None:
     server = FakeServer(preset_files={"p-uuid": b"<xml/>"})
     cache = PresetCache(tmp_path)
-    first = job_presets(_preset_detail("aaa"), server, cache)["proxy"]
+    v1 = hashlib.sha256(b"<xml/>").hexdigest()
+    first = job_presets(_preset_detail(v1), server, cache)["proxy"]
     assert first["force_import"] is True
     assert Path(first["preset_file"]).read_bytes() == b"<xml/>"
-    remember_imports(_preset_detail("aaa"), cache, {4})
-    again = job_presets(_preset_detail("aaa"), server, cache)["proxy"]
+    remember_imports(_preset_detail(v1), cache, {4})
+    again = job_presets(_preset_detail(v1), server, cache)["proxy"]
     assert again["force_import"] is False
     assert len(server.named("preset_file")) == 1
-    changed = job_presets(_preset_detail("bbb"), server, cache)["proxy"]
+    server.preset_files["p-uuid"] = b"<xml v2/>"
+    v2 = hashlib.sha256(b"<xml v2/>").hexdigest()
+    changed = job_presets(_preset_detail(v2), server, cache)["proxy"]
     assert changed["force_import"] is True
     assert len(server.named("preset_file")) == 2
 

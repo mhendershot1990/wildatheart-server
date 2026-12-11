@@ -7,10 +7,15 @@ last imported per preset and re-imports (`force_import`) when the server's file 
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
 from wah_resolve.server import Json, Server
+
+
+class PresetMismatchError(RuntimeError):
+    """The downloaded preset file isn't the one the server's sha256 describes."""
 
 
 @dataclass(frozen=True)
@@ -29,8 +34,12 @@ class PresetCache:
         stamp = self.folder / f"{uuid}.sha256"
         if path.exists() and _read(stamp) == sha256:
             return path
+        data = server.preset_file(uuid)
+        if hashlib.sha256(data).hexdigest() != sha256:
+            # A truncated or stale download must not be cached as the right file.
+            raise PresetMismatchError(f"Preset {uuid} download doesn't match its sha256.")
         self.folder.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(server.preset_file(uuid))
+        path.write_bytes(data)
         stamp.write_text(sha256, encoding="utf-8")
         return path
 
