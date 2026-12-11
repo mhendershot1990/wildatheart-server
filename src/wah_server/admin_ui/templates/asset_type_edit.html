@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ asset_type.label }}{% endblock %}
+{% block content %}
+<p><a href="/admin/asset-types">← Asset types</a></p>
+<h1>{{ asset_type.label }}</h1>
+<p class="hint">Key <code>{{ asset_type.key }}</code>{% if asset_type.archived_at %} · archived {{ asset_type.archived_at | when }}{% endif %}</p>
+<form method="post" action="/admin/asset-types/{{ asset_type.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <button type="submit">Save</button>
+</form>
+{% if not asset_type.archived_at %}
+<h2>Archive</h2>
+<form method="post" action="/admin/asset-types/{{ asset_type.uuid }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ asset_type.version }}">
+  <p class="hint">Tools stop offering this type. Files that already have it keep it.</p>
+  <button type="submit">Archive {{ asset_type.key }}</button>
+</form>
+{% endif %}
+{% endblock %}

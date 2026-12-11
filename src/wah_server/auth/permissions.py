@@ -16,6 +16,7 @@ KNOWN_SCOPES = frozenset(
         "projects:read",
         "admin:read",
         "admin:backup",
+        "assets:write",
     }
 )
 ALL_ROLES = frozenset(Role)
@@ -43,6 +44,10 @@ CAPABILITIES: dict[str, Rule] = {
     "projects.read": Rule(roles=ALL_ROLES, scopes=frozenset({"projects:read"})),
     "projects.manage": Rule(roles=PRODUCERS),
     "shoot_metadata.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
+    # Asset types, path profiles and (later) copy rules: how the studio organises files.
+    "pipeline.manage": Rule(roles=PRODUCERS),
+    # Resolving versioned paths and registering tool outputs (dev-docs/05 Scopes).
+    "assets.write": Rule(roles=PRODUCERS | {Role.EDITOR}, scopes=frozenset({"assets:write"})),
 }
 
 # The only things a user who must change their password may do.

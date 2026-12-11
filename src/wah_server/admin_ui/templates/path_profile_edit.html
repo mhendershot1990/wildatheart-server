@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ profile.label }}{% endblock %}
+{% block content %}
+<p><a href="/admin/path-profiles">← Path profiles</a></p>
+<h1>{{ profile.label }}</h1>
+<p class="hint">Key <code>{{ profile.key }}</code> · asset type <code>{{ profile.asset_type_key }}</code>{% if profile.archived_at %} · archived {{ profile.archived_at | when }}{% endif %}</p>
+<p class="hint">Changing a template only affects new files. Files already written keep their paths.</p>
+<form method="post" action="/admin/path-profiles/{{ profile.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Folder template <input name="folder_template" value="{{ values.folder_template }}" required></label>
+  <label>File name template <input name="filename_template" value="{{ values.filename_template }}"></label>
+  <label>Version digits <input name="version_padding" type="number" min="1" max="6" value="{{ values.version_padding }}"></label>
+  <label>Offered in
+    <select name="app">
+      {% for a in apps %}<option value="{{ a.value }}" {% if values.app == a.value %}selected{% endif %}>{{ a.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Save</button>
+</form>
+{% if not profile.archived_at and profile.key not in ("ocf", "proxy") %}
+<h2>Archive</h2>
+<form method="post" action="/admin/path-profiles/{{ profile.uuid }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ profile.version }}">
+  <p class="hint">Tools stop offering this profile.</p>
+  <button type="submit">Archive {{ profile.key }}</button>
+</form>
+{% endif %}
+{% endblock %}
