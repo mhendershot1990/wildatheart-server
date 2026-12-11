@@ -107,19 +107,29 @@ def test_invalid_project_fields_are_422(client: TestClient, producer: H, extra: 
     assert response.json()["error"]["code"] == "validation_failed"
 
 
-def test_root_path_is_normalized(client: TestClient, producer: H) -> None:
-    project = _create(client, producer, root_path="Projects\\Wild/", default_fps="24000/1001")
+def test_root_path_is_normalized(client: TestClient, admin_headers: H) -> None:
+    project = _create(client, admin_headers, root_path="Projects\\Wild/", default_fps="24000/1001")
     assert project["root_path"] == "Projects/Wild"
 
 
-def test_duplicate_code_and_root_path_are_409(client: TestClient, producer: H) -> None:
-    _create(client, producer, root_path="Projects/A")
+def test_only_admins_type_a_root_path(client: TestClient, producer: H) -> None:
+    response = client.post(
+        "/api/v1/projects", json={**PROJECT, "root_path": "Mine"}, headers=producer
+    )
+    assert response.status_code == 403
+
+
+def test_duplicate_code_and_root_path_are_409(client: TestClient, admin_headers: H) -> None:
+    _create(client, admin_headers, root_path="Projects/A")
     same_code = {**PROJECT, "root_path": "Projects/B"}
-    response = client.post("/api/v1/projects", json=same_code, headers=producer)
+    response = client.post("/api/v1/projects", json=same_code, headers=admin_headers)
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "project_code_taken"
     same_root = {**PROJECT, "code": "WAH-2026-002", "root_path": "Projects/A"}
-    response = client.post("/api/v1/projects", json=same_root, headers=producer)
+    response = client.post("/api/v1/projects", json=same_root, headers=admin_headers)
+    assert response.json()["error"]["code"] == "root_path_taken"
+    templated = {**PROJECT, "code": "A"}  # Projects/{project_code} → Projects/A again
+    response = client.post("/api/v1/projects", json=templated, headers=admin_headers)
     assert response.json()["error"]["code"] == "root_path_taken"
 
 

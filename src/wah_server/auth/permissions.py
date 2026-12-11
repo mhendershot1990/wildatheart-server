@@ -11,12 +11,13 @@ from wah_server.models.enums import Role
 
 KNOWN_SCOPES = frozenset(
     {
-        "hooks:offshoot",
+        "hooks:transfer",
         "proxy:work",
         "projects:read",
         "admin:read",
         "admin:backup",
         "assets:write",
+        "resolve:work",
     }
 )
 ALL_ROLES = frozenset(Role)
@@ -43,11 +44,42 @@ CAPABILITIES: dict[str, Rule] = {
     "admin.backup": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
     "projects.read": Rule(roles=ALL_ROLES, scopes=frozenset({"projects:read"})),
     "projects.manage": Rule(roles=PRODUCERS),
+    # Typing a project's folder instead of the project_root template naming it.
+    "projects.root_path": ADMIN_ONLY,
     "shoot_metadata.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
     # Asset types, path profiles and (later) copy rules: how the studio organises files.
     "pipeline.manage": Rule(roles=PRODUCERS),
+    # Exporting/importing the whole pipeline config in one go.
+    "pipeline.config": ADMIN_ONLY,
+    # Registering, cancelling and retrying offloads (dev-docs/05 Roles).
+    "offloads.write": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
+    "issues.accept": Rule(roles=PRODUCERS),
+    "clips.edit": Rule(roles=PRODUCERS | {Role.EDITOR}),
+    # Software distribution (dev-docs/07): any user or tool may ask what to install.
+    "software.read": Rule(roles=ALL_ROLES, any_key=True),
+    "software.sync": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
+    "software.manage": ADMIN_ONLY,
+    "issues.ignore": ADMIN_ONLY,
+    # wah-copyd events and transfer-log/clip-metadata uploads, sent by the launcher.
+    "transfer.report": Rule(
+        roles=PRODUCERS | {Role.ASSISTANT}, scopes=frozenset({"hooks:transfer"})
+    ),
     # Resolving versioned paths and registering tool outputs (dev-docs/05 Scopes).
     "assets.write": Rule(roles=PRODUCERS | {Role.EDITOR}, scopes=frozenset({"assets:write"})),
+    # Sending clips to Resolve (dev-docs/10); a `session` job for someone else needs
+    # `resolve_jobs.send_others`.
+    "resolve_jobs.send": Rule(roles=PRODUCERS | {Role.EDITOR, Role.ASSISTANT}),
+    "resolve_jobs.send_others": Rule(roles=PRODUCERS),
+    # Resolve workers: the headless worker's key, or the plugin signed in as its user.
+    # `proxy:work` is the scope's earlier name.
+    "resolve.work": Rule(
+        roles=PRODUCERS | {Role.EDITOR, Role.ASSISTANT},
+        scopes=frozenset({"resolve:work", "proxy:work"}),
+    ),
+    # Render presets and their files: everyone who reads projects, and workers.
+    "render_presets.read": Rule(
+        roles=ALL_ROLES, scopes=frozenset({"projects:read", "resolve:work", "proxy:work"})
+    ),
 }
 
 # The only things a user who must change their password may do.

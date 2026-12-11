@@ -9,7 +9,28 @@
   <input type="hidden" name="version" value="{{ values.version }}">
   <label>Display name <input name="display_name" value="{{ values.display_name }}" required></label>
   <label>NAS mount path <input name="nas_mount_path" value="{{ values.nas_mount_path }}" required></label>
-  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node</label>
+  <p class="hint">Deprecated: the same as the <code>primary</code> mount below.</p>
+  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node (runs headless Resolve jobs)</label>
   <button type="submit">Save</button>
 </form>
+
+<h2>Storage mounts</h2>
+<p class="hint">Where this workstation sees each storage root, e.g. <code>/Volumes/WAH-MEDIA</code> or <code>Z:\</code>. Leave a path empty and save to remove the mount; tools on this workstation then get <code>root_not_mounted</code> for that root.</p>
+<table>
+  <thead><tr><th>Root</th><th>Mount path</th></tr></thead>
+  <tbody>
+  {% for r in roots %}
+    <tr>
+      <td>{{ r.label }} <code>{{ r.key }}</code></td>
+      <td>
+        <form method="post" action="/admin/workstations/{{ workstation.uuid }}/mounts/{{ r.key }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input name="mount_path" value="{{ mounts.get(r.key, '') }}" aria-label="Mount path for {{ r.key }}">
+          <button type="submit">Save</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
 {% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Project fields{% endblock %}
+{% block content %}
+<h1>Project fields</h1>
+<p class="hint">Extra details every project can carry, set when a project is created. Each field is a path-template variable: <code>{key}</code>; a date field also gives <code>{key.year}</code> <code>{key.month}</code> <code>{key.day}</code>; a choice field gives <code>{key.label}</code> and <code>{key.&lt;attribute&gt;}</code> for each attribute of the chosen option. Changing a project's value never moves files.</p>
+<table>
+  <thead><tr><th>Order</th><th>Key</th><th>Label</th><th>Type</th><th>Required</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for f in fields %}
+    <tr>
+      <td>{{ f.sort_order }}</td>
+      <td><code>{{ f.key }}</code></td>
+      <td>{{ f.label }}</td>
+      <td>{{ f.field_type.value }}{% if f.field_type.value == "choice" %} ({{ f.options | length }}){% endif %}</td>
+      <td>{{ "yes" if f.required else "no" }}</td>
+      <td>{% if f.archived_at %}archived {{ f.archived_at | when }}{% else %}active{% endif %}</td>
+      <td><a href="/admin/project-fields/{{ f.uuid }}">Edit</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="hint">No project fields yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add a project field</h2>
+<form method="post" action="/admin/project-fields" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z][a-z0-9_]{1,31}" required></label>
+  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Type
+    <select name="field_type">
+      {% for t in types %}<option value="{{ t.value }}" {% if values.field_type == t.value %}selected{% endif %}>{{ t.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Pattern (text only, optional) <input name="pattern" value="{{ values.pattern }}" placeholder="[A-Za-z0-9-]+"></label>
+  <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ values.sort_order }}"></label>
+  <label class="check"><input type="checkbox" name="required" value="1" {% if values.required %}checked{% endif %}> Required on new projects</label>
+  <p class="hint">The key and type are permanent. Keys can't reuse a built-in variable name.</p>
+  <button type="submit">Add</button>
+</form>
+{% endblock %}

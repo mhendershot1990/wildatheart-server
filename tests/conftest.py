@@ -13,8 +13,9 @@ from wah_server.config import get_settings
 from wah_server.db.engine import dispose_engine, transaction
 from wah_server.db.migrate import upgrade_to_head
 from wah_server.models import Role, User
+from wah_server.schemas.assets import AssetTypeCreate
 from wah_server.schemas.users import UserCreate
-from wah_server.services import users
+from wah_server.services import asset_types, users
 
 PASSWORD = "correct-horse-battery-staple"
 
@@ -24,6 +25,7 @@ def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
     monkeypatch.setenv("WAH_DB_PATH", str(tmp_path / "data" / "wah.db"))
     monkeypatch.setenv("WAH_BACKUP_DIR", str(tmp_path / "nas" / "wah-db-backups"))
     monkeypatch.setenv("WAH_BACKUP_STAGING_DIR", str(tmp_path / "data" / "backup-staging"))
+    monkeypatch.setenv("WAH_WATCHDOG_INTERVAL_S", "0")  # tests call run_watchdog directly
     get_settings.cache_clear()
     dispose_engine()
     login_limiter.reset()
@@ -59,3 +61,11 @@ def login(client: TestClient, username: str, password: str = PASSWORD) -> dict[s
 def admin_headers(client: TestClient) -> dict[str, str]:
     make_user("admin", Role.ADMIN)
     return login(client, "admin")
+
+
+def make_asset_types(*keys: str) -> None:
+    """Studio asset types a test needs (only `ocf`/`proxy` are seeded)."""
+    with transaction(write=True) as db:
+        for key in keys:
+            data = AssetTypeCreate(key=key, label=key.replace("_", " ").title())
+            asset_types.create_asset_type(db, Actor.system("test"), data)

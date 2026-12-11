@@ -61,12 +61,29 @@ def _serve(monkeypatch: pytest.MonkeyPatch, answers: dict[str, Any]) -> FakeServ
 
 
 def test_poll_reads_health_and_summary_with_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    answers = {"/api/v1/health": HEALTH, "/api/v1/admin/summary": SUMMARY}
+    software = [{"package": "launcher", "version": "0.6.0"}]
+    answers = {
+        "/api/v1/health": HEALTH,
+        "/api/v1/admin/summary": SUMMARY,
+        "/api/v1/software": software,
+    }
     server = _serve(monkeypatch, answers)
     result = poll(Client("http://wah.test", KEY))
     assert result.health is not None and result.health.db_ok
     assert result.summary is not None and result.summary.workstations == 4
+    assert result.software == {"launcher": "0.6.0"}
     assert server.requests[1].get_header("Authorization") == f"Bearer {KEY}"
+
+
+def test_poll_tolerates_a_server_without_software(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = {
+        "/api/v1/health": HEALTH,
+        "/api/v1/admin/summary": SUMMARY,
+        "/api/v1/software": _http_error(404, "Not Found"),
+    }
+    _serve(monkeypatch, answers)
+    result = poll(Client("http://wah.test", KEY))
+    assert result.summary is not None and result.software is None
 
 
 def test_poll_without_key_skips_summary(monkeypatch: pytest.MonkeyPatch) -> None:

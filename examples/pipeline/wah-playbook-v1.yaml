@@ -1,0 +1,229 @@
+# Wild at Heart storage playbook, v1, as a wah-server pipeline config.
+#
+# NOT loaded by default. Review it, then:
+#   wah-server pipeline import examples/pipeline/wah-playbook-v1.yaml --dry-run
+#   wah-server pipeline import examples/pipeline/wah-playbook-v1.yaml
+#
+# Everything here is plain data. The server knows nothing about programs, categories or
+# these folder names; it only knows storage roots, project fields, path profiles and copy
+# rules. Importing is idempotent (by key) and never deletes anything.
+#
+# Project folder:   <Category>/<Program>/<Year>/<YYYY-MM-DD>_<PROGRAM>_<Short-Title>
+#                   on the production NAS (the `primary` root).
+# Proxies:          on LucidLink, outside the project folder, one proxy format per project.
+# Versions:         _v01 (two digits).
+#
+# TODO (studio): frame rate for podcasts: 24 or 24000/1001? It isn't part of this file:
+#   set each project's default_fps when it is created (the launcher's default).
+version: 1
+
+storage_roots:
+  - key: primary
+    label: Production NAS
+    description: Project folders. Each workstation's NAS mount.
+  - key: lucid
+    label: LucidLink
+    description: Proxies, shared with remote editors. Outside the project folders.
+  - key: archive
+    label: Archive share
+    description: Finished projects. Not written by any profile yet.
+
+asset_types:
+  - key: ocf
+    label: Original camera files
+  - key: proxy
+    label: Proxies
+  - key: audio_original
+    label: Original audio
+    description: Recorder and microphone files, as recorded.
+  - key: program_feed
+    label: Program feed
+    description: The switcher's program recording.
+  - key: review
+    label: Review exports
+  - key: final
+    label: Finals
+  - key: archived_project
+    label: Archived project file
+    description: The editing project, archived for later.
+  - key: graphics
+    label: Graphics
+  - key: documents
+    label: Documents
+  - key: subtitles
+    label: Subtitles
+
+project_fields:
+  - key: program
+    label: Program
+    field_type: choice
+    required: true
+    sort_order: 1
+    # `category` is the top-level folder: {program.category}.
+    # TODO (studio): confirm each program's category.
+    # 06_ASSET LIBRARY and 07_LEGACY-UNSORTED hold no programs' projects, so no option
+    # points at them.
+    options:
+      - {value: WAHR, label: WAHR, sort_order: 1, attributes: {category: 01_EVENTS}}
+      - {value: HCR, label: HCR, sort_order: 2, attributes: {category: 01_EVENTS}}
+      - {value: CAP, label: CAP, sort_order: 3, attributes: {category: 02_PODCASTS}}
+      - {value: BGS, label: BGS, sort_order: 4, attributes: {category: 02_PODCASTS}}
+      - {value: GS, label: GS, sort_order: 5, attributes: {category: 02_PODCASTS}}
+      - {value: SS, label: SS, sort_order: 6, attributes: {category: 02_PODCASTS}}
+      - {value: EJR, label: EJR, sort_order: 7, attributes: {category: 02_PODCASTS}}
+      - {value: TLOL, label: TLOL, sort_order: 8, attributes: {category: 02_PODCASTS}}
+      - {value: 4Q, label: 4Q, sort_order: 9, attributes: {category: 03_APPS}}
+      - {value: BAK, label: BAK, sort_order: 10, attributes: {category: 04_BOOKS-AUDIOBOOKS}}
+      - {value: WAH, label: WAH, sort_order: 11, attributes: {category: 05_COMMUNICATIONS}}
+  - key: publish_date
+    label: Publish date
+    field_type: date
+    required: true
+    sort_order: 2
+    # TODO (studio): is the folder's YYYY-MM-DD the capture date or the publish date?
+    # It is the publish date below. For the capture date, add a `capture_date` date field
+    # and use {capture_date} / {capture_date.year} in project_root instead.
+  - key: short_title
+    label: Short title
+    field_type: text
+    required: true
+    sort_order: 3
+    pattern: "[A-Za-z0-9]+(-[A-Za-z0-9]+)*"
+
+path_profiles:
+  # The project folder. Filled in once when a project is created, then stored.
+  - key: project_root
+    label: Project folder
+    folder_template: "{program.category}/{program}/{publish_date.year}/{publish_date}_{program}_{short_title}"
+    storage_root: primary
+    scope: root
+
+  # 01_ORIGINALS: what was recorded, by shoot day or session ({session}: the shoot day's
+  # label, else its number as 01, 02 …).
+  - key: ocf
+    label: Original video
+    asset_type: ocf
+    folder_template: "01_ORIGINALS/VIDEO/{session}/{roll}"
+    app: launcher
+    create_on_project_start: true
+  - key: audio_original
+    label: Original audio
+    asset_type: audio_original
+    folder_template: "01_ORIGINALS/AUDIO/{session}/{roll}"
+    app: launcher
+    create_on_project_start: true
+  - key: program_feed
+    label: Program feed
+    asset_type: program_feed
+    folder_template: "01_ORIGINALS/VIDEO/{session}/PROGRAM FEED"
+    app: launcher
+
+  # 02_OTHER ASSETS
+  - key: other_audio
+    label: Other audio
+    folder_template: "02_OTHER ASSETS/AUDIO"
+    create_on_project_start: true
+  - key: documents
+    label: Documents
+    asset_type: documents
+    folder_template: "02_OTHER ASSETS/DOCUMENTS"
+    create_on_project_start: true
+  - key: graphics
+    label: Graphics
+    asset_type: graphics
+    folder_template: "02_OTHER ASSETS/GRAPHICS"
+    create_on_project_start: true
+  - key: other_video
+    label: Other video
+    folder_template: "02_OTHER ASSETS/VIDEO"
+    create_on_project_start: true
+
+  # 03_DELIVERABLES
+  - key: archived_project
+    label: Archived project file
+    asset_type: archived_project
+    folder_template: "03_DELIVERABLES/ARCHIVED PROJECT FILE"
+    filename_template: "{program}_{short_title}_v{version}.{ext}"
+    version_padding: 2
+    app: resolve
+    create_on_project_start: true
+  - key: final
+    label: Final
+    asset_type: final
+    folder_template: "03_DELIVERABLES/FINAL"
+    filename_template: "{program}_{short_title}_v{version}.{ext}"
+    version_padding: 2
+    app: resolve
+    create_on_project_start: true
+  - key: subtitles
+    label: Subtitles
+    asset_type: subtitles
+    folder_template: "03_DELIVERABLES/FINAL/SUBTITLES/{lang}"
+    filename_template: "{program}_{short_title}_{lang}_v{version}.{ext}"
+    version_padding: 2
+    create_on_project_start: true
+  - key: review
+    label: Review
+    asset_type: review
+    folder_template: "03_DELIVERABLES/REVIEW"
+    filename_template: "{program}_{short_title}_REVIEW_v{version}.{ext}"
+    version_padding: 2
+    app: resolve
+    create_on_project_start: true
+
+  # Proxies: on LucidLink, mirroring the project's folder, one format per project.
+  - key: proxy
+    label: Proxies
+    asset_type: proxy
+    folder_template: "PROXIES/{project_path}/{session}/{roll}"
+    storage_root: lucid
+    scope: root
+    create_on_project_start: true
+
+copy_rules:
+  # Checked per clip, lowest position first. With no match a clip is copied as `ocf`.
+  - position: 10
+    name: WAV to original audio
+    match_glob: "**/*.wav"
+    action: copy
+    asset_type: audio_original
+    path_profile: audio_original
+  - position: 20
+    name: BRAW to original video
+    match_card_format: braw
+    action: copy
+    asset_type: ocf
+    path_profile: ocf
+
+# Resolve jobs (dev-docs/10): DaVinci Resolve does the rendering; these only say which
+# preset, what the output is and where it goes. Upload the exported preset file on the
+# preset's admin page (/admin/render-presets) so every worker can import it.
+render_presets:
+  - key: proxy_lucidlink
+    label: Proxy on LucidLink
+    # TODO (studio): the preset's name as saved in Resolve's render settings.
+    resolve_preset_name: WAH Proxy
+    asset_type: proxy
+    path_profile: proxy
+    link_as_proxy: true
+
+job_recipes:
+  - key: ingest_day
+    label: Ingest day
+    description: >-
+      Import a shoot day into the main Resolve project (bins mirror the NAS folders),
+      sync the recorders' audio by timecode, build the day's timeline and render proxies
+      to LucidLink.
+    steps:
+      - type: open_project
+      - type: import
+      - type: sync_audio
+        audio_asset_type: audio_original
+        mode: timecode
+        audio_sources: all
+      - type: build_timeline
+        name: "{session}_{date}"
+        bin: "Timelines/{session}"
+      - type: render
+        preset: proxy_lucidlink
+        per: clip

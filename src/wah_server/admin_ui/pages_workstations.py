@@ -18,7 +18,7 @@ from wah_server.db.engine import transaction
 from wah_server.errors import AppError
 from wah_server.models import Workstation, WorkstationOS
 from wah_server.schemas.admin import WorkstationCreate, WorkstationUpdate
-from wah_server.services import workstations
+from wah_server.services import storage_roots, workstation_mounts, workstations
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(prefix="/workstations")
@@ -42,13 +42,21 @@ def _edit_page(
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         station = get_by_uuid(db, Workstation, uuid)
+        roots = storage_roots.list_roots(db)
+        mounts = {m.storage_root.key: m.mount_path for m in station.mounts}
     defaults = {
         "display_name": station.display_name,
         "nas_mount_path": station.nas_mount_path,
         "is_render_node": station.is_render_node,
         "version": str(station.version),
     }
-    full = {"workstation": station, "values": defaults, **context}
+    full = {
+        "workstation": station,
+        "values": defaults,
+        "roots": roots,
+        "mounts": mounts,
+        **context,
+    }
     return render(request, "workstation_edit.html", me, full, status)
 
 
@@ -89,3 +97,18 @@ def update_workstation(request: Request, uuid: str, post: AdminPost) -> HTMLResp
         context = {"error": error, "values": refill}
         return _edit_page(request, post.user, uuid, context, error.status)
     return _edit_page(request, post.user, uuid, {"notice": "Saved."})
+
+
+@router.post("/{uuid}/mounts/{root_key}")
+def set_mount(request: Request, uuid: str, root_key: str, post: AdminPost) -> HTMLResponse:
+    """Set where this workstation mounts a root; an empty path removes the mount."""
+    path = text(post.form, "mount_path")
+    try:
+        with transaction(write=True) as db:
+            if path:
+                workstation_mounts.set_mount(db, post.user.actor, uuid, root_key, path)
+            else:
+                workstation_mounts.remove_mount(db, post.user.actor, uuid, root_key)
+    except AppError as error:
+        return _edit_page(request, post.user, uuid, {"error": error}, error.status)
+    return _edit_page(request, post.user, uuid, {"notice": f"Saved the {root_key} mount."})

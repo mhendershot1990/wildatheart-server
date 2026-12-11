@@ -14,6 +14,7 @@ class MenuText:
     uptime: str
     backup: str
     counts: str
+    software: str
 
 
 def age(delta: timedelta) -> str:
@@ -53,6 +54,16 @@ def _uptime_line(poll: Poll, now: datetime) -> str:
     return f"Up for {age(now - started)}" if started else "Uptime unknown"
 
 
+def _software_line(poll: Poll) -> str:
+    if poll.software is None:
+        return "Software: unknown"
+    if not poll.software:
+        return "Software: nothing promoted"
+    names = {"launcher": "launcher", "resolve_plugin": "plugin"}
+    builds = [f"{names.get(p, p)} {v}" for p, v in sorted(poll.software.items())]
+    return "Software: " + " · ".join(builds)
+
+
 def menu_text(poll: Poll, status: Status, now: datetime) -> MenuText:
     """Everything the menu shows besides the actions."""
     health = poll.health
@@ -67,4 +78,5 @@ def menu_text(poll: Poll, status: Status, now: datetime) -> MenuText:
         uptime=_uptime_line(poll, now),
         backup=_backup_line(poll, status, now),
         counts=_counts_line(poll),
+        software=_software_line(poll),
     )

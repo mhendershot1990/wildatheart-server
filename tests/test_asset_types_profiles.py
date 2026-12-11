@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import login, make_user
+from tests.conftest import login, make_asset_types, make_user
 from wah_server.models import Role
 
 H = dict[str, str]
@@ -11,6 +11,7 @@ H = dict[str, str]
 
 @pytest.fixture
 def producer(client: TestClient) -> H:
+    make_asset_types("edit")
     make_user("pat", Role.PRODUCER)
     return login(client, "pat")
 
@@ -30,7 +31,7 @@ def _keys(rows: list[dict]) -> list[str]:
 
 def test_seeded_types_and_system_protection(client: TestClient, producer: H, viewer: H) -> None:
     rows = client.get("/api/v1/asset-types", headers=viewer).json()
-    assert _keys(rows) == ["edit", "final", "ocf", "podcast_audio", "proxy"]
+    assert _keys(rows) == ["edit", "ocf", "proxy"], "only ocf/proxy are seeded"
     ocf = next(r for r in rows if r["key"] == "ocf")
     assert ocf["is_system"] is True
 
@@ -77,9 +78,12 @@ def test_create_edit_archive_asset_type(client: TestClient, producer: H, viewer:
 
 def test_global_profiles_are_seeded(client: TestClient, viewer: H) -> None:
     rows = client.get("/api/v1/path-profiles", headers=viewer).json()
-    assert _keys(rows) == ["ocf", "proxy"]
+    assert _keys(rows) == ["ocf", "project_root", "proxy"]
     assert rows[0]["folder_template"] == "Footage/D{day:02}/{camera}/{roll}"
     assert rows[0]["asset_type_key"] == "ocf"
+    assert rows[1]["folder_template"] == "Projects/{project_code}"
+    assert rows[1]["scope"] == "root"
+    assert rows[1]["asset_type_key"] is None
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,95 @@
+"""Writing the current global pipeline config as a PipelineConfig (dev-docs/03)."""
+
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from wah_server.models import AssetType, CopyRule, PathProfile, ProjectField, StorageRoot
+from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig
+from wah_server.services import (
+    asset_types,
+    copy_rules,
+    job_recipes,
+    path_profiles,
+    project_fields,
+    render_presets,
+    storage_roots,
+)
+from wah_server.services.pipeline_config.resolve import export_preset, export_recipe
+
+
+def export_config(db: Session) -> PipelineConfig:
+    """Every active type, root, field (with options), global profile and rule, preset, recipe."""
+    return PipelineConfig(
+        version=FORMAT_VERSION,
+        asset_types=[_asset_type(t) for t in asset_types.list_asset_types(db)],
+        storage_roots=[_root(r) for r in storage_roots.list_roots(db)],
+        project_fields=[_field(f) for f in project_fields.list_fields(db)],
+        path_profiles=[_profile(p) for p in path_profiles.list_global_profiles(db)],
+        copy_rules=[_rule(r) for r in copy_rules.list_rules(db, None)],
+        render_presets=[export_preset(p) for p in render_presets.list_presets(db)],
+        job_recipes=[export_recipe(r) for r in job_recipes.list_recipes(db)],
+    )
+
+
+def export_dict(db: Session) -> dict[str, Any]:
+    """The export as plain data (enums as strings, unset optionals left out)."""
+    return export_config(db).model_dump(mode="json", exclude_none=True)
+
+
+def _asset_type(row: AssetType) -> Any:
+    return {"key": row.key, "label": row.label, "description": row.description}
+
+
+def _root(row: StorageRoot) -> Any:
+    return {"key": row.key, "label": row.label, "description": row.description}
+
+
+def _field(row: ProjectField) -> Any:
+    options = [
+        {
+            "value": o.value,
+            "label": o.label,
+            "sort_order": o.sort_order,
+            "attributes": dict(o.attributes),
+        }
+        for o in row.options
+        if o.archived_at is None
+    ]
+    return {
+        "key": row.key,
+        "label": row.label,
+        "field_type": row.field_type,
+        "required": row.required,
+        "pattern": row.pattern,
+        "sort_order": row.sort_order,
+        "options": options,
+    }
+
+
+def _profile(row: PathProfile) -> Any:
+    return {
+        "key": row.key,
+        "label": row.label,
+        "asset_type": row.asset_type_key,
+        "folder_template": row.folder_template,
+        "filename_template": row.filename_template,
+        "version_padding": row.version_padding,
+        "app": row.app,
+        "storage_root": row.storage_root.key,
+        "scope": row.scope,
+        "create_on_project_start": row.create_on_project_start,
+    }
+
+
+def _rule(row: CopyRule) -> Any:
+    return {
+        "position": row.position,
+        "name": row.name,
+        "match_card_format": row.match_card_format,
+        "match_glob": row.match_glob,
+        "match_role": row.match_role,
+        "action": row.action,
+        "asset_type": row.asset_type_key,
+        "path_profile": row.path_profile_key,
+    }

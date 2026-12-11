@@ -117,3 +117,14 @@ def test_age() -> None:
     assert age(timedelta(seconds=20)) == "<1 min"
     assert age(timedelta(minutes=12)) == "12 min"
     assert age(timedelta(hours=3, minutes=5)) == "3 h 5 min"
+
+
+def test_menu_text_software_line() -> None:
+    builds = Poll(_health(), _summary(), software={"resolve_plugin": "0.3.1", "launcher": "0.6.0"})
+    assert menu_text(builds, _status(builds), NOW).software == (
+        "Software: launcher 0.6.0 · plugin 0.3.1"
+    )
+    none = Poll(_health(), _summary(), software={})
+    assert menu_text(none, _status(none), NOW).software == "Software: nothing promoted"
+    unknown = Poll(_health(), _summary())
+    assert menu_text(unknown, _status(unknown), NOW).software == "Software: unknown"

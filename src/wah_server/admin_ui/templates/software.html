@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Software{% endblock %}
+{% block content %}
+<h1>Software</h1>
+<p class="hint">Launcher and Resolve-plugin builds this server pulled from GitHub onto the NAS (<code>{{ share_path }}</code>). Workstations install the <strong>promoted</strong> build of each package automatically; promoting an older one rolls them back.</p>
+{% if not configured %}<p class="message error">WAH_SOFTWARE_DIR isn't set, so nothing can be synced yet.</p>{% endif %}
+<form method="post" action="/admin/software/sync">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit">Sync from GitHub now</button>
+</form>
+<table>
+  <thead><tr><th>Package</th><th>Version</th><th>Status</th><th>Needs server API</th><th>sha256</th><th>Synced</th><th></th></tr></thead>
+  <tbody>
+  {% for r in releases %}
+    <tr>
+      <td>{{ r.package.value }}</td>
+      <td>{{ r.version }}</td>
+      <td>{{ r.status.value }}{% if r.promoted_at %} <span class="hint">{{ r.promoted_at | when }}</span>{% endif %}</td>
+      <td>{{ r.min_server_api }}</td>
+      <td><code>{{ r.sha256[:12] }}…</code></td>
+      <td>{{ r.synced_at | when }}</td>
+      <td>
+        {% if r.status.value == "available" %}
+        <form method="post" action="/admin/software/{{ r.uuid }}/promote" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Promote</button>
+        </form>
+        {% endif %}
+        {% if r.status.value != "retired" %}
+        <form method="post" action="/admin/software/{{ r.uuid }}/retire" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="link">Retire</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="hint">Nothing synced yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

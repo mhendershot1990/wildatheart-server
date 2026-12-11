@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from tests.conftest import make_user
+from tests.conftest import make_asset_types, make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.db.engine import transaction
 from wah_server.models import AssetType, PathProfile, Role
@@ -14,6 +14,7 @@ from wah_server.models import AssetType, PathProfile, Role
 
 @pytest.fixture
 def producer(client: TestClient) -> TestClient:
+    make_asset_types("final")
     make_user("pat", Role.PRODUCER)
     assert ui_login(client, "pat").status_code == 303
     return client
@@ -33,7 +34,7 @@ def _version_on(html: str) -> str:
 def test_pages_render_and_list_the_seeded_rows(producer: TestClient) -> None:
     types_page = producer.get("/admin/asset-types")
     assert types_page.status_code == 200
-    assert "podcast_audio" in types_page.text
+    assert "final" in types_page.text
     profiles_page = producer.get("/admin/path-profiles")
     assert profiles_page.status_code == 200
     assert "Footage/D{day:02}/{camera}/{roll}" in profiles_page.text

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Resolve projects{% endblock %}
+{% block content %}
+<h1>Resolve projects</h1>
+<p class="hint">Where each project's Resolve work happens: a local (Disk or PostgreSQL) project or a Blackmagic Cloud project. Jobs go to the project's main one unless the sender picks another. A cloud project's media path comes from a path profile, resolved on each worker from its own mounts; Resolve only honours it on a machine's first load, so the server remembers each worker's first load.</p>
+<table>
+  <thead><tr><th>Project</th><th>Key</th><th>Label</th><th>Kind</th><th>Resolve name</th><th>Main</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in references %}
+    <tr>
+      <td>{{ r.project.code }}</td>
+      <td><code>{{ r.key }}</code></td>
+      <td>{{ r.label }}</td>
+      <td>{{ r.kind.value }}</td>
+      <td><code>{{ r.project_name }}</code></td>
+      <td>{{ "yes" if r.is_main else "" }}</td>
+      <td>{% if r.archived_at %}archived {{ r.archived_at | when }}{% else %}active{% endif %}</td>
+      <td><a href="/admin/resolve-projects/{{ r.uuid }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Add a Resolve project</h2>
+<form method="post" action="/admin/resolve-projects" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Project
+    <select name="project">
+      {% for p in projects %}<option value="{{ p.uuid }}">{{ p.code }} · {{ p.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required placeholder="edit"></label>
+  <label>Kind
+    <select name="kind">
+      <option value="local" {% if values.kind != "cloud" %}selected{% endif %}>local</option>
+      <option value="cloud" {% if values.kind == "cloud" %}selected{% endif %}>cloud</option>
+    </select>
+  </label>
+{% include "_resolve_project_fields.html" %}
+  <button type="submit">Add</button>
+</form>
+{% endblock %}

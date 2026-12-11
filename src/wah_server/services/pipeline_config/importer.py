@@ -1,0 +1,102 @@
+"""Importing a pipeline config file: idempotent by key, never deletes (dev-docs/03 Import).
+
+Everything runs in one write transaction; each change writes its own audit row and the
+import adds a summary row. A dry run makes the same changes and rolls them back, so its
+report is exactly what a real import would do.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from wah_server.auth.principal import Actor
+from wah_server.db.engine import transaction
+from wah_server.models import FieldType
+from wah_server.schemas.pipeline import PipelineConfig, ProjectFieldConfig
+from wah_server.services import audit
+from wah_server.services.pipeline_config import catalog, paths, resolve
+from wah_server.services.pipeline_config.keyed import Section, archive_missing, sync
+
+
+class _DryRunError(Exception):
+    """Raised inside the transaction to roll a dry run back."""
+
+    def __init__(self, changes: list[str]) -> None:
+        super().__init__("dry run")
+        self.changes = changes
+
+
+@dataclass(frozen=True)
+class _Run:
+    db: Session
+    actor: Actor
+    archive: bool  # archive what the file leaves out
+
+    def apply(self, section: Section, pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        synced = sync(self.db, self.actor, section, pairs)
+        if self.archive:
+            archive_missing(section, {key for key, _ in pairs})
+        return synced
+
+
+def run_import(actor: Actor, config: PipelineConfig, *, dry_run: bool, archive: bool) -> list[str]:
+    """Apply the file in one transaction (rolled back for a dry run); the change report."""
+    try:
+        with transaction(write=True) as db:
+            changes = apply_config(db, actor, config, archive=archive)
+            if dry_run:
+                raise _DryRunError(changes)
+    except _DryRunError as rolled_back:
+        return rolled_back.changes
+    return changes
+
+
+def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: bool) -> list[str]:
+    """Sync every section in dependency order; returns one line per change."""
+    run = _Run(db, actor, archive)
+    changes = _keyed(run, catalog.asset_type_section(db, actor), config.asset_types)
+    changes += _keyed(run, catalog.storage_root_section(db, actor), config.storage_roots)
+    changes += _fields(run, config.project_fields)
+    changes += _profiles(run, config)
+    changes += _rules(run, config)
+    changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
+    changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
+    summary = {"changes": len(changes), "archive_missing": archive}
+    ref = audit.EntityRef("pipeline_config")
+    audit.record(db, actor, "pipeline.import", ref, audit.Change(after=summary))
+    return changes
+
+
+def _keyed(run: _Run, section: Section, items: list[Any]) -> list[str]:
+    run.apply(section, [(item.key, item) for item in items])
+    return section.changes
+
+
+def _fields(run: _Run, items: list[ProjectFieldConfig]) -> list[str]:
+    section = catalog.field_section(run.db, run.actor)
+    catalog.check_field_types(section, items)
+    synced = run.apply(section, [(item.key, item) for item in items])
+    changes = section.changes
+    for item in items:
+        field = synced[item.key]
+        if field.field_type is not FieldType.CHOICE:
+            continue
+        run.db.refresh(field, ["options"])
+        options = catalog.option_section(run.db, run.actor, field)
+        run.apply(options, [(o.value, o) for o in item.options])
+        changes += options.changes
+    return changes
+
+
+def _profiles(run: _Run, config: PipelineConfig) -> list[str]:
+    section = paths.profile_section(run.db, run.actor)
+    paths.check_profile_types(section, config.path_profiles)
+    return _keyed(run, section, config.path_profiles)
+
+
+def _rules(run: _Run, config: PipelineConfig) -> list[str]:
+    section = paths.rule_section(run.db, run.actor)
+    paths.replace_retargeted_rules(section, config.copy_rules)
+    run.apply(section, [(str(rule.position), rule) for rule in config.copy_rules])
+    return section.changes
