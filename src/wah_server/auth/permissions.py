@@ -57,6 +57,8 @@ CAPABILITIES: dict[str, Rule] = {
     "clips.edit": Rule(roles=PRODUCERS | {Role.EDITOR}),
     # Software distribution (dev-docs/07): any user or tool may ask what to install.
     "software.read": Rule(roles=ALL_ROLES, any_key=True),
+    # The live event stream: anyone signed in; each event is filtered by what they may read.
+    "events.read": Rule(roles=ALL_ROLES, any_key=True),
     "software.sync": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
     "software.manage": ADMIN_ONLY,
     "issues.ignore": ADMIN_ONLY,

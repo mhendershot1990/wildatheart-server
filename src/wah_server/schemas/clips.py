@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from wah_server.models.enums import (
+    AssetStatus,
     ClipStatus,
     CopyStatus,
     FileRole,
@@ -25,6 +26,8 @@ class ClipOut(BaseModel):
 
     uuid: str
     roll_uuid: str
+    camera_uuid: str | None
+    shoot_day_uuid: str | None
     clip_name: str
     grouping_rule: str
     status: ClipStatus
@@ -44,8 +47,46 @@ class ClipOut(BaseModel):
     version: int
 
 
+class ClipFileOut(BaseModel):
+    """One of the clip's card files, where it was planned to land, and how safe it is."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    card_relative_path: str
+    relative_path: str | None  # under the project folder; null when not copied
+    # On the calling workstation; null if it doesn't mount the project's root.
+    absolute_path: str | None = None
+    role: FileRole
+    asset_type_key: str
+    plan_state: PlanState
+    copy_status: CopyStatus
+    size_bytes: int
+    checksum_algo: str | None
+    checksum: str | None
+    verified_copies: int = 0  # distinct destinations holding a matching copy
+
+
+class ClipProxyOut(BaseModel):
+    """The clip's rendered proxy for one render preset (dev-docs/02 proxies)."""
+
+    render_preset: str
+    render_preset_key: str
+    render_preset_label: str
+    asset_uuid: str
+    status: AssetStatus  # reserved while rendering, written once done
+    storage_root: str
+    relative_path: str
+    root_relative_path: str
+    absolute_path: str | None  # on the calling workstation; null if it doesn't mount the root
+    size_bytes: int | None
+    linked_in_resolve_at: dt.datetime | None
+
+
 class ClipDetail(ClipOut):
     metadata_json: dict[str, Any] | None
+    files: list[ClipFileOut]
+    proxies: list[ClipProxyOut]
 
 
 class ClipUpdate(Strict):

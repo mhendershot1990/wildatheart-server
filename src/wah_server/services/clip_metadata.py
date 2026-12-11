@@ -18,7 +18,7 @@ from wah_server.models import (
     Severity,
 )
 from wah_server.schemas.clips import ClipUpdate, MetadataPage, MetadataResult
-from wah_server.services import audit
+from wah_server.services import audit, event_feed
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
 from wah_server.services.offload_register import record_page
@@ -65,6 +65,7 @@ def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
             continue
         _apply_record(clip, record)
         matched += 1
+    event_feed.metadata_filled(db, offload, matched)
     if not any("summary" in line for line in page.lines):
         return MetadataResult(result="stored", matched=matched, unmatched=unmatched)
     _finish(db, offload)

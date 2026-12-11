@@ -16,7 +16,7 @@ from wah_server.models import (
     OffloadStatus,
     Resolution,
 )
-from wah_server.services import audit
+from wah_server.services import audit, event_feed
 from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_destinations import current_attempt
 from wah_server.services.offload_status import recompute_roll, transition
@@ -73,6 +73,7 @@ def resolve_retried(db: Session, offload: Offload) -> None:
         if _fixed(db, issue, completed):
             issue.resolved_at = utcnow()
             issue.resolution = Resolution.RETRIED
+            event_feed.issue_changed(db, issue)
 
 
 def _fixed(db: Session, issue: OffloadIssue, redone_labels: set[str]) -> bool:

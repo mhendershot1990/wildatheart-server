@@ -27,6 +27,7 @@ from wah_server.schemas.clips import (
 from wah_server.schemas.common import Page
 from wah_server.schemas.offloads import OffloadOut
 from wah_server.services import clip_metadata, media_queries
+from wah_server.services.clip_view import clip_detail
 from wah_server.services.common import PageRequest, get_by_uuid
 from wah_server.services.media_queries import ClipFilters
 
@@ -88,13 +89,15 @@ def list_clips(
 
 
 @router.get("/clips/{uuid}", response_model=ClipDetail)
-def get_clip(uuid: str, _: Reader) -> ClipDetail:
+def get_clip(uuid: str, principal: Reader) -> ClipDetail:
+    """With its files and proxies; paths are for the calling workstation (X-WAH-Workstation)."""
     with transaction(write=False) as db:
-        return ClipDetail.model_validate(get_by_uuid(db, Clip, uuid))
+        clip = get_by_uuid(db, Clip, uuid)
+        return clip_detail(db, clip, principal.actor.workstation_id)
 
 
 @router.patch("/clips/{uuid}", response_model=ClipDetail)
 def update_clip(uuid: str, body: ClipUpdate, principal: Editor, version: Version) -> ClipDetail:
     with transaction(write=True) as db:
         clip = clip_metadata.update_clip(db, principal.actor, uuid, body, version)
-        return ClipDetail.model_validate(clip)
+        return clip_detail(db, clip, principal.actor.workstation_id)
