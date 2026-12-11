@@ -5,9 +5,14 @@ from fastapi import APIRouter
 from wah_server.api.v1 import (
     admin,
     admin_system,
+    admin_transfers,
     asset_types,
     audit,
     auth,
+    clips,
+    copy_rules,
+    issues,
+    offloads,
     path_profiles,
     project_assets,
     projects,
@@ -29,5 +34,10 @@ for module in (
     asset_types,
     path_profiles,
     project_assets,
+    copy_rules,
+    offloads,
+    issues,
+    admin_transfers,
+    clips,
 ):
     router.include_router(module.router)

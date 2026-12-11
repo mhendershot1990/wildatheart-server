@@ -24,6 +24,7 @@ def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pat
     monkeypatch.setenv("WAH_DB_PATH", str(tmp_path / "data" / "wah.db"))
     monkeypatch.setenv("WAH_BACKUP_DIR", str(tmp_path / "nas" / "wah-db-backups"))
     monkeypatch.setenv("WAH_BACKUP_STAGING_DIR", str(tmp_path / "data" / "backup-staging"))
+    monkeypatch.setenv("WAH_WATCHDOG_INTERVAL_S", "0")  # tests call run_watchdog directly
     get_settings.cache_clear()
     dispose_engine()
     login_limiter.reset()

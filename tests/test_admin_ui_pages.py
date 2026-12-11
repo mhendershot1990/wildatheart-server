@@ -134,7 +134,7 @@ def test_reset_password_shows_the_temporary_password_once(admin: TestClient) -> 
 
 
 def test_create_key_shows_it_once_then_never(admin: TestClient) -> None:
-    form = {"name": "hook", "kind": "offshoot_hook", "scopes": ["hooks:offshoot"]}
+    form = {"name": "hook", "kind": "copy_agent", "scopes": ["hooks:transfer"]}
     token = csrf_from(admin.get("/admin/api-keys").text)
     response = admin.post("/admin/api-keys", data={**form, "csrf_token": token})
     assert response.status_code == 200

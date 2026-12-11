@@ -2,17 +2,33 @@
 
 from wah_server.models.assets import AssetType, PathProfile, ProjectAsset
 from wah_server.models.audit import AuditLog
+from wah_server.models.copy_rules import CopyRule
 from wah_server.models.enums import (
     ApiKeyKind,
     AssetStatus,
     CardFormat,
+    ClipStatus,
+    CopyStatus,
+    DestinationState,
+    FileRole,
+    IssueKind,
+    MetadataSource,
+    MetadataStatus,
+    OffloadStatus,
+    PlanAction,
+    PlanState,
     ProfileApp,
     ProjectStatus,
+    Resolution,
     Role,
     RollStatus,
+    Severity,
     WorkstationOS,
 )
 from wah_server.models.identity import ApiKey, AuthSession, User, Workstation
+from wah_server.models.issues import OffloadIssue, TransferEvent
+from wah_server.models.media import Clip, FileCopy, MediaFile
+from wah_server.models.offloads import ManifestLine, Offload, OffloadDestination, UploadPage
 from wah_server.models.projects import Camera, Project, Roll, ShootDay
 
 __all__ = [
@@ -24,15 +40,37 @@ __all__ = [
     "AuthSession",
     "Camera",
     "CardFormat",
+    "Clip",
+    "ClipStatus",
+    "CopyRule",
+    "CopyStatus",
+    "DestinationState",
+    "FileCopy",
+    "FileRole",
+    "IssueKind",
+    "ManifestLine",
+    "MediaFile",
+    "MetadataSource",
+    "MetadataStatus",
+    "Offload",
+    "OffloadDestination",
+    "OffloadIssue",
+    "OffloadStatus",
     "PathProfile",
+    "PlanAction",
+    "PlanState",
     "ProfileApp",
     "Project",
     "ProjectAsset",
     "ProjectStatus",
+    "Resolution",
     "Role",
     "Roll",
     "RollStatus",
+    "Severity",
     "ShootDay",
+    "TransferEvent",
+    "UploadPage",
     "User",
     "Workstation",
     "WorkstationOS",

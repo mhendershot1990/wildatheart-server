@@ -1,0 +1,100 @@
+"""Ingesting spooled wah-copyd events: store raw first, then process (dev-docs/03 rules 6-7)."""
+
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from wah_server.auth.principal import Principal
+from wah_server.db.types import utcnow
+from wah_server.errors import AppError
+from wah_server.models import IssueKind, Offload, Severity, TransferEvent
+from wah_server.schemas.transfers import IngestResult, TransferEventIn
+from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
+from wah_server.services.transfer_handlers import HANDLERS
+
+LATE_AFTER = timedelta(minutes=10)
+
+
+class UnmatchedEventError(LookupError):
+    """The event names no offload this server knows (e.g. wah-copyd used by hand)."""
+
+
+def ingest(db: Session, principal: Principal, event: TransferEventIn) -> IngestResult:
+    """`duplicate` if seen before; else stored, then `processed` or `stored_unmatched`."""
+    if db.scalar(select(TransferEvent.id).where(TransferEvent.spool_id == event.spool_id)):
+        return "duplicate"
+    row = TransferEvent(
+        spool_id=event.spool_id,
+        event_type=event.type,
+        occurred_at=event.occurred_at,
+        received_at=utcnow(),
+        workstation_id=principal.actor.workstation_id,
+        copyd_version=(event.source or "").removeprefix("wah-copyd/") or None,
+        copy_job_id=_text(event.payload.get("jobId")),
+        payload_json=event.payload,
+    )
+    db.add(row)
+    db.flush()
+    return process(db, row)
+
+
+def process(db: Session, row: TransferEvent) -> IngestResult:
+    """Apply a stored event; a failure is recorded on the row (replayable), never raised."""
+    try:
+        with db.begin_nested():
+            offload = _offload_for(db, row)
+            HANDLERS[row.event_type](db, offload, row.payload_json)
+            offload.last_event_at = row.received_at
+            auto_clear(db, offload, {IssueKind.STALLED})  # word from wah-copyd again
+            _flag_if_late(db, offload, row)
+    except (AppError, UnmatchedEventError, KeyError, ValueError) as error:
+        row.process_error = _describe(error)
+        return "stored_unmatched"
+    row.offload_id = offload.id
+    row.processed_at = utcnow()
+    row.process_error = None
+    return "processed"
+
+
+def list_events(db: Session, *, unprocessed: bool) -> list[TransferEvent]:
+    """The newest 200 stored events, optionally only those that failed to process."""
+    stmt = select(TransferEvent).order_by(TransferEvent.id.desc()).limit(200)
+    if unprocessed:
+        stmt = stmt.where(TransferEvent.processed_at.is_(None))
+    return list(db.scalars(stmt))
+
+
+def replay(db: Session, spool_id: str) -> IngestResult:
+    """Process a stored event again (after a fix, or once its offload exists)."""
+    row = db.scalar(select(TransferEvent).where(TransferEvent.spool_id == spool_id))
+    if row is None:
+        raise AppError(404, "not_found", "No stored event with that spool id.")
+    if row.processed_at is not None:
+        raise AppError(409, "already_processed", "This event was processed already.")
+    return process(db, row)
+
+
+def _offload_for(db: Session, row: TransferEvent) -> Offload:
+    ref = _text(row.payload_json.get("externalRef"))
+    offload = db.scalar(select(Offload).where(Offload.uuid == ref)) if ref else None
+    if offload is None:
+        raise UnmatchedEventError("no_matching_offload")
+    return offload
+
+
+def _flag_if_late(db: Session, offload: Offload, row: TransferEvent) -> None:
+    delay = row.received_at - row.occurred_at
+    if delay > LATE_AFTER:
+        message = f"{row.event_type} arrived {int(delay.total_seconds() // 60)} min late"
+        raise_issue(db, offload, IssueSpec(IssueKind.EVENT_SPOOLED_LATE, Severity.WARNING, message))
+
+
+def _describe(error: Exception) -> str:
+    if isinstance(error, AppError):
+        return f"{error.code}: {error.message}"[:1000]
+    return str(error)[:1000] or type(error).__name__
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None

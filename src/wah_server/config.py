@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     service_user: str | None = None
     min_client_version: str = "0.1.0"
     max_body_bytes: int = 1_000_000
+    # Manifest, transfer-log and clip-metadata pages (2,000 lines each).
+    max_upload_bytes: int = 10_000_000
+    # Offload watchdog period in seconds; 0 turns the background loop off (tests).
+    watchdog_interval_s: int = 60
 
     @property
     def data_dir(self) -> Path:
