@@ -14,6 +14,18 @@ uv run wah-server serve                   # admin pages: http://127.0.0.1:8000/a
                                           # API docs:    http://127.0.0.1:8000/api/v1/docs
 ```
 
+### Quick start: a ready-to-test local setup
+
+One command wipes the dev database and seeds everything the local test plan ([`../dev-docs/12`](../dev-docs/12-local-test-plan.md)) needs: the example playbook, admin `marshall` (password `wah-dev-seed-password`, no forced change), this Mac as a render-node workstation with test mounts (`NAS`, `LUCID`, `ARCHIVE` next to the DB), the test project `CAP` "WAH Test" with its folders on disk and a local Resolve project, and API keys for the copy agent and the Resolve worker, both bound to this Mac.
+
+```bash
+export WAH_DB_PATH=/tmp/wah-test/wah.db
+uv run wah-server dev-seed                # prints the IDs and keys as `export` lines
+uv run wah-server serve
+```
+
+It refuses a database outside `/tmp` (unless `--force`), production settings, and a running server (stop it first). Options: `--username`, `--password`, `--root DIR` (test mounts; default the DB folder). Never run it against a real database.
+
 ## Check before pushing (CI runs the same)
 
 ```bash
@@ -36,6 +48,7 @@ python3 scripts/check_size.py
 | `wah-server restore FILE` | Swap a backup in (server must be stopped; old DB is kept) |
 | `wah-server pipeline export > pipeline.yaml` | Asset types, storage roots, project fields, global path profiles and copy rules as YAML |
 | `wah-server pipeline import FILE [--dry-run] [--archive-missing]` | Apply such a file: idempotent by key, never deletes, one transaction. Example: [`examples/pipeline/wah-playbook-v1.yaml`](examples/pipeline/wah-playbook-v1.yaml) (not loaded by default) |
+| `wah-server dev-seed [--force]` | Development: wipe the DB under `/tmp` and seed a ready-to-test setup (see Quick start) |
 | `wah-server selfcheck` | Database, schema, permissions, backup age, admins |
 
 Settings are `WAH_*` environment variables or a `.env` file — see [`.env.example`](.env.example).
