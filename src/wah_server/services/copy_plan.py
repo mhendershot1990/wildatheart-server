@@ -13,7 +13,16 @@ from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import AssetType, CopyRule, PathProfile, PlanAction, PlanState, Project, Roll
+from wah_server.models import (
+    AssetType,
+    CopyRule,
+    PathProfile,
+    PlanAction,
+    PlanState,
+    ProfileScope,
+    Project,
+    Roll,
+)
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.clip_grouping import ClipGroup, Grouping
@@ -100,11 +109,28 @@ class _FolderResolver:
         if roll.camera is not None:
             self.values["camera"] = roll.camera.label
         self.cache: dict[int, str] = {}
+        self.storage_root_id = project.storage_root_id
 
     def resolve(self, profile: PathProfile) -> str:
         if profile.id not in self.cache:
+            self._ensure_offloadable(profile)
             self.cache[profile.id] = self._fill(profile)
         return self.cache[profile.id]
+
+    def _ensure_offloadable(self, profile: PathProfile) -> None:
+        # An offload copies into one place: the project folder on the project's root.
+        if (
+            profile.scope is ProfileScope.PROJECT
+            and profile.storage_root_id == self.storage_root_id
+        ):
+            return
+        raise AppError(
+            422,
+            "profile_not_offloadable",
+            f"Profile '{profile.key}' isn't in the project folder on the project's storage "
+            "root, so a card can't be copied through it.",
+            {"profile": profile.key},
+        )
 
     def _fill(self, profile: PathProfile) -> str:
         missing = sorted(template_fields(profile.folder_template) - {*self.values, "asset_type"})

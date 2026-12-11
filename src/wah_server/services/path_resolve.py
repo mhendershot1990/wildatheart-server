@@ -13,10 +13,11 @@ from wah_server.errors import AppError
 from wah_server.models import (
     AssetStatus,
     PathProfile,
+    ProfileScope,
     Project,
     ProjectAsset,
+    StorageRoot,
     User,
-    Workstation,
 )
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.assets import ResolveRequest
@@ -24,14 +25,18 @@ from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.workstation_mounts import require_mount
 from wah_server.templates import SERVER_FIELDS, Padded, check_value, fill, template_fields
 
 
 @dataclass(frozen=True)
 class Resolved:
     profile: str
+    storage_root: str
+    scope: ProfileScope
     relative_path: str
     folder: str
+    root_relative_path: str
     absolute_path: str | None
     version_number: int | None
     asset_uuid: str | None
@@ -58,14 +63,25 @@ def resolve_path(
         asset = _reserve(db, principal, profile, (project, folder, relative), version)
         asset.tool = request.tool
         asset_uuid = asset.uuid
+    on_root = root_relative(profile, project, relative)
     return Resolved(
         profile=profile.key,
+        storage_root=profile.storage_root.key,
+        scope=profile.scope,
         relative_path=relative,
         folder=folder,
-        absolute_path=_absolute(db, principal, project, relative),
+        root_relative_path=on_root,
+        absolute_path=_absolute(db, principal, profile.storage_root, on_root),
         version_number=version,
         asset_uuid=asset_uuid,
     )
+
+
+def root_relative(profile: PathProfile, project: Project, relative: str) -> str:
+    """A profile path from the top of its storage root (project scope adds the folder)."""
+    if profile.scope is ProfileScope.ROOT:
+        return relative
+    return f"{project.root_path}/{relative}"
 
 
 def _variables(
@@ -142,6 +158,8 @@ def _reserve(
         asset_type=profile.asset_type,
         path_profile=profile,
         relative_path=relative,
+        storage_root=profile.storage_root,
+        root_relative_path=root_relative(profile, project, relative),
         folder=folder,
         version_number=version,
         status=AssetStatus.RESERVED,
@@ -157,12 +175,9 @@ def _reserve(
     return asset
 
 
-def _absolute(db: Session, principal: Principal, project: Project, relative: str) -> str | None:
-    """The path on the calling workstation, from the server's record of its NAS mount."""
+def _absolute(db: Session, principal: Principal, root: StorageRoot, on_root: str) -> str | None:
+    """The path on the calling workstation, from the server's record of its mounts."""
     workstation_id = principal.actor.workstation_id
     if workstation_id is None:
         return None
-    station = db.get(Workstation, workstation_id)
-    if station is None:
-        return None
-    return f"{station.nas_mount_path.rstrip('/')}/{project.root_path}/{relative}"
+    return f"{require_mount(db, workstation_id, root).rstrip('/')}/{on_root}"

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
 from wah_server.models.enums import CardFormat, ProjectStatus, RollStatus
+from wah_server.models.storage import StorageRoot
 
 DEFAULT_DESTINATION_TEMPLATE = "Footage/D{day:02}/{camera}/{roll}"
 DEFAULT_UNIT = "Main"
@@ -15,7 +16,10 @@ DEFAULT_UNIT = "Main"
 
 class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "projects"
-    __table_args__ = (CheckConstraint("required_copies >= 1", name="required_copies_min"),)
+    __table_args__ = (
+        CheckConstraint("required_copies >= 1", name="required_copies_min"),
+        UniqueConstraint("storage_root_id", "root_path", name="uq_projects_storage_root_path"),
+    )
 
     code: Mapped[str] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(200))
@@ -23,7 +27,11 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     status: Mapped[ProjectStatus] = mapped_column(
         str_enum(ProjectStatus), default=ProjectStatus.ACTIVE
     )
-    root_path: Mapped[str] = mapped_column(String(500), unique=True)  # relative to the NAS share
+    # The project folder, relative to its storage root. Stored once; never recomputed.
+    storage_root_id: Mapped[int] = mapped_column(
+        ForeignKey("storage_roots.id", ondelete="RESTRICT")
+    )
+    root_path: Mapped[str] = mapped_column(String(500))
     default_fps: Mapped[str | None] = mapped_column(String(20))  # rational, e.g. 24000/1001
     required_copies: Mapped[int] = mapped_column(default=2)
     destination_template: Mapped[str] = mapped_column(
@@ -32,6 +40,12 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     archived_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
+
+    storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
+
+    @property
+    def storage_root_key(self) -> str:
+        return self.storage_root.key
 
 
 class ShootDay(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):

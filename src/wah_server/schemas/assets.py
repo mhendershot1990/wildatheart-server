@@ -5,9 +5,11 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from wah_server.models.enums import AssetStatus, ProfileApp
+from wah_server.models.enums import AssetStatus, ProfileApp, ProfileScope
+from wah_server.models.storage import PRIMARY_ROOT
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
+from wah_server.schemas.storage import ROOT_KEY
 from wah_server.schemas.users import Strict
 from wah_server.templates import validate_filename_template, validate_folder_template
 
@@ -55,6 +57,11 @@ class PathProfileCreate(Strict):
     filename_template: FilenameTemplate | None = None
     version_padding: int = Field(default=3, ge=1, le=6)
     app: ProfileApp = ProfileApp.ANY
+    storage_root: str = Field(default=PRIMARY_ROOT, pattern=ROOT_KEY, description="Root key.")
+    scope: ProfileScope = Field(
+        default=ProfileScope.PROJECT,
+        description="`project`: under the project folder; `root`: directly under the root.",
+    )
 
 
 class PathProfileUpdate(Strict):
@@ -63,6 +70,8 @@ class PathProfileUpdate(Strict):
     filename_template: FilenameTemplate | None = None
     version_padding: Annotated[int | None, NotNull] = Field(default=None, ge=1, le=6)
     app: Annotated[ProfileApp | None, NotNull] = None
+    storage_root: Annotated[str | None, NotNull] = Field(default=None, pattern=ROOT_KEY)
+    scope: Annotated[ProfileScope | None, NotNull] = None
 
 
 class PathProfileOut(BaseModel):
@@ -77,6 +86,8 @@ class PathProfileOut(BaseModel):
     filename_template: str | None
     version_padding: int
     app: ProfileApp
+    storage_root_key: str
+    scope: ProfileScope
     archived_at: dt.datetime | None
     version: int
 
@@ -94,9 +105,16 @@ class ResolveRequest(Strict):
 
 class ResolveOut(BaseModel):
     profile: str
-    relative_path: str = Field(description="Relative to the project root.")
+    storage_root: str = Field(description="Key of the storage root the path is on.")
+    scope: ProfileScope
+    relative_path: str = Field(
+        description="Relative to the project folder (scope `project`) or the root (`root`)."
+    )
     folder: str
-    absolute_path: str | None = Field(description="On the calling workstation, if known.")
+    root_relative_path: str = Field(description="Relative to the top of the storage root.")
+    absolute_path: str | None = Field(
+        description="On the calling workstation; null when no workstation is identified."
+    )
     version_number: int | None
     asset_uuid: str | None = Field(description="Reserved asset, when a version was allocated.")
 
@@ -125,6 +143,8 @@ class AssetOut(BaseModel):
     asset_type_key: str
     path_profile_key: str | None
     relative_path: str
+    storage_root_key: str
+    root_relative_path: str
     version_number: int | None
     status: AssetStatus
     size_bytes: int | None

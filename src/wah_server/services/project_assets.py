@@ -46,6 +46,8 @@ def register_asset(db: Session, actor: Actor, project_uuid: str, data: AssetCrea
         project=project,
         asset_type=get_active_type(db, data.asset_type),
         folder=folder,
+        storage_root=project.storage_root,
+        root_relative_path=f"{project.root_path}/{data.relative_path}",
         status=AssetStatus.WRITTEN,
         written_at=utcnow(),
         created_by_user_id=actor.user_id,

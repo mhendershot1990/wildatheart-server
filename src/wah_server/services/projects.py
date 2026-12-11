@@ -8,18 +8,20 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Project, ProjectStatus, Roll, RollStatus
+from wah_server.models import PRIMARY_ROOT, Project, ProjectStatus, Roll, RollStatus, StorageRoot
 from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
 from wah_server.services.path_profiles import sync_project_ocf
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.storage_roots import find_root
 
 AUDITED_FIELDS = [
     "code",
     "name",
     "client",
     "status",
+    "storage_root_key",
     "root_path",
     "default_fps",
     "required_copies",
@@ -61,10 +63,14 @@ def get_project_summary(db: Session, uuid: str) -> ProjectSummary:
 def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
     """Create a project record. The folder itself is made by people, not the server."""
     root_path = data.root_path or f"Projects/{data.code}"
+    storage_root = find_root(db, PRIMARY_ROOT)
     _ensure_code_free(db, data.code)
-    _ensure_root_path_free(db, root_path)
+    _ensure_root_path_free(db, storage_root, root_path)
     project = Project(
-        **data.model_dump(exclude={"root_path"}), root_path=root_path, created_by=actor.user_id
+        **data.model_dump(exclude={"root_path"}),
+        root_path=root_path,
+        storage_root=storage_root,
+        created_by=actor.user_id,
     )
     db.add(project)
     db.flush()
@@ -114,8 +120,11 @@ def _ensure_code_free(db: Session, code: str) -> None:
         raise AppError(409, "project_code_taken", f"A project with code {code} exists.")
 
 
-def _ensure_root_path_free(db: Session, root_path: str) -> None:
-    if db.scalar(select(Project.id).where(Project.root_path == root_path)) is not None:
+def _ensure_root_path_free(db: Session, storage_root: StorageRoot, root_path: str) -> None:
+    stmt = select(Project.id).where(
+        Project.storage_root_id == storage_root.id, Project.root_path == root_path
+    )
+    if db.scalar(stmt) is not None:
         raise AppError(
             409,
             "root_path_taken",

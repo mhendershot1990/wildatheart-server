@@ -9,29 +9,43 @@ from wah_server.admin_ui.rendering import build, record_version, render, text, v
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import PathProfile, ProfileApp
+from wah_server.models import PRIMARY_ROOT, PathProfile, ProfileApp, ProfileScope
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
-from wah_server.services import asset_types, path_profiles
+from wah_server.services import asset_types, path_profiles, storage_roots
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(prefix="/path-profiles")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
-TEMPLATE_FIELDS = ["label", "folder_template", "filename_template", "version_padding", "app"]
+TEMPLATE_FIELDS = [
+    "label",
+    "folder_template",
+    "filename_template",
+    "version_padding",
+    "app",
+    "storage_root",
+    "scope",
+]
 CREATE_FIELDS = ["key", "asset_type", *TEMPLATE_FIELDS]
 
 
 def _clean(fields: dict[str, Any]) -> dict[str, Any]:
-    """An empty file name template means "none"."""
+    """An empty file name template means "none"; an unsent root or scope means the default."""
     if fields.get("filename_template") == "":
         fields["filename_template"] = None
-    return fields
+    return {k: v for k, v in fields.items() if not (k in {"storage_root", "scope"} and v == "")}
 
 
 def _choices() -> dict[str, Any]:
     with transaction(write=False) as db:
         types = asset_types.list_asset_types(db)
-    return {"asset_types": types, "apps": list(ProfileApp)}
+        roots = storage_roots.list_roots(db)
+    return {
+        "asset_types": types,
+        "apps": list(ProfileApp),
+        "roots": roots,
+        "scopes": list(ProfileScope),
+    }
 
 
 def _list_page(
@@ -39,7 +53,7 @@ def _list_page(
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         rows = path_profiles.list_global_profiles(db)
-    defaults = {"version_padding": "3", "app": ProfileApp.ANY.value}
+    defaults = {"version_padding": "3", "app": ProfileApp.ANY.value, "storage_root": PRIMARY_ROOT}
     full = {"profiles": rows, "values": defaults, **_choices(), **(context or {})}
     return render(request, "path_profiles.html", me, full, status)
 
@@ -55,9 +69,11 @@ def _edit_page(
         "filename_template": profile.filename_template or "",
         "version_padding": str(profile.version_padding),
         "app": profile.app.value,
+        "storage_root": profile.storage_root.key,
+        "scope": profile.scope.value,
         "version": str(profile.version),
     }
-    full = {"profile": profile, "values": defaults, "apps": list(ProfileApp), **context}
+    full = {"profile": profile, "values": defaults, **_choices(), **context}
     return render(request, "path_profile_edit.html", me, full, status)
 
 

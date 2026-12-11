@@ -21,6 +21,7 @@ from wah_server.schemas.rolls import RollCreate
 from wah_server.services import audit, rolls
 from wah_server.services.common import get_by_uuid
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.workstation_mounts import require_mount
 
 MANIFEST = "manifest"
 
@@ -42,8 +43,11 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
         expected_bytes=data.bytes,
     )
     db.add(offload)
+    nas_mount = ""
+    if any(d.kind == "nas" for d in data.destinations):
+        nas_mount = require_mount(db, station.id, project.storage_root)
     for destination in data.destinations:
-        db.add(_destination(offload, project, station, destination))
+        db.add(_destination(offload, project, nas_mount, destination))
     db.flush()
     after = {"roll": roll.name, "files": data.file_count, "bytes": data.bytes}
     audit.record(db, principal.actor, "offload.start", offload, audit.Change(after=after))
@@ -154,12 +158,12 @@ def _ensure_card_not_elsewhere(db: Session, project: Project, volume_uuid: str, 
 
 
 def _destination(
-    offload: Offload, project: Project, station: Workstation, request: DestinationRequest
+    offload: Offload, project: Project, nas_mount: str, request: DestinationRequest
 ) -> OffloadDestination:
-    """NAS: the project root on the share. Shuttle: `<volume>/<project code>`."""
+    """NAS: the project folder on its storage root. Shuttle: `<volume>/<project code>`."""
     if request.kind == "nas":
         relative = project.root_path
-        absolute = f"{station.nas_mount_path.rstrip('/')}/{project.root_path}"
+        absolute = f"{nas_mount.rstrip('/')}/{project.root_path}"
     else:
         volume = (request.volume_path or "").rstrip("/")
         relative = f"shuttle:{volume.rsplit('/', 1)[-1]}/{project.code}"

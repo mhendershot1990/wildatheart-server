@@ -18,6 +18,7 @@ from wah_server.admin_ui import (
     pages_keys,
     pages_path_profiles,
     pages_software,
+    pages_storage_roots,
     pages_users,
     pages_workstations,
 )
@@ -37,6 +38,7 @@ for module in (
     pages_users,
     pages_keys,
     pages_workstations,
+    pages_storage_roots,
     pages_asset_types,
     pages_path_profiles,
     pages_software,

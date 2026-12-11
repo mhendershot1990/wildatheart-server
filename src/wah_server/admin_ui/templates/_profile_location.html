@@ -1,0 +1,10 @@
+  <label>Storage root
+    <select name="storage_root">
+      {% for r in roots %}<option value="{{ r.key }}" {% if values.storage_root == r.key %}selected{% endif %}>{{ r.label }} ({{ r.key }})</option>{% endfor %}
+    </select>
+  </label>
+  <label>Scope
+    <select name="scope">
+      {% for s in scopes %}<option value="{{ s.value }}" {% if values.scope == s.value %}selected{% endif %}>{{ s.value }}{% if s.value == "project" %}: inside the project folder{% else %}: directly under the root{% endif %}</option>{% endfor %}
+    </select>
+  </label>

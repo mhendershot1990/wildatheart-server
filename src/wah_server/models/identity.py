@@ -1,6 +1,7 @@
 """Users, login sessions, API keys and workstations (dev-docs/02 Identity and access)."""
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -9,6 +10,9 @@ from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, Ver
 from wah_server.db.types import str_enum
 from wah_server.models.enums import ApiKeyKind, Role, WorkstationOS
 
+if TYPE_CHECKING:
+    from wah_server.models.storage import WorkstationMount
+
 
 class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "workstations"
@@ -16,9 +20,14 @@ class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     hostname: Mapped[str] = mapped_column(String(255), unique=True)
     display_name: Mapped[str] = mapped_column(String(100))
     os: Mapped[WorkstationOS] = mapped_column(str_enum(WorkstationOS))
+    # Deprecated: mirrors the workstation's `primary` mount (workstation_mounts).
     nas_mount_path: Mapped[str] = mapped_column(String(500))
     is_render_node: Mapped[bool] = mapped_column(default=False)
     last_seen_at: Mapped[datetime | None]
+
+    mounts: Mapped[list[WorkstationMount]] = relationship(
+        back_populates="workstation", lazy="selectin", cascade="all, delete-orphan"
+    )
 
 
 class User(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import PathProfile, ProfileApp, Project
+from wah_server.models import PathProfile, ProfileApp, ProfileScope, Project
 from wah_server.models.assets import SYSTEM_ASSET_TYPES
 from wah_server.paths import UnsafePathError, validate_destination_template
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
@@ -16,6 +16,7 @@ from wah_server.services import audit
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.storage_roots import get_active_root
 
 OCF = "ocf"
 AUDITED_FIELDS = [
@@ -27,6 +28,8 @@ AUDITED_FIELDS = [
     "filename_template",
     "version_padding",
     "app",
+    "storage_root_key",
+    "scope",
     "archived_at",
 ]
 
@@ -71,10 +74,13 @@ def create_profile(
         ensure_active(project)
     _ensure_key_free(db, project, data.key)
     if data.key == OCF:
-        _check_ocf_template(data.folder_template)
-    fields = data.model_dump(exclude={"asset_type"})
+        _check_ocf(data.folder_template, data.scope)
+    fields = data.model_dump(exclude={"asset_type", "storage_root"})
     profile = PathProfile(
-        **fields, project=project, asset_type=get_active_type(db, data.asset_type)
+        **fields,
+        project=project,
+        asset_type=get_active_type(db, data.asset_type),
+        storage_root=get_active_root(db, data.storage_root),
     )
     db.add(profile)
     db.flush()
@@ -93,8 +99,11 @@ def update_profile(
     if profile.project is not None:
         ensure_active(profile.project)
     changes = data.model_dump(exclude_unset=True)
-    if profile.key == OCF and "folder_template" in changes:
-        _check_ocf_template(changes["folder_template"])
+    if profile.key == OCF:
+        template = changes.get("folder_template", profile.folder_template)
+        _check_ocf(template, changes.get("scope", profile.scope))
+    if "storage_root" in changes:
+        changes["storage_root"] = get_active_root(db, changes["storage_root"])
     before = audit.snapshot(profile, AUDITED_FIELDS)
     _apply(profile, changes)
     db.flush()
@@ -141,6 +150,7 @@ def sync_project_ocf(db: Session, actor: Actor, project: Project) -> None:
         asset_type=OCF,
         folder_template=project.destination_template,
         app=ProfileApp.LAUNCHER,
+        storage_root=global_ocf.storage_root.key,
     )
     create_profile(db, actor, data, project.uuid)
 
@@ -150,8 +160,10 @@ def _mirror_ocf_to_project(profile: PathProfile) -> None:
         profile.project.destination_template = profile.folder_template
 
 
-def _check_ocf_template(template: str) -> None:
-    # An offload only knows day, camera and roll when it plans where a card goes.
+def _check_ocf(template: str, scope: ProfileScope) -> None:
+    # Offloads copy into the project folder, and only know day, camera and roll.
+    if scope is not ProfileScope.PROJECT:
+        raise AppError(422, "invalid_scope", "The ocf profile must be project-scoped.")
     try:
         validate_destination_template(template)
     except UnsafePathError as error:

@@ -12,6 +12,7 @@
   <label>Folder template <input name="folder_template" value="{{ values.folder_template }}" required></label>
   <label>File name template <input name="filename_template" value="{{ values.filename_template }}"></label>
   <label>Version digits <input name="version_padding" type="number" min="1" max="6" value="{{ values.version_padding }}"></label>
+{% include "_profile_location.html" %}
   <label>Offered in
     <select name="app">
       {% for a in apps %}<option value="{{ a.value }}" {% if values.app == a.value %}selected{% endif %}>{{ a.value }}</option>{% endfor %}

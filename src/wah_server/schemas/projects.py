@@ -53,7 +53,8 @@ class ProjectOut(BaseModel):
     name: str
     client: str | None
     status: ProjectStatus
-    root_path: str
+    storage_root_key: str
+    root_path: str = Field(description="The project folder, relative to its storage root.")
     default_fps: str | None
     required_copies: int
     destination_template: str

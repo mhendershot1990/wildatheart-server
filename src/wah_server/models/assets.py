@@ -7,8 +7,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.enums import AssetStatus, ProfileApp
+from wah_server.models.enums import AssetStatus, ProfileApp, ProfileScope
 from wah_server.models.projects import Project
+from wah_server.models.storage import StorageRoot
 
 # Code relies on these keys, so they can't be renamed or archived.
 SYSTEM_ASSET_TYPES = ("ocf", "proxy")
@@ -47,10 +48,17 @@ class PathProfile(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     filename_template: Mapped[str | None] = mapped_column(String(200))
     version_padding: Mapped[int] = mapped_column(default=3)
     app: Mapped[ProfileApp] = mapped_column(str_enum(ProfileApp), default=ProfileApp.ANY)
+    storage_root_id: Mapped[int] = mapped_column(
+        ForeignKey("storage_roots.id", ondelete="RESTRICT")
+    )
+    scope: Mapped[ProfileScope] = mapped_column(
+        str_enum(ProfileScope), default=ProfileScope.PROJECT
+    )
     archived_at: Mapped[datetime | None]
 
     project: Mapped[Project | None] = relationship(lazy="joined")
     asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
 
     @property
     def project_uuid(self) -> str | None:
@@ -59,6 +67,10 @@ class PathProfile(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     @property
     def asset_type_key(self) -> str:
         return self.asset_type.key
+
+    @property
+    def storage_root_key(self) -> str:
+        return self.storage_root.key
 
 
 class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -79,6 +91,12 @@ class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     # profile changes; `folder` is its parent, kept for version allocation.
     relative_path: Mapped[str] = mapped_column(String(1000))
     folder: Mapped[str] = mapped_column(String(1000))
+    # Where the file really is: its storage root and the path from that root's top. For a
+    # project-scoped profile that is `<projects.root_path>/<relative_path>`.
+    storage_root_id: Mapped[int] = mapped_column(
+        ForeignKey("storage_roots.id", ondelete="RESTRICT")
+    )
+    root_relative_path: Mapped[str] = mapped_column(String(1500))
     version_number: Mapped[int | None]
     status: Mapped[AssetStatus] = mapped_column(str_enum(AssetStatus))
     size_bytes: Mapped[int | None]
@@ -100,10 +118,15 @@ class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     project: Mapped[Project] = relationship(lazy="joined")
     asset_type: Mapped[AssetType] = relationship(lazy="joined")
     path_profile: Mapped[PathProfile | None] = relationship(lazy="joined")
+    storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
 
     @property
     def project_uuid(self) -> str:
         return self.project.uuid
+
+    @property
+    def storage_root_key(self) -> str:
+        return self.storage_root.key
 
     @property
     def asset_type_key(self) -> str:
