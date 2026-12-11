@@ -1,0 +1,40 @@
+{
+  "name": "a clip without an audio match",
+  "description": "A001C002 at 10:05:00:00 is outside the only recorder file (09:59:50:00 to 10:01:50:00). It is flagged no_audio_match, left out of AutoSyncAudio, and still placed on the day timeline at its own timecode (10:05:00:00 = 907500 at 25 fps) with its own audio.",
+  "job": {
+    "id": "job-05", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "audio_sources": "primary", "primary_recorder": "MixPre",
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250},
+      {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:05:00:00", "fps": "25", "duration_frames": 500}
+    ],
+    "audio_clips": [
+      {"id": "REC01", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "sync_audio"}, {"type": "build_timeline"}]}
+  },
+  "resolve": {
+    "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25"}]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {"A001C002": ["no_audio_match"]},
+    "audio_sync": [{
+      "items": ["A001C001", "REC01"],
+      "settings": {"AUDIO_SYNC_MODE": "AUDIO_SYNC_TIMECODE", "AUDIO_SYNC_CHANNEL_NUMBER": -1, "AUDIO_SYNC_RETAIN_EMBEDDED_AUDIO": false, "AUDIO_SYNC_RETAIN_VIDEO_METADATA": false}
+    }],
+    "timelines": [{
+      "name": "D03_2026-12-10", "bin": "Timelines/D03", "start_timecode": "10:00:00:00",
+      "tracks": {
+        "video": [{"name": "A", "items": [
+          {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 1},
+          {"clip": "A001C002", "recordFrame": 907500, "startFrame": 0, "endFrame": 499, "mediaType": 1}]}],
+        "audio": [{"name": "A", "items": [
+          {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 2},
+          {"clip": "A001C002", "recordFrame": 907500, "startFrame": 0, "endFrame": 499, "mediaType": 2}]}]
+      },
+      "links": [["A001C001", "A001C001"], ["A001C002", "A001C002"]]
+    }]
+  }
+}

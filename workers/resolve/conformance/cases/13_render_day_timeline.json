@@ -1,0 +1,27 @@
+{
+  "name": "render the day timeline with an existing preset",
+  "description": "build_timeline makes the day timeline, then render with output 'timeline' renders it whole (SelectAllFrames) as one file. The preset exists, so nothing is imported, and a review render is not linked as a proxy.",
+  "job": {
+    "id": "job-13", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}, {"type": "render", "options": {"preset": "review", "output": "timeline"}}]},
+    "render_presets": {"review": {"resolve_preset_name": "WAH Review", "preset_file": "/presets/wah_review.xml"}},
+    "outputs": {"review": {"timeline": "{out}/review/D03_2026-12-10.mov"}}
+  },
+  "resolve": {
+    "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25", "render_presets": ["WAH Review"]}]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {},
+    "preset_imports": [],
+    "render_jobs": [
+      {"timeline": "D03_2026-12-10", "preset": "WAH Review", "mode": 1, "SelectAllFrames": true, "TargetDir": "{out}/review", "CustomName": "D03_2026-12-10", "status": "Complete"}
+    ],
+    "proxy_links": {},
+    "must_not_call": ["Resolve.ImportRenderPreset", "MediaPoolItem.LinkProxyMedia"]
+  }
+}

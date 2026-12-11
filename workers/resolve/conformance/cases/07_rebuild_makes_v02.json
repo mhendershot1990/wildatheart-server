@@ -1,0 +1,39 @@
+{
+  "name": "rebuild makes _v02",
+  "description": "The day timeline D03_2026-12-10 already exists (an earlier run) and the clip is already in its bin. A rebuild creates D03_2026-12-10_v02 in the same timeline bin, imports nothing, creates no bins, and never touches the existing timeline.",
+  "job": {
+    "id": "job-07", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}]}
+  },
+  "resolve": {
+    "projects": [{
+      "folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25",
+      "bins": {
+        "01_ORIGINALS/VIDEO/03/A/A001": ["/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov"],
+        "Timelines/D03": []
+      },
+      "timelines": [{"name": "D03_2026-12-10", "bin": "Timelines/D03"}]
+    }]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {},
+    "must_not_call": ["MediaPool.ImportMedia", "MediaPool.AddSubFolder"],
+    "bins_created": [],
+    "imported": [],
+    "timelines": [{
+      "name": "D03_2026-12-10_v02", "bin": "Timelines/D03", "start_timecode": "10:00:00:00",
+      "tracks": {
+        "video": [{"name": "A", "items": [
+          {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 1}]}],
+        "audio": [{"name": "A", "items": [
+          {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 2}]}]
+      },
+      "links": [["A001C001", "A001C001"]]
+    }]
+  }
+}

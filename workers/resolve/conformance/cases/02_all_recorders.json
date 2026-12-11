@@ -1,0 +1,49 @@
+{
+  "name": "two recorders, audio_sources all",
+  "description": "Same day as 01 plus a Zoom recorder. With audio_sources 'all' every recorder is synced against, video goes on camera tracks as video only, and each recorder gets its own audio track (MixPre, then Zoom, alphabetical). The day starts at the earliest placed clip, the MixPre file at 09:59:50:00 (899750 at 25 fps).",
+  "job": {
+    "id": "job-02", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "audio_sources": "all",
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250},
+      {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:01:00:00", "fps": "25", "duration_frames": 500},
+      {"id": "B001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/B/B001/B001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/B/B001", "camera": "B", "roll": "B001", "timecode": "10:00:05:00", "fps": "25", "duration_frames": 250}
+    ],
+    "audio_clips": [
+      {"id": "REC01", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000},
+      {"id": "ZOOM001", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/ZOOM001.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "Zoom", "timecode": "09:59:55:00", "fps": "25", "duration_frames": 2000}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "sync_audio"}, {"type": "build_timeline"}]}
+  },
+  "resolve": {
+    "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25"}]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {},
+    "audio_sync": [{
+      "items": ["A001C001", "A001C002", "B001C001", "REC01", "ZOOM001"],
+      "settings": {"AUDIO_SYNC_MODE": "AUDIO_SYNC_TIMECODE", "AUDIO_SYNC_CHANNEL_NUMBER": -1, "AUDIO_SYNC_RETAIN_EMBEDDED_AUDIO": false, "AUDIO_SYNC_RETAIN_VIDEO_METADATA": false}
+    }],
+    "timelines": [{
+      "name": "D03_2026-12-10", "bin": "Timelines/D03", "start_timecode": "09:59:50:00",
+      "tracks": {
+        "video": [
+          {"name": "A", "items": [
+            {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 1},
+            {"clip": "A001C002", "recordFrame": 901500, "startFrame": 0, "endFrame": 499, "mediaType": 1}]},
+          {"name": "B", "items": [
+            {"clip": "B001C001", "recordFrame": 900125, "startFrame": 0, "endFrame": 249, "mediaType": 1}]}
+        ],
+        "audio": [
+          {"name": "MixPre", "items": [
+            {"clip": "REC01", "recordFrame": 899750, "startFrame": 0, "endFrame": 2999, "mediaType": 2}]},
+          {"name": "Zoom", "items": [
+            {"clip": "ZOOM001", "recordFrame": 899875, "startFrame": 0, "endFrame": 1999, "mediaType": 2}]}
+        ]
+      },
+      "links": []
+    }]
+  }
+}

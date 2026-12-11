@@ -1,0 +1,20 @@
+{
+  "name": "cloud open: create a missing cloud project",
+  "description": "LoadCloudProject finds nothing, so with create_if_missing the worker calls CreateCloudProject with the same settings (collab on, sync proxy_only as configured).",
+  "job": {
+    "id": "job-11", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "cloud", "project_name": "CAP_Cloud", "cloud_media_path": "/Volumes/LucidLink/CAP", "cloud_sync_mode": "proxy_only", "cloud_is_collab": true, "create_if_missing": true},
+    "recipe": {"steps": [{"type": "open_project"}]}
+  },
+  "resolve": {},
+  "expect": {
+    "status": "completed",
+    "project": {"kind": "cloud", "name": "CAP_Cloud"},
+    "cloud_settings": [
+      {"CLOUD_SETTING_PROJECT_NAME": "CAP_Cloud", "CLOUD_SETTING_PROJECT_MEDIA_PATH": "/Volumes/LucidLink/CAP", "CLOUD_SETTING_IS_COLLAB": true, "CLOUD_SETTING_SYNC_MODE": "CLOUD_SYNC_PROXY_ONLY"},
+      {"CLOUD_SETTING_PROJECT_NAME": "CAP_Cloud", "CLOUD_SETTING_PROJECT_MEDIA_PATH": "/Volumes/LucidLink/CAP", "CLOUD_SETTING_IS_COLLAB": true, "CLOUD_SETTING_SYNC_MODE": "CLOUD_SYNC_PROXY_ONLY"}
+    ],
+    "must_call": ["ProjectManager.LoadCloudProject", "ProjectManager.CreateCloudProject"],
+    "must_not_call": ["ProjectManager.SetCurrentDatabase", "ProjectManager.CreateProject"]
+  }
+}
