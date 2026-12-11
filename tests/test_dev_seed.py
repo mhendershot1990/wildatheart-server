@@ -68,7 +68,11 @@ def test_seed_twice_starts_fresh(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert first["WAH_PROJECT_UUID"] != second["WAH_PROJECT_UUID"]
 
 
-def test_seed_refuses_a_database_outside_tmp(capsys: pytest.CaptureFixture[str]) -> None:
+def test_seed_refuses_a_database_outside_tmp(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # pytest's tmp_path is under /tmp on Linux, so move the "safe" parent away from it.
+    monkeypatch.setattr("wah_server.cli.dev_seed.SAFE_PARENT", Path("/nonexistent-safe-root"))
     assert main(["dev-seed"]) == 1
     assert "not under /tmp" in capsys.readouterr().err
 
