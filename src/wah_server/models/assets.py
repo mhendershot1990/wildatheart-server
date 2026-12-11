@@ -143,3 +143,17 @@ class ProjectAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     @property
     def path_profile_key(self) -> str | None:
         return self.path_profile.key if self.path_profile else None
+
+
+class ProjectAssetSource(IdMixin, Base):
+    """Which clips a tool output was made from (a proxy, a day's dailies …)."""
+
+    __tablename__ = "project_asset_sources"
+    __table_args__ = (
+        UniqueConstraint("project_asset_id", "clip_id", name="uq_project_asset_sources_asset_clip"),
+    )
+
+    project_asset_id: Mapped[int] = mapped_column(
+        ForeignKey("project_assets.id", ondelete="CASCADE")
+    )
+    clip_id: Mapped[int] = mapped_column(ForeignKey("clips.id", ondelete="RESTRICT"), index=True)

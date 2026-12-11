@@ -1,6 +1,6 @@
 """All models, imported here so Alembic and the app see the full schema."""
 
-from wah_server.models.assets import AssetType, PathProfile, ProjectAsset
+from wah_server.models.assets import AssetType, PathProfile, ProjectAsset, ProjectAssetSource
 from wah_server.models.audit import AuditLog
 from wah_server.models.copy_rules import CopyRule
 from wah_server.models.enums import (
@@ -35,6 +35,24 @@ from wah_server.models.media import Clip, FileCopy, MediaFile
 from wah_server.models.offloads import ManifestLine, Offload, OffloadDestination, UploadPage
 from wah_server.models.project_fields import ProjectField, ProjectFieldOption, ProjectFieldValue
 from wah_server.models.projects import Camera, Project, Roll, ShootDay
+from wah_server.models.resolve import JobRecipe, RenderPreset, ResolveProject
+from wah_server.models.resolve_enums import (
+    AudioMatch,
+    AudioSources,
+    CloudSyncMode,
+    JobItemRole,
+    JobItemStatus,
+    JobTarget,
+    RenderPer,
+    ResolveDbType,
+    ResolveJobStatus,
+    ResolveProjectKind,
+    StepStatus,
+    StepType,
+    SyncMode,
+    WorkerKind,
+)
+from wah_server.models.resolve_jobs import Proxy, ResolveJob, ResolveJobItem, WorkerCloudLoad
 from wah_server.models.software import SoftwareRelease
 from wah_server.models.storage import PRIMARY_ROOT, StorageRoot, WorkstationMount
 
@@ -44,12 +62,15 @@ __all__ = [
     "ApiKeyKind",
     "AssetStatus",
     "AssetType",
+    "AudioMatch",
+    "AudioSources",
     "AuditLog",
     "AuthSession",
     "Camera",
     "CardFormat",
     "Clip",
     "ClipStatus",
+    "CloudSyncMode",
     "CopyRule",
     "CopyStatus",
     "DestinationState",
@@ -57,6 +78,10 @@ __all__ = [
     "FileCopy",
     "FileRole",
     "IssueKind",
+    "JobItemRole",
+    "JobItemStatus",
+    "JobRecipe",
+    "JobTarget",
     "ManifestLine",
     "MediaFile",
     "MetadataSource",
@@ -72,11 +97,21 @@ __all__ = [
     "ProfileScope",
     "Project",
     "ProjectAsset",
+    "ProjectAssetSource",
     "ProjectField",
     "ProjectFieldOption",
     "ProjectFieldValue",
     "ProjectStatus",
+    "Proxy",
+    "RenderPer",
+    "RenderPreset",
     "Resolution",
+    "ResolveDbType",
+    "ResolveJob",
+    "ResolveJobItem",
+    "ResolveJobStatus",
+    "ResolveProject",
+    "ResolveProjectKind",
     "Role",
     "Roll",
     "RollStatus",
@@ -85,10 +120,15 @@ __all__ = [
     "SoftwarePackage",
     "SoftwareRelease",
     "SoftwareStatus",
+    "StepStatus",
+    "StepType",
     "StorageRoot",
+    "SyncMode",
     "TransferEvent",
     "UploadPage",
     "User",
+    "WorkerCloudLoad",
+    "WorkerKind",
     "Workstation",
     "WorkstationMount",
     "WorkstationOS",
