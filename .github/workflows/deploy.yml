@@ -66,7 +66,7 @@ jobs:
     name: Check, build and publish the release
     needs: resolve
     if: github.event_name == 'push'
-    runs-on: macos-latest
+    runs-on: macos-15
     permissions:
       contents: write # create the GitHub Release; no other job gets this
     env:
