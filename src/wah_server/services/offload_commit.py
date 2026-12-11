@@ -108,6 +108,7 @@ def _plan_line(media: MediaFile) -> PlanLine:
         action=ACTIONS[media.plan_state],
         asset_type=media.asset_type.key,
         target_folder=folder,
+        target=media.relative_path,
     )
 
 

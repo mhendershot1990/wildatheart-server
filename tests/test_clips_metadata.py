@@ -26,8 +26,11 @@ def copyd(client: TestClient, setup: Setup) -> Copyd:
     return copyd
 
 
-def _metadata(copyd: Copyd, records: list[dict], page: int = 1, final: bool = True) -> dict:
-    lines = [{"schema": "wah-metadata/1", "jobId": "JOB-1"}, *records]
+def _metadata(
+    copyd: Copyd, records: list[dict], page: int = 1, final: bool = True, **header: str
+) -> dict:
+    header = {"jobId": "JOB-1", "probedAt": "2026-12-10T10:00:00Z", **header}
+    lines = [{"schema": "wah-metadata/1", **header}, *records]
     if final:
         lines.append({"summary": {"extracted": len(records)}})
     url = f"/api/v1/offloads/{copyd.offload['uuid']}/clip-metadata"
@@ -91,6 +94,38 @@ def test_manual_corrections_survive_a_later_upload(client: TestClient, copyd: Co
     detail = client.get(url, headers=copyd.setup.producer).json()
     assert (detail["fps"], detail["reel_name"]) == ("25", "A001-X")
     assert detail["metadata_json"]["path"] == R3D, "the raw record is still kept"
+
+
+def test_index_job_metadata_is_its_own_stream(client: TestClient, copyd: Copyd) -> None:
+    """The in-place index job probes too: its file is not a resend of the copy job's."""
+    _metadata(copyd, [WAV_RECORD])
+    red = _clips(copyd)["A001_C001_0101XX"]
+    make_user("eve", Role.EDITOR)
+    editor = {**login(client, "eve"), "If-Match": str(red["version"])}
+    client.patch(f"/api/v1/clips/{red['uuid']}", json={"fps": "25"}, headers=editor)
+    result = _metadata(
+        copyd, [RED_RECORD, {**WAV_RECORD, "fields": {"audioChannels": 6}}], jobId="IDX-1"
+    )
+    assert (result["result"], result["matched"]) == ("completed", 2)
+    clips = _clips(copyd)
+    assert clips["T001"]["audio_channels"] == 6
+    assert clips["A001_C001_0101XX"]["fps"] == "25", "the manual correction still wins"
+    assert clips["A001_C001_0101XX"]["metadata_source"] == "manual"
+
+
+def test_probe_after_a_retry_is_its_own_stream(copyd: Copyd) -> None:
+    """wah-copyd reprobes the same job after a retry; only probedAt tells the files apart."""
+    assert _metadata(copyd, [WAV_RECORD], final=False)["result"] == "stored"
+    again = {**WAV_RECORD, "fields": {"audioChannels": 4}}
+    later = "2026-12-10T11:00:00Z"
+    assert _metadata(copyd, [again], final=False, probedAt=later)["result"] == "stored"
+    assert _clips(copyd)["T001"]["audio_channels"] == 4
+    # Page 2 carries no header: it continues the newest stream, not the first probe's.
+    url = f"/api/v1/offloads/{copyd.offload['uuid']}/clip-metadata"
+    body = {"page": 2, "lines": [{"summary": {"extracted": 1}}]}
+    assert copyd.client.post(url, json=body, headers=copyd.headers).json()["result"] == "completed"
+    resent = copyd.client.post(url, json=body, headers=copyd.headers).json()
+    assert resent["result"] == "duplicate"
 
 
 def test_metadata_pages_are_idempotent(copyd: Copyd) -> None:

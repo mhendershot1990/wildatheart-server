@@ -42,6 +42,7 @@ def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Se
         "action": "copy",
         "asset_type": "ocf",
         "target_folder": "Footage/D03/A/A001",
+        "target": "Footage/D03/A/A001/A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D",
     }
     roll = client.get(f"/api/v1/rolls/{offload['roll_uuid']}", headers=setup.producer).json()
     assert roll["card_format"] == "red"
@@ -96,6 +97,8 @@ def test_rules_distribute_whole_clips(client: TestClient, setup: Setup) -> None:
     assert committed["files_by_plan_state"] == {"planned": 2, "not_planned": 4}
     plan = _plan(client, setup, committed["offload"]["uuid"])
     assert plan["SOUND/T001.WAV"]["target_folder"] == "Audio/Podcast/D03"
+    assert plan["SOUND/T001.WAV"]["target"] == "Audio/Podcast/D03/SOUND/T001.WAV"
+    assert plan["DCIM/IMG_0001.JPG"]["target"] is None
     assert plan["SOUND/T001.WAV"]["asset_type"] == "podcast_audio"
     assert plan["DCIM/IMG_0001.JPG"]["action"] == "skip"
     # Rules match whole clips: the RMD rides along with its RED clip (glob matched a member).

@@ -22,6 +22,7 @@ from wah_server.services import audit
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
 from wah_server.services.offload_register import record_page
+from wah_server.services.upload_streams import stream_for
 
 SCHEMA = "wah-metadata/1"
 FIELD_MAP = {
@@ -49,11 +50,12 @@ EDITABLE = list(ClipUpdate.model_fields)
 def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
     """Apply one page of wah-metadata/1 records; the summary page settles the rest."""
     offload = get_by_uuid(db, Offload, uuid)
-    if not record_page(db, offload, "clip_metadata", page.page, len(page.lines)):
-        return MetadataResult(result="duplicate", matched=0, unmatched=[])
     header = next((line for line in page.lines if "schema" in line), None)
     if header is not None and header.get("schema") != SCHEMA:
         raise AppError(422, "unknown_metadata", f"Expected {SCHEMA}.")
+    stream = stream_for(db, offload, "clip_metadata", _identity(header))
+    if not record_page(db, offload, stream, page.page, len(page.lines)):
+        return MetadataResult(result="duplicate", matched=0, unmatched=[])
     records = [line for line in page.lines if isinstance(line.get("path"), str)]
     matched, unmatched = 0, []
     for record in records:
@@ -84,6 +86,14 @@ def update_clip(
     change = audit.diff(before, audit.snapshot(clip, EDITABLE))
     audit.record(db, actor, "clip.update", clip, change)
     return clip
+
+
+def _identity(header: dict[str, Any] | None) -> str | None:
+    """One stream per metadata file: the job probed (copy or in-place index) and when, since
+    a job is probed again after a retry."""
+    if header is None:
+        return None
+    return f"{header.get('jobId') or ''}\n{header.get('probedAt') or ''}"
 
 
 def _clip_for(db: Session, offload: Offload, path: str) -> Clip | None:

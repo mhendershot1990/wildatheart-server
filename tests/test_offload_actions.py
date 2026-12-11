@@ -60,6 +60,40 @@ def test_b_retry_fixes_the_failed_destination(client: TestClient, copyd: Copyd) 
     assert retried_issue.resolution is not None and retried_issue.resolution.value == "retried"
 
 
+def test_helper_retry_that_beats_post_retry(client: TestClient, copyd: Copyd) -> None:
+    """wah-copyd's `retry` finishes and its log lands before the launcher's POST /retry."""
+    _fail_shuttle(copyd)
+    assert copyd.state()["status"] == "failed"
+    copyd.event("job.state", state="running")
+    copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
+    results = copyd.upload_log(copyd.log_lines())
+    assert "duplicate" not in results and results[-1] == "reconciled"
+    assert copyd.state()["status"] == "completed"
+    assert copyd.roll()["status"] == "secured"
+    assert _issues(client, copyd.headers, copyd) == []
+    late = client.post(
+        f"/api/v1/offloads/{copyd.offload['uuid']}/retry", json={}, headers=copyd.headers
+    )
+    assert late.json()["error"]["code"] == "not_retryable", "nothing left to retry"
+
+
+def test_resent_log_pages_are_duplicates(copyd: Copyd) -> None:
+    copyd.accept_and_run()
+    copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
+    lines = copyd.log_lines()
+    first = copyd.upload_log(lines)
+    assert first[-1] == "reconciled"
+    assert set(copyd.upload_log(lines)) == {"duplicate"}, "a resumed upload starts at page 1"
+
+
+def test_cancel_from_wah_copyd(client: TestClient, copyd: Copyd) -> None:
+    copyd.accept_and_run()
+    copyd.event("job.state", state="cancelled")
+    assert copyd.state()["status"] == "canceled"
+    issues = _issues(client, copyd.headers, copyd)
+    assert [(i["kind"], i["severity"]) for i in issues] == [("transfer_canceled", "warning")]
+
+
 def test_accepting_an_unfixable_file(client: TestClient, setup: Setup, copyd: Copyd) -> None:
     copyd.accept_and_run()
     copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
