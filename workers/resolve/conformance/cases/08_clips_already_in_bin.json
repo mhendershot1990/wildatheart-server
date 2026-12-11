@@ -1,0 +1,33 @@
+{
+  "name": "clips already in their bin are reused",
+  "description": "A001C001 is already in 01_ORIGINALS/VIDEO/03/A/A001 (bins above it exist too). Only A001C002 and the audio file are imported; the bin ends up with each clip once. Only the missing audio bins are created.",
+  "job": {
+    "id": "job-08", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250},
+      {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:01:00:00", "fps": "25", "duration_frames": 500}
+    ],
+    "audio_clips": [
+      {"id": "REC01", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}]}
+  },
+  "resolve": {
+    "projects": [{
+      "folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25",
+      "bins": {"01_ORIGINALS/VIDEO/03/A/A001": ["/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov"]}
+    }]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {},
+    "bins_created": ["01_ORIGINALS/AUDIO", "01_ORIGINALS/AUDIO/03"],
+    "imported": ["A001C002", "REC01"],
+    "clips_per_bin": {
+      "01_ORIGINALS/VIDEO/03/A/A001": ["A001C001", "A001C002"],
+      "01_ORIGINALS/AUDIO/03": ["REC01"]
+    },
+    "timelines": []
+  }
+}

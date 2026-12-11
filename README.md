@@ -71,4 +71,5 @@ src/wah_server/
   cli/        wah-server commands
   menubar/    wah-menubar status app (rumps UI in app.py only)
 migrations/   Alembic
+workers/resolve/  headless Resolve worker, its own uv project (see workers/resolve/README.md)
 ```

@@ -1,0 +1,19 @@
+{
+  "name": "local open: switch database, create folder and project",
+  "description": "Resolve is on another database. The worker switches to the job's Disk database, walks the project-manager folder path creating the missing folders (create_if_missing), and creates the project there.",
+  "job": {
+    "id": "job-09", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP", "create_if_missing": true},
+    "recipe": {"steps": [{"type": "open_project"}]}
+  },
+  "resolve": {
+    "databases": [{"DbType": "Disk", "DbName": "Local Database"}, {"DbType": "Disk", "DbName": "Archive"}],
+    "current_database": {"DbType": "Disk", "DbName": "Archive"}
+  },
+  "expect": {
+    "status": "completed",
+    "project": {"kind": "local", "name": "CAP_Edit", "folder": "Podcasts/CAP", "database": {"DbType": "Disk", "DbName": "Local Database"}},
+    "must_call": ["ProjectManager.SetCurrentDatabase", "ProjectManager.CreateFolder", "ProjectManager.CreateProject"],
+    "must_not_call": ["ProjectManager.LoadCloudProject", "ProjectManager.CreateCloudProject"]
+  }
+}

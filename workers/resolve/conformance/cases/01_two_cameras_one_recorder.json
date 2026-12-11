@@ -1,0 +1,65 @@
+{
+  "name": "two cameras, one recorder (primary)",
+  "description": "Cameras A and B at 25 fps, one MixPre recorder covering both. Clips go into bins mirroring their NAS folders, all video is synced to the recorder by timecode, and one day timeline starts at the earliest clip (10:00:00:00 = 900000 frames at 25). Each camera gets its own video track (A then B) with its synced audio on the same-numbered audio track, linked.",
+  "job": {
+    "id": "job-01", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "audio_sources": "primary", "primary_recorder": "MixPre",
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250},
+      {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:01:00:00", "fps": "25", "duration_frames": 500},
+      {"id": "B001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/B/B001/B001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/B/B001", "camera": "B", "roll": "B001", "timecode": "10:00:05:00", "fps": "25", "duration_frames": 250}
+    ],
+    "audio_clips": [
+      {"id": "REC01", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "sync_audio"}, {"type": "build_timeline"}]}
+  },
+  "resolve": {
+    "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25"}]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {},
+    "project": {"kind": "local", "name": "CAP_Edit", "folder": "Podcasts/CAP", "database": {"DbType": "Disk", "DbName": "Local Database"}},
+    "must_not_call": ["ProjectManager.SetCurrentDatabase", "ProjectManager.CreateFolder", "ProjectManager.CreateProject"],
+    "bins_created": [
+      "01_ORIGINALS", "01_ORIGINALS/VIDEO", "01_ORIGINALS/VIDEO/03",
+      "01_ORIGINALS/VIDEO/03/A", "01_ORIGINALS/VIDEO/03/A/A001",
+      "01_ORIGINALS/VIDEO/03/B", "01_ORIGINALS/VIDEO/03/B/B001",
+      "01_ORIGINALS/AUDIO", "01_ORIGINALS/AUDIO/03",
+      "Timelines", "Timelines/D03"
+    ],
+    "clips_per_bin": {
+      "01_ORIGINALS/VIDEO/03/A/A001": ["A001C001", "A001C002"],
+      "01_ORIGINALS/VIDEO/03/B/B001": ["B001C001"],
+      "01_ORIGINALS/AUDIO/03": ["REC01"]
+    },
+    "imported": ["A001C001", "A001C002", "B001C001", "REC01"],
+    "audio_sync": [{
+      "items": ["A001C001", "A001C002", "B001C001", "REC01"],
+      "settings": {"AUDIO_SYNC_MODE": "AUDIO_SYNC_TIMECODE", "AUDIO_SYNC_CHANNEL_NUMBER": -1, "AUDIO_SYNC_RETAIN_EMBEDDED_AUDIO": false, "AUDIO_SYNC_RETAIN_VIDEO_METADATA": false}
+    }],
+    "timelines": [{
+      "name": "D03_2026-12-10", "bin": "Timelines/D03", "start_timecode": "10:00:00:00",
+      "tracks": {
+        "video": [
+          {"name": "A", "items": [
+            {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 1},
+            {"clip": "A001C002", "recordFrame": 901500, "startFrame": 0, "endFrame": 499, "mediaType": 1}]},
+          {"name": "B", "items": [
+            {"clip": "B001C001", "recordFrame": 900125, "startFrame": 0, "endFrame": 249, "mediaType": 1}]}
+        ],
+        "audio": [
+          {"name": "A", "items": [
+            {"clip": "A001C001", "recordFrame": 900000, "startFrame": 0, "endFrame": 249, "mediaType": 2},
+            {"clip": "A001C002", "recordFrame": 901500, "startFrame": 0, "endFrame": 499, "mediaType": 2}]},
+          {"name": "B", "items": [
+            {"clip": "B001C001", "recordFrame": 900125, "startFrame": 0, "endFrame": 249, "mediaType": 2}]}
+        ]
+      },
+      "links": [["A001C001", "A001C001"], ["A001C002", "A001C002"], ["B001C001", "B001C001"]]
+    }],
+    "render_jobs": []
+  }
+}

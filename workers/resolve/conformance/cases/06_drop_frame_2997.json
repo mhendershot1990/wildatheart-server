@@ -1,0 +1,41 @@
+{
+  "name": "29.97 drop-frame day",
+  "description": "Project and clips at 29.97 DF. Drop-frame skips labels ;00 and ;01 at the start of every minute except each tenth, so frame = (3600h + 60m + s) * 30 + f - 2 * (totalMinutes - floor(totalMinutes / 10)). 01:00:00;00 = 108000 - 108 = 107892; 01:09:00;02 = 124202 - 126 = 124076; 01:10:00;00 = 126000 - 126 = 125874. No audio clips, so each camera's own audio goes on its matching audio track, linked.",
+  "job": {
+    "id": "job-06", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
+    "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP"},
+    "clips": [
+      {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "01:00:00;00", "fps": "29.97 DF", "duration_frames": 300},
+      {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "01:10:00;00", "fps": "29.97 DF", "duration_frames": 300},
+      {"id": "B001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/B/B001/B001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/B/B001", "camera": "B", "roll": "B001", "timecode": "01:09:00;02", "fps": "29.97 DF", "duration_frames": 300}
+    ],
+    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}]}
+  },
+  "resolve": {
+    "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "29.97 DF"}]
+  },
+  "expect": {
+    "status": "completed",
+    "flags": {},
+    "timelines": [{
+      "name": "D03_2026-12-10", "bin": "Timelines/D03", "start_timecode": "01:00:00;00",
+      "tracks": {
+        "video": [
+          {"name": "A", "items": [
+            {"clip": "A001C001", "recordFrame": 107892, "startFrame": 0, "endFrame": 299, "mediaType": 1},
+            {"clip": "A001C002", "recordFrame": 125874, "startFrame": 0, "endFrame": 299, "mediaType": 1}]},
+          {"name": "B", "items": [
+            {"clip": "B001C001", "recordFrame": 124076, "startFrame": 0, "endFrame": 299, "mediaType": 1}]}
+        ],
+        "audio": [
+          {"name": "A", "items": [
+            {"clip": "A001C001", "recordFrame": 107892, "startFrame": 0, "endFrame": 299, "mediaType": 2},
+            {"clip": "A001C002", "recordFrame": 125874, "startFrame": 0, "endFrame": 299, "mediaType": 2}]},
+          {"name": "B", "items": [
+            {"clip": "B001C001", "recordFrame": 124076, "startFrame": 0, "endFrame": 299, "mediaType": 2}]}
+        ]
+      },
+      "links": [["A001C001", "A001C001"], ["A001C002", "A001C002"], ["B001C001", "B001C001"]]
+    }]
+  }
+}

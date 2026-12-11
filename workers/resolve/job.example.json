@@ -1,0 +1,51 @@
+{
+  "id": "example-ingest-d03",
+  "project_code": "CAP",
+  "project_root": "/Volumes/NAS/Projects/CAP",
+  "session": "D03",
+  "date": "2026-12-10",
+  "resolve_project": {
+    "kind": "local",
+    "project_name": "CAP_WAH_Test",
+    "db_type": "Disk",
+    "db_name": "Local Database",
+    "folder_path": "WAH Tests",
+    "create_if_missing": true
+  },
+  "audio_sources": "primary",
+  "primary_recorder": "MixPre",
+  "clips": [
+    {"id": "A001C001", "path": "/Volumes/NAS/Projects/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250},
+    {"id": "B001C001", "path": "/Volumes/NAS/Projects/CAP/01_ORIGINALS/VIDEO/03/B/B001/B001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/B/B001", "camera": "B", "roll": "B001", "timecode": "10:00:05:00", "fps": "25", "duration_frames": 250},
+    {"id": "IMG_0001", "path": "/Volumes/NAS/Projects/CAP/01_ORIGINALS/VIDEO/03/PHONE/IMG_0001.MOV", "folder": "01_ORIGINALS/VIDEO/03/PHONE", "camera": "PHONE", "timecode": null, "fps": "29.97", "duration_frames": 900}
+  ],
+  "audio_clips": [
+    {"id": "REC01", "path": "/Volumes/NAS/Projects/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000}
+  ],
+  "recipe": {
+    "key": "ingest_day",
+    "steps": [
+      {"type": "open_project"},
+      {"type": "import"},
+      {"type": "sync_audio", "options": {"mode": "timecode"}},
+      {"type": "build_timeline", "options": {"name_template": "{session}_{date}", "bin_template": "Timelines/{session}"}},
+      {"type": "render", "options": {"preset": "proxy_lucidlink", "output": "clip"}}
+    ]
+  },
+  "render_presets": {
+    "proxy_lucidlink": {
+      "resolve_preset_name": "WAH Proxy",
+      "preset_file": "/Volumes/NAS/Pipeline/render_presets/wah_proxy.xml",
+      "link_as_proxy": true
+    }
+  },
+  "outputs": {
+    "proxy_lucidlink": {
+      "clips": {
+        "A001C001": "/Volumes/LucidLink/CAP/PROXIES/03/A001C001.mov",
+        "B001C001": "/Volumes/LucidLink/CAP/PROXIES/03/B001C001.mov",
+        "IMG_0001": "/Volumes/LucidLink/CAP/PROXIES/03/IMG_0001.mov"
+      }
+    }
+  }
+}
