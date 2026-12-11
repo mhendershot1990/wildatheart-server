@@ -7,11 +7,13 @@ from fastapi import APIRouter, Depends
 from wah_server.api.deps import if_match, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
+from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
 from wah_server.schemas.copy_rules import CopyRuleCreate, CopyRuleOut, CopyRuleUpdate
-from wah_server.services import copy_rules
+from wah_server.services import copy_preview, copy_rules
 
 router = APIRouter(tags=["pipeline"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
+Offloader = Annotated[Principal, Depends(require("offloads.write"))]
 Manager = Annotated[Principal, Depends(require("pipeline.manage"))]
 Version = Annotated[int | None, Depends(if_match)]
 
@@ -56,3 +58,9 @@ def archive_rule(uuid: str, principal: Manager, version: Version) -> CopyRuleOut
         return CopyRuleOut.model_validate(
             copy_rules.archive_rule(db, principal.actor, uuid, version)
         )
+
+
+@router.post("/projects/{uuid}/copy-rules/preview", response_model=PlanPreview)
+def preview_plan(uuid: str, body: PlanPreviewRequest, _: Offloader) -> PlanPreview:
+    with transaction(write=False) as db:
+        return copy_preview.preview_plan(db, uuid, body)

@@ -1,35 +1,34 @@
 """Turning a grouped card into a copy plan (dev-docs/03 Copy plans).
 
-Rules are evaluated per clip, never per file, so a camera clip is never split, and each
-clip keeps its card-relative structure under the folder its profile resolves to.
+Rules and exclusions apply per clip, never per file, so a camera clip is never split, and
+each clip keeps its card-relative structure under the folder its profile resolves to. The
+`as_is` layout skips the rules: every clip goes to the same folder, in the source's shape.
 """
 
-from dataclasses import dataclass
-from datetime import UTC
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Any
 
 from sqlalchemy.orm import Session
 
-from wah_server.db.types import utcnow
-from wah_server.errors import AppError
 from wah_server.models import (
     AssetType,
+    Camera,
     CopyRule,
+    FileRole,
+    OffloadLayout,
     PathProfile,
     PlanAction,
     PlanState,
-    ProfileScope,
     Project,
-    Roll,
+    ShootDay,
 )
-from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.clip_grouping import ClipGroup, Grouping
 from wah_server.services.copy_rules import effective_rules
 from wah_server.services.path_profiles import OCF, effective_profile
-from wah_server.services.project_variables import check_used, day_values, project_values
-from wah_server.templates import fill, template_fields
+from wah_server.services.plan_exclusions import Exclusions
+from wah_server.services.plan_folders import FolderResolver, offload_values
 
 STATES = {
     PlanAction.COPY: PlanState.PLANNED,
@@ -39,50 +38,117 @@ STATES = {
 
 
 @dataclass(frozen=True)
+class PlanInputs:
+    """Everything besides the card that decides a plan: the roll's details and the layout."""
+
+    roll_name: str | None
+    camera: Camera | None
+    day: ShootDay | None
+    layout: OffloadLayout = OffloadLayout.RULES
+    as_is_folder: str | None = None
+    excluded: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class Decision:
     state: PlanState
     asset_type: AssetType
     rule: CopyRule | None
     profile: PathProfile | None
-    folder: str | None  # resolved profile folder for planned files
+    folder: str | None  # target folder for planned files ("" = the project root itself)
 
 
 @dataclass(frozen=True)
 class Plan:
     clips: list[tuple[ClipGroup, Decision]]
-    loose: Decision  # system/unknown files follow the default rule
+    loose: dict[str, Decision]  # files without a clip, by card path
+    missing: dict[str, set[str]] = field(default_factory=dict)  # variable → profile keys
 
 
-def build_plan(db: Session, project: Project, roll: Roll, grouping: Grouping) -> Plan:
-    """Decide every clip's fate; the default (no rule matched) is: copy as ocf."""
-    rules = effective_rules(db, project)
-    folders = _FolderResolver(project, roll)
-    default = _decision(
-        folders, None, get_active_type(db, OCF), effective_profile(db, project, OCF)
-    )
-    planned = []
+def target_path(folder: str | None, path: str) -> str:
+    """A planned file's path under the project root."""
+    return f"{folder}/{path}" if folder else path
+
+
+def plan_files(plan: Plan) -> Iterator[tuple[str, Decision]]:
+    """Every file of the plan with its decision."""
+    for clip, decision in plan.clips:
+        for path, _ in clip.members:
+            yield path, decision
+    yield from plan.loose.items()
+
+
+def build_plan(db: Session, project: Project, inputs: PlanInputs, grouping: Grouping) -> Plan:
+    """Decide every clip's fate by the layout, the copy rules and the exclusions."""
+    excluded = Exclusions(inputs.excluded)
+    if inputs.layout is OffloadLayout.AS_IS:
+        return _as_is_plan(db, inputs.as_is_folder or "", grouping, excluded)
+    decider = _Decider(db, project, inputs)
+    clips = []
     for clip in grouping.clips:
-        rule = next((r for r in rules if _matches(r, clip, grouping.card_format)), None)
-        if rule is None:
-            planned.append((clip, default))
-            continue
+        rule = decider.match(clip, grouping.card_format)
+        skip = excluded.covers_clip(clip)
+        clips.append((clip, decider.skipped(rule) if skip else decider.decide(rule)))
+    loose = {
+        path: decider.skipped(None) if excluded.covers(path) else decider.decide(None)
+        for path in grouping.loose
+    }
+    return Plan(clips=clips, loose=loose, missing=decider.folders.missing)
+
+
+def _as_is_plan(db: Session, folder: str, grouping: Grouping, excluded: Exclusions) -> Plan:
+    """Every clip to `folder/<card path>`. System files (.DS_Store…) aren't copied: two
+    drives' would collide at the same project path."""
+    ocf = get_active_type(db, OCF)
+    copy = Decision(PlanState.PLANNED, ocf, None, None, folder)
+    skip = Decision(PlanState.NOT_PLANNED, ocf, None, None, None)
+    clips = [(c, skip if excluded.covers_clip(c) else copy) for c in grouping.clips]
+    loose = {
+        path: skip if role is FileRole.SYSTEM or excluded.covers(path) else copy
+        for path, role in grouping.loose.items()
+    }
+    return Plan(clips=clips, loose=loose)
+
+
+class _Decider:
+    """One decision per rule (None = the built-in default), folders resolved only when used."""
+
+    def __init__(self, db: Session, project: Project, inputs: PlanInputs) -> None:
+        self.db = db
+        self.project = project
+        self.rules = effective_rules(db, project)
+        self.ocf = get_active_type(db, OCF)
+        values = offload_values(project, inputs.roll_name, inputs.camera, inputs.day)
+        self.folders = FolderResolver(project, values)
+        self.cache: dict[int | None, Decision] = {}
+
+    def match(self, clip: ClipGroup, card_format: str) -> CopyRule | None:
+        return next((r for r in self.rules if _matches(r, clip, card_format)), None)
+
+    def skipped(self, rule: CopyRule | None) -> Decision:
+        """Excluded by the user: registered with its rule's type, never copied."""
+        asset_type = rule.asset_type if rule else self.ocf
+        return Decision(PlanState.NOT_PLANNED, asset_type, rule, None, None)
+
+    def decide(self, rule: CopyRule | None) -> Decision:
+        key = rule.id if rule else None
+        if key not in self.cache:
+            self.cache[key] = self._decision(rule)
+        return self.cache[key]
+
+    def _decision(self, rule: CopyRule | None) -> Decision:
+        if rule is None:  # the default: copy as ocf
+            profile = effective_profile(self.db, self.project, OCF)
+            folder = self.folders.resolve(profile)
+            return Decision(PlanState.PLANNED, self.ocf, None, profile, folder)
         profile = (
-            effective_profile(db, project, rule.path_profile.key) if rule.path_profile else None
+            effective_profile(self.db, self.project, rule.path_profile.key)
+            if rule.path_profile
+            else None
         )
-        decision = _decision(folders, rule, rule.asset_type, profile)
-        planned.append((clip, decision))
-    return Plan(clips=planned, loose=default)
-
-
-def _decision(
-    folders: _FolderResolver,
-    rule: CopyRule | None,
-    asset_type: AssetType,
-    profile: PathProfile | None,
-) -> Decision:
-    action = rule.action if rule else PlanAction.COPY
-    folder = folders.resolve(profile) if action is PlanAction.COPY and profile else None
-    return Decision(STATES[action], asset_type, rule, profile, folder)
+        copies = rule.action is PlanAction.COPY
+        folder = self.folders.resolve(profile) if copies and profile is not None else None
+        return Decision(STATES[rule.action], rule.asset_type, rule, profile, folder)
 
 
 def _matches(rule: CopyRule, clip: ClipGroup, card_format: str) -> bool:
@@ -94,58 +160,3 @@ def _matches(rule: CopyRule, clip: ClipGroup, card_format: str) -> bool:
         return True
     pattern = rule.match_glob.lower()
     return any(PurePosixPath(path.lower()).full_match(pattern) for path, _ in clip.members)
-
-
-class _FolderResolver:
-    """Fills each profile's folder template once per offload, from the roll's details."""
-
-    def __init__(self, project: Project, roll: Roll) -> None:
-        self.values: dict[str, Any] = {
-            **project_values(project),
-            **day_values(roll.shoot_day),
-            "roll": roll.name,
-            "date": utcnow().astimezone(UTC).date().isoformat(),
-        }
-        if roll.camera is not None:
-            self.values["camera"] = roll.camera.label
-        self.cache: dict[int, str] = {}
-        self.storage_root_id = project.storage_root_id
-
-    def resolve(self, profile: PathProfile) -> str:
-        if profile.id not in self.cache:
-            self._ensure_offloadable(profile)
-            self.cache[profile.id] = self._fill(profile)
-        return self.cache[profile.id]
-
-    def _ensure_offloadable(self, profile: PathProfile) -> None:
-        # An offload copies into one place: the project folder on the project's root.
-        if (
-            profile.scope is ProfileScope.PROJECT
-            and profile.storage_root_id == self.storage_root_id
-        ):
-            return
-        raise AppError(
-            422,
-            "profile_not_offloadable",
-            f"Profile '{profile.key}' isn't in the project folder on the project's storage "
-            "root, so a card can't be copied through it.",
-            {"profile": profile.key},
-        )
-
-    def _fill(self, profile: PathProfile) -> str:
-        used = template_fields(profile.folder_template)
-        missing = sorted(used - {*self.values, "asset_type"})
-        if missing:
-            raise AppError(
-                422,
-                "missing_variables",
-                f"Profile '{profile.key}' needs {', '.join(missing)}: set the roll's camera/day "
-                "or the project's fields.",
-                {"missing": missing, "profile": profile.key},
-            )
-        values = {**self.values, "asset_type": profile.asset_type_key}
-        try:
-            check_used(values, used)
-            return normalize_relative_path(fill(profile.folder_template, values))
-        except UnsafePathError as error:
-            raise AppError(422, "invalid_template", str(error)) from error

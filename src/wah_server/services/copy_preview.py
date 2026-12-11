@@ -1,0 +1,106 @@
+"""Previewing a copy plan without saving it: what goes where, and what's still missing.
+
+The launcher calls this before creating or committing an offload, shows the missing values,
+lets the user fill them in and asks again. A small card's manifest can come inline; a big
+one is uploaded once as a registering offload's manifest pages and previewed from there.
+"""
+
+from collections import Counter
+from dataclasses import replace
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from wah_server.errors import AppError
+from wah_server.models import ManifestLine, Offload, OffloadStatus, Project, Roll
+from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
+from wah_server.services.clip_grouping import group_files
+from wah_server.services.common import get_by_uuid
+from wah_server.services.copy_plan import PlanInputs, build_plan, plan_files
+from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.plan_exclusions import ensure_known
+from wah_server.services.plan_requirements import describe_missing
+from wah_server.services.plan_summary import conflicting_targets, folder_summary, planned_targets
+from wah_server.services.rolls import camera_in_project, shoot_day_in_project
+
+
+def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> PlanPreview:
+    """The plan a manifest would get with these values, and the values it still needs."""
+    project = get_by_uuid(db, Project, project_uuid)
+    offload = _registering_offload(db, project, data.offload)
+    sizes = _manifest_sizes(db, offload, data)
+    inputs = _inputs(db, project, offload, data)
+    ensure_known(inputs.excluded, sizes)
+    grouping = group_files(sorted(sizes))
+    plan = build_plan(db, project, inputs, grouping)
+    missing = describe_missing(db, project, plan.missing)
+    roll_id = _roll_id(db, project, offload, inputs.roll_name)
+    conflicts = conflicting_targets(db, project.id, roll_id, planned_targets(plan))
+    return PlanPreview(
+        layout=inputs.layout,
+        roll_name=inputs.roll_name,
+        card_format=grouping.card_format,
+        clip_count=len(grouping.clips),
+        file_count=len(sizes),
+        bytes=sum(sizes.values()),
+        files_by_plan_state=dict(Counter(d.state for _, d in plan_files(plan))),
+        folders=folder_summary(plan, sizes),
+        missing_variables=missing,
+        conflicts=conflicts,
+        ready=not missing and not conflicts,
+    )
+
+
+def _registering_offload(db: Session, project: Project, uuid: str | None) -> Offload | None:
+    if uuid is None:
+        return None
+    offload = get_by_uuid(db, Offload, uuid)
+    if offload.project_id != project.id:
+        raise AppError(422, "wrong_project", "That offload belongs to another project.")
+    if offload.status is not OffloadStatus.REGISTERING:
+        raise AppError(409, "offload_already_committed", "This offload's manifest is complete.")
+    return offload
+
+
+def _manifest_sizes(
+    db: Session, offload: Offload | None, data: PlanPreviewRequest
+) -> dict[str, int]:
+    if offload is None:
+        return {line.path: line.size for line in data.lines or []}
+    staged = select(ManifestLine.path, ManifestLine.size_bytes).where(
+        ManifestLine.offload_id == offload.id
+    )
+    return {path: size for path, size in db.execute(staged).all()}
+
+
+def _inputs(
+    db: Session, project: Project, offload: Offload | None, data: PlanPreviewRequest
+) -> PlanInputs:
+    """The offload's own values (if any), with whatever the request proposes instead."""
+    base = offload_inputs(offload) if offload else PlanInputs(None, None, None)
+    sent = data.model_fields_set
+    changes: dict[str, object] = {}
+    if "roll_name" in sent:
+        changes["roll_name"] = data.roll_name
+    if "camera_uuid" in sent:
+        changes["camera"] = camera_in_project(db, project, data.camera_uuid)
+    if "shoot_day_uuid" in sent:
+        changes["day"] = shoot_day_in_project(db, project, data.shoot_day_uuid)
+    if data.layout is not None:
+        changes["layout"] = data.layout
+    if "as_is_folder" in sent:
+        changes["as_is_folder"] = data.as_is_folder
+    if data.exclude is not None:
+        changes["excluded"] = frozenset(data.exclude)
+    return replace(base, **changes)
+
+
+def _roll_id(
+    db: Session, project: Project, offload: Offload | None, roll_name: str | None
+) -> int | None:
+    """The roll whose own files don't count as conflicts (a re-offload replaces them)."""
+    if offload is not None:
+        return offload.roll_id
+    if roll_name is None:
+        return None
+    return db.scalar(select(Roll.id).where(Roll.project_id == project.id, Roll.name == roll_name))

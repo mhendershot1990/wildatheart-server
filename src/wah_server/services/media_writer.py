@@ -24,7 +24,7 @@ from wah_server.models import (
     PlanState,
 )
 from wah_server.services.clip_grouping import RULE_VERSION, ClipGroup
-from wah_server.services.copy_plan import Decision, Plan
+from wah_server.services.copy_plan import Decision, Plan, target_path
 
 BATCH = 1000
 COPY_STATUS = {
@@ -61,11 +61,9 @@ def write_plan(
         rows += [
             _file_row(offload, manifest[p], role, decision, clip.id) for p, role in group.members
         ]
-    grouped = {p for group, _ in plan.clips for p, _ in group.members}
-    loose = [p for p in manifest if p not in grouped]
     rows += [
-        _file_row(offload, manifest[p], loose_roles.get(p, FileRole.OTHER), plan.loose, None)
-        for p in loose
+        _file_row(offload, manifest[p], loose_roles.get(p, FileRole.OTHER), decision, None)
+        for p, decision in plan.loose.items()
     ]
     _upsert_files(db, offload, rows)
     states = Counter(row["plan_state"] for row in rows)
@@ -96,7 +94,8 @@ def _file_row(
     offload: Offload, line: ManifestLine, role: FileRole, decision: Decision, clip_id: int | None
 ) -> dict[str, Any]:
     name = line.path.rsplit("/", 1)[-1]
-    target = f"{decision.folder}/{line.path}" if decision.state is PlanState.PLANNED else None
+    planned = decision.state is PlanState.PLANNED
+    target = target_path(decision.folder, line.path) if planned else None
     return {
         "project_id": offload.project_id,
         "roll_id": offload.roll_id,

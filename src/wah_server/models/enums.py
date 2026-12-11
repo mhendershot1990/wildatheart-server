@@ -146,6 +146,13 @@ class MetadataSource(StrEnum):
     MANUAL = "manual"
 
 
+class OffloadLayout(StrEnum):
+    """Where an offload copies to (dev-docs/03 Copy plans)."""
+
+    RULES = "rules"  # copy rules and their path profiles decide each clip's folder
+    AS_IS = "as_is"  # the source's own structure, under the project root (or a folder in it)
+
+
 class OffloadStatus(StrEnum):
     """dev-docs/02 Offload lifecycle."""
 

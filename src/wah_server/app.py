@@ -46,7 +46,7 @@ async def request_id_middleware(request: Request, call_next: Handler) -> Respons
     return response
 
 
-UPLOAD_SUFFIXES = ("/manifest", "/transfer-log", "/clip-metadata")
+UPLOAD_SUFFIXES = ("/manifest", "/transfer-log", "/clip-metadata", "/copy-rules/preview")
 
 
 async def body_limit_middleware(request: Request, call_next: Handler) -> Response:
