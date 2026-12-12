@@ -29,7 +29,7 @@ def derived_roll_name(
 
 def sanitize(raw: str) -> str:
     """Fit a volume or folder name to the roll name pattern (letters, digits, `_.-`)."""
-    cleaned = NOT_ALLOWED.sub("_", raw).lstrip("_.-")[:MAX_LENGTH]
+    cleaned = NOT_ALLOWED.sub("_", raw).strip("_.-")[:MAX_LENGTH]
     return cleaned or FALLBACK
 
 
