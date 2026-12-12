@@ -16,7 +16,6 @@ from wah_server.models import (
     MediaFile,
     Offload,
     OffloadStatus,
-    PlanAction,
     PlanState,
     RollStatus,
     UploadPage,
@@ -25,15 +24,12 @@ from wah_server.schemas.offloads import PAGE_LINES, ManifestCommit, PlanLine, Pl
 from wah_server.services import audit
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
-from wah_server.services.copy_plan import build_plan
+from wah_server.services.copy_plan import PlanInputs, build_plan
 from wah_server.services.media_writer import write_plan
 from wah_server.services.offload_register import MANIFEST, get_registering
-
-ACTIONS = {
-    PlanState.PLANNED: PlanAction.COPY,
-    PlanState.NOT_PLANNED: PlanAction.SKIP,
-    PlanState.IN_PLACE: PlanAction.IN_PLACE,
-}
+from wah_server.services.plan_exclusions import ensure_known
+from wah_server.services.plan_requirements import refuse_missing
+from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
 
 
 @dataclass(frozen=True)
@@ -55,12 +51,14 @@ def commit_manifest(
         line.path: line
         for line in db.scalars(select(ManifestLine).where(ManifestLine.offload_id == offload.id))
     }
+    ensure_known(offload.excluded_paths, manifest)
     grouping = group_files(sorted(manifest))
     roll = offload.roll
     roll.card_format = CardFormat(grouping.card_format)
-    plan = build_plan(db, offload.project, roll, grouping)
+    plan = build_plan(db, offload.project, offload_inputs(offload), grouping)
+    refuse_missing(db, offload.project, plan.missing)
+    refuse_conflicts(db, offload.project_id, offload.roll_id, plan)
     written = write_plan(db, offload, plan, manifest, grouping.loose)
-    _ensure_targets_unique(db, offload)
     db.execute(delete(ManifestLine).where(ManifestLine.offload_id == offload.id))
     offload.planned_file_count = written.planned_files
     offload.planned_bytes = written.planned_bytes
@@ -77,6 +75,19 @@ def commit_manifest(
         clip_count=written.clips,
         by_state=written.by_state,
         plan_pages=max(1, math.ceil(len(manifest) / PAGE_LINES)),
+    )
+
+
+def offload_inputs(offload: Offload) -> PlanInputs:
+    """What the offload and its roll say about the plan."""
+    roll = offload.roll
+    return PlanInputs(
+        roll_name=roll.name,
+        camera=roll.camera,
+        day=roll.shoot_day,
+        layout=offload.layout,
+        as_is_folder=offload.as_is_folder,
+        excluded=frozenset(offload.excluded_paths),
     )
 
 
@@ -130,27 +141,4 @@ def _check_totals(db: Session, offload: Offload, data: ManifestCommit) -> None:
             "manifest_incomplete",
             "The manifest received doesn't match what was announced.",
             {"received": {"pages": pages, "file_count": files, "bytes": size}},
-        )
-
-
-def _ensure_targets_unique(db: Session, offload: Offload) -> None:
-    """Two files (e.g. from two cards) may never be planned to the same path."""
-    mine = select(MediaFile.relative_path).where(
-        MediaFile.offload_id == offload.id, MediaFile.relative_path.is_not(None)
-    )
-    clash = db.scalars(
-        select(MediaFile.relative_path)
-        .where(
-            MediaFile.project_id == offload.project_id,
-            MediaFile.roll_id != offload.roll_id,
-            MediaFile.relative_path.in_(mine),
-        )
-        .limit(20)
-    ).all()
-    if clash:
-        raise AppError(
-            409,
-            "plan_target_conflict",
-            "Some planned paths are already used by another roll's files.",
-            {"paths": list(clash)},
         )

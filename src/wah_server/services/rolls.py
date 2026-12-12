@@ -65,8 +65,8 @@ def create_roll(db: Session, actor: Actor, project_uuid: str, data: RollCreate) 
         raise AppError(409, "roll_name_taken", f"Roll {data.name} already exists in this project.")
     roll = Roll(
         project=project,
-        camera=_camera_in_project(db, project, data.camera_uuid),
-        shoot_day=_shoot_day_in_project(db, project, data.shoot_day_uuid),
+        camera=camera_in_project(db, project, data.camera_uuid),
+        shoot_day=shoot_day_in_project(db, project, data.shoot_day_uuid),
         **data.model_dump(exclude={"camera_uuid", "shoot_day_uuid"}),
     )
     db.add(roll)
@@ -86,16 +86,17 @@ def update_roll(
     changes = data.model_dump(exclude_unset=True)
     before = audit.snapshot(roll, AUDITED_FIELDS)
     if "camera_uuid" in changes:
-        roll.camera = _camera_in_project(db, roll.project, changes["camera_uuid"])
+        roll.camera = camera_in_project(db, roll.project, changes["camera_uuid"])
     if "shoot_day_uuid" in changes:
-        roll.shoot_day = _shoot_day_in_project(db, roll.project, changes["shoot_day_uuid"])
+        roll.shoot_day = shoot_day_in_project(db, roll.project, changes["shoot_day_uuid"])
     db.flush()
     change = audit.diff(before, audit.snapshot(roll, AUDITED_FIELDS))
     audit.record(db, actor, "roll.update", roll, change)
     return roll
 
 
-def _camera_in_project(db: Session, project: Project, uuid: str | None) -> Camera | None:
+def camera_in_project(db: Session, project: Project, uuid: str | None) -> Camera | None:
+    """The camera by uuid (None for None); 422 `wrong_project` if it's another project's."""
     if uuid is None:
         return None
     camera = get_by_uuid(db, Camera, uuid)
@@ -103,7 +104,8 @@ def _camera_in_project(db: Session, project: Project, uuid: str | None) -> Camer
     return camera
 
 
-def _shoot_day_in_project(db: Session, project: Project, uuid: str | None) -> ShootDay | None:
+def shoot_day_in_project(db: Session, project: Project, uuid: str | None) -> ShootDay | None:
+    """The shoot day by uuid (None for None); 422 `wrong_project` if it's another project's."""
     if uuid is None:
         return None
     day = get_by_uuid(db, ShootDay, uuid)

@@ -7,15 +7,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from wah_server.models.enums import (
     DestinationState,
+    OffloadLayout,
     OffloadStatus,
     PlanAction,
     PlanState,
 )
+from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.users import Strict
 
 PAGE_LINES = 2000
+MAX_EXCLUDED = 10_000
 AbsolutePath = Annotated[str, Field(min_length=1, max_length=1000, pattern=r"^/")]
 
 
@@ -33,9 +36,32 @@ class DestinationRequest(Strict):
         return self
 
 
+Excluded = Annotated[
+    list[RelativePath],
+    Field(
+        default_factory=list,
+        max_length=MAX_EXCLUDED,
+        description="Card-relative files or folders not to copy. A clip with any excluded "
+        "file is skipped whole; the files stay registered as not_planned.",
+    ),
+]
+AsIsFolder = Annotated[
+    RelativePath | None,
+    Field(description="as_is only: a folder under the project root. Default: the root itself."),
+]
+
+
 class OffloadStart(Strict):
     project: str
-    roll_name: str = Field(pattern=ROLL_NAME)
+    roll_name: str | None = Field(
+        default=None,
+        pattern=ROLL_NAME,
+        description="Required for layout=rules. as_is: default from volume_name, else the "
+        "source folder's name, made unique in the project.",
+    )
+    layout: OffloadLayout = OffloadLayout.RULES
+    as_is_folder: AsIsFolder = None
+    exclude: Excluded
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
     source_root: AbsolutePath
@@ -45,6 +71,27 @@ class OffloadStart(Strict):
     file_count: int = Field(ge=0)
     bytes: int = Field(ge=0)
     reoffload: bool = False
+
+    @model_validator(mode="after")
+    def _layout_fields(self) -> OffloadStart:
+        if self.layout is OffloadLayout.RULES and self.roll_name is None:
+            raise ValueError("a rules layout needs roll_name")
+        if self.layout is OffloadLayout.RULES and self.as_is_folder is not None:
+            raise ValueError("as_is_folder needs layout as_is")
+        return self
+
+
+class OffloadUpdate(Strict):
+    """Fill in what the plan needs before commit; only the keys sent change (null clears)."""
+
+    roll_name: Annotated[str | None, NotNull] = Field(default=None, pattern=ROLL_NAME)
+    camera_uuid: str | None = None
+    shoot_day_uuid: str | None = None
+    layout: Annotated[OffloadLayout | None, NotNull] = None
+    as_is_folder: AsIsFolder = None
+    exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
+        default=None, max_length=MAX_EXCLUDED
+    )
 
 
 class ManifestEntry(BaseModel):
@@ -84,7 +131,12 @@ class OffloadOut(BaseModel):
     project_uuid: str
     roll_uuid: str
     roll_name: str
+    camera_uuid: str | None
+    shoot_day_uuid: str | None
     status: OffloadStatus
+    layout: OffloadLayout
+    as_is_folder: str | None
+    exclude: list[str] = Field(validation_alias="excluded_paths")
     source_root: str
     is_reoffload: bool
     expected_file_count: int

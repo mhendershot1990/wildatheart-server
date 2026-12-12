@@ -21,6 +21,7 @@ from wah_server.schemas.rolls import RollCreate
 from wah_server.services import audit, rolls
 from wah_server.services.common import get_by_uuid
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.roll_names import derived_roll_name
 from wah_server.services.workstation_mounts import require_mount
 
 MANIFEST = "manifest"
@@ -31,7 +32,10 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     project = get_by_uuid(db, Project, data.project)
     ensure_active(project)
     station = _workstation(db, principal.actor)
-    roll = _roll_for(db, principal.actor, project, data)
+    name = data.roll_name or derived_roll_name(
+        db, project, data.volume_name, data.volume_uuid, data.source_root
+    )
+    roll = _roll_for(db, principal.actor, project, name, data)
     offload = Offload(
         project=project,
         roll=roll,
@@ -41,6 +45,9 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
         is_reoffload=data.reoffload,
         expected_file_count=data.file_count,
         expected_bytes=data.bytes,
+        layout=data.layout,
+        as_is_folder=data.as_is_folder,
+        excluded_paths=data.exclude,
     )
     db.add(offload)
     nas_mount = ""
@@ -49,7 +56,12 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     for destination in data.destinations:
         db.add(_destination(offload, project, nas_mount, destination))
     db.flush()
-    after = {"roll": roll.name, "files": data.file_count, "bytes": data.bytes}
+    after = {
+        "roll": roll.name,
+        "layout": data.layout.value,
+        "files": data.file_count,
+        "bytes": data.bytes,
+    }
     audit.record(db, principal.actor, "offload.start", offload, audit.Change(after=after))
     return offload
 
@@ -113,14 +125,14 @@ def _workstation(db: Session, actor: Actor) -> Workstation:
     return db.get_one(Workstation, actor.workstation_id)
 
 
-def _roll_for(db: Session, actor: Actor, project: Project, data: OffloadStart) -> Roll:
+def _roll_for(db: Session, actor: Actor, project: Project, name: str, data: OffloadStart) -> Roll:
     """Find or create the roll; refuse a second offload of a secured roll or a reused card."""
-    roll = db.scalar(select(Roll).where(Roll.project_id == project.id, Roll.name == data.roll_name))
+    roll = db.scalar(select(Roll).where(Roll.project_id == project.id, Roll.name == name))
     if data.volume_uuid:
-        _ensure_card_not_elsewhere(db, project, data.volume_uuid, data.roll_name)
+        _ensure_card_not_elsewhere(db, project, data.volume_uuid, name)
     if roll is None:
         create = RollCreate(
-            name=data.roll_name,
+            name=name,
             card_format=CardFormat.GENERIC,  # replaced by the detected format at commit
             camera_uuid=data.camera_uuid,
             shoot_day_uuid=data.shoot_day_uuid,

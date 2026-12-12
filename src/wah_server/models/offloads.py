@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
 from wah_server.db.types import str_enum
-from wah_server.models.enums import DestinationState, OffloadStatus
+from wah_server.models.enums import DestinationState, OffloadLayout, OffloadStatus
 from wah_server.models.projects import Project, Roll
 
 
@@ -33,6 +33,12 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, Base):
     status: Mapped[OffloadStatus] = mapped_column(
         str_enum(OffloadStatus), default=OffloadStatus.REGISTERING, index=True
     )
+    layout: Mapped[OffloadLayout] = mapped_column(
+        str_enum(OffloadLayout), default=OffloadLayout.RULES, server_default="rules"
+    )
+    as_is_folder: Mapped[str | None] = mapped_column(String(500))
+    # Card-relative files or folders the user chose not to copy (whole clips, dev-docs/03).
+    excluded_paths: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     committed_at: Mapped[datetime | None]
     started_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
@@ -55,6 +61,14 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, Base):
     @property
     def roll_name(self) -> str:
         return self.roll.name
+
+    @property
+    def camera_uuid(self) -> str | None:
+        return self.roll.camera_uuid
+
+    @property
+    def shoot_day_uuid(self) -> str | None:
+        return self.roll.shoot_day_uuid
 
 
 class OffloadDestination(IdMixin, TimestampMixin, Base):

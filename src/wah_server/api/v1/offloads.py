@@ -14,10 +14,11 @@ from wah_server.schemas.offloads import (
     ManifestPage,
     OffloadOut,
     OffloadStart,
+    OffloadUpdate,
     PlanPage,
 )
 from wah_server.schemas.transfers import TransferLogPage, TransferLogResult
-from wah_server.services import offload_commit, offload_register, transfer_log
+from wah_server.services import offload_commit, offload_edit, offload_register, transfer_log
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(tags=["offloads"])
@@ -36,6 +37,12 @@ def start_offload(body: OffloadStart, principal: Writer) -> OffloadOut:
 def get_offload(uuid: str, _: Reader) -> OffloadOut:
     with transaction(write=False) as db:
         return OffloadOut.model_validate(get_by_uuid(db, Offload, uuid))
+
+
+@router.patch("/offloads/{uuid}", response_model=OffloadOut)
+def update_offload(uuid: str, body: OffloadUpdate, principal: Writer) -> OffloadOut:
+    with transaction(write=True) as db:
+        return OffloadOut.model_validate(offload_edit.update_offload(db, principal, uuid, body))
 
 
 @router.post("/offloads/{uuid}/manifest")
