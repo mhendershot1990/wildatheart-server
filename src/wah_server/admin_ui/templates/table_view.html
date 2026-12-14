@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<h1><a href="/admin/tables">Tables</a> / {{ name }}</h1>
+<form method="get" action="/admin/tables/{{ name }}" class="filters">
+  <label>Column
+    <select name="column">
+      {% for col in result.filterable %}<option value="{{ col }}" {% if filters.column == col %}selected{% endif %}>{{ col }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Contains <input type="text" name="q" value="{{ filters.q }}"></label>
+  <button type="submit">Filter</button>
+  {% if filters.q %}<a href="/admin/tables/{{ name }}">Clear</a>{% endif %}
+</form>
+<p class="hint">{{ result.total }} row{{ "" if result.total == 1 else "s" }}{% if filters.q %} where {{ filters.column }} contains “{{ filters.q }}”{% endif %} · page {{ result.page }} · newest first</p>
+<div class="scroll">
+<table class="rows">
+  <thead><tr>{% for col in result.columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for row in result.rows %}
+    <tr>{% for cell in row %}<td{% if cell.full %} title="{{ cell.full }}"{% endif %}>{{ cell.text }}</td>{% endfor %}</tr>
+  {% else %}
+    <tr><td colspan="{{ result.columns | length }}" class="hint">No rows.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p>
+  {% if result.page > 1 %}<a href="/admin/tables/{{ name }}?{{ {'column': filters.column, 'q': filters.q, 'page': result.page - 1} | urlencode }}">← Newer</a>{% endif %}
+  {% if result.has_next %}<a href="/admin/tables/{{ name }}?{{ {'column': filters.column, 'q': filters.q, 'page': result.page + 1} | urlencode }}">Older →</a>{% endif %}
+</p>
+{% endblock %}
