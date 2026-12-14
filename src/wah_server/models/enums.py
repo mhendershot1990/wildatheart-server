@@ -45,6 +45,7 @@ class CardFormat(StrEnum):
     SONY_XOCN = "sony_xocn"
     BRAW = "braw"
     CANON = "canon"
+    ARRI = "arri"
     GENERIC = "generic"
 
 

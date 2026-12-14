@@ -89,6 +89,20 @@ def update_clip(
     return clip
 
 
+def rematch_records(old_clips: list[Clip], clip_at: dict[str, Clip]) -> int:
+    """Give clips being regrouped away their stored probe record's new clip (by its path)."""
+    records = [c.metadata_json for c in old_clips if c.metadata_json]
+    records.sort(key=lambda record: "sequence" not in record)  # a sequence's record first
+    count = 0
+    for record in records:
+        target = clip_at.get(str(record.get("path")))
+        if target is None or target.metadata_json is not None:
+            continue
+        _apply_record(target, record)
+        count += 1
+    return count
+
+
 def _identity(header: dict[str, Any] | None) -> str | None:
     """One stream per metadata file: the job probed (copy or in-place index) and when, since
     a job is probed again after a retry."""

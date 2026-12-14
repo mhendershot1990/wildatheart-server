@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 
 from wah_server.models import FileRole
 
-RULE_VERSION = 1
+RULE_VERSION = 2  # 2: ARRIRAW and image sequences
 SYSTEM_NAMES = frozenset({".ds_store", "thumbs.db"})
 SYSTEM_FOLDERS = frozenset({".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems"})
 

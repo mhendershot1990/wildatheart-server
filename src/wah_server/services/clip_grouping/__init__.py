@@ -7,7 +7,7 @@ claim fall through to the generic rule (a sound recorder's WAVs on a camera card
 from collections.abc import Callable
 
 from wah_server.models import CardFormat, FileRole
-from wah_server.services.clip_grouping import formats
+from wah_server.services.clip_grouping import formats, sequences
 from wah_server.services.clip_grouping.common import (
     RULE_VERSION,
     ClipGroup,
@@ -26,7 +26,11 @@ RULES: dict[CardFormat, Callable[[set[str]], formats.Claimed]] = {
     CardFormat.SONY_XOCN: formats.sony_xocn,
     CardFormat.CANON: formats.canon,
     CardFormat.BRAW: formats.braw,
+    CardFormat.ARRI: sequences.arri,
 }
+# After the card's own rule: frame sequences claim their files before generic makes every
+# frame a clip of its own.
+FALLBACK_RULES = [sequences.stills_sequences, formats.generic]
 
 
 def detect_format(paths: list[str]) -> CardFormat:
@@ -37,6 +41,7 @@ def detect_format(paths: list[str]) -> CardFormat:
         (CardFormat.SONY_XOCN, lambda p: under(p, "XDROOT")),
         (CardFormat.CANON, lambda p: ext(p) == "crm" or under(p, "CONTENTS/CLIPS001")),
         (CardFormat.BRAW, lambda p: ext(p) == "braw"),
+        (CardFormat.ARRI, lambda p: ext(p) in sequences.ARRI_EXTENSIONS),
     ]
     for card_format, matches in checks:
         if any(matches(p) for p in paths):
@@ -51,7 +56,7 @@ def group_files(paths: list[str]) -> Grouping:
     loose = {p: FileRole.SYSTEM for p in paths if is_system(p)}
     clips: list[ClipGroup] = []
     rules = [RULES[card_format]] if card_format in RULES else []
-    for rule in [*rules, formats.generic]:
+    for rule in [*rules, *FALLBACK_RULES]:
         found, system = rule(remaining)
         clips += found
         remaining -= {p for c in found for p, _ in c.members} | system
