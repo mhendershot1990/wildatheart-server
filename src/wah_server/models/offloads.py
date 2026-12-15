@@ -39,6 +39,10 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, Base):
     as_is_folder: Mapped[str | None] = mapped_column(String(500))
     # Card-relative files or folders the user chose not to copy (whole clips, dev-docs/03).
     excluded_paths: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Card-relative file/folder → path profile key chosen for that offload only (dev-docs/03).
+    profile_overrides: Mapped[dict[str, str]] = mapped_column(
+        JSON, default=dict, server_default="{}"
+    )
     committed_at: Mapped[datetime | None]
     started_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]

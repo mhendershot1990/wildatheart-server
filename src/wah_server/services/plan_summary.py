@@ -6,8 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import MediaFile, PlanAction, PlanState
-from wah_server.schemas.copy_preview import PlanFolder
+from wah_server.models import MediaFile, PlanAction, PlanSource, PlanState
+from wah_server.schemas.copy_preview import PlanFolder, PlanOverride
 from wah_server.services.copy_plan import Plan, plan_files, target_path
 
 ACTIONS = {
@@ -18,7 +18,7 @@ ACTIONS = {
 CHUNK = 500  # SQLite caps the number of bound parameters
 MAX_CONFLICTS = 20
 
-type FolderKey = tuple[PlanAction, str, str | None, str | None]
+type FolderKey = tuple[PlanAction, str, str | None, PlanSource, str | None]
 
 
 def folder_summary(plan: Plan, sizes: dict[str, int]) -> list[PlanFolder]:
@@ -27,23 +27,45 @@ def folder_summary(plan: Plan, sizes: dict[str, int]) -> list[PlanFolder]:
     size: Counter[FolderKey] = Counter()
     for path, decision in plan_files(plan):
         profile = decision.profile.key if decision.profile else None
-        key = (ACTIONS[decision.state], decision.asset_type.key, profile, decision.folder)
+        key = (
+            ACTIONS[decision.state],
+            decision.asset_type.key,
+            profile,
+            decision.source,
+            decision.folder,
+        )
         files[key] += 1
         size[key] += sizes[path]
     out = []
     for key in sorted(files, key=str):
-        action, asset_type, profile, folder = key
+        action, asset_type, profile, source, folder = key
         out.append(
             PlanFolder(
                 action=action,
                 asset_type=asset_type,
                 profile=profile,
+                source=source,
                 target_folder=folder,
                 file_count=files[key],
                 bytes=size[key],
             )
         )
     return out
+
+
+def override_summary(plan: Plan, sizes: dict[str, int]) -> list[PlanOverride]:
+    """What each override entry governs, by entry path."""
+    return [
+        PlanOverride(
+            path=entry,
+            profile=hit.decision.profile.key if hit.decision.profile else "",
+            target_folder=hit.decision.folder,
+            clip_count=hit.clips,
+            file_count=len(hit.paths),
+            bytes=sum(sizes[p] for p in hit.paths),
+        )
+        for entry, hit in sorted(plan.overridden.items())
+    ]
 
 
 def planned_targets(plan: Plan) -> list[str]:

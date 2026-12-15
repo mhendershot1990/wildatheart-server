@@ -45,6 +45,16 @@ Excluded = Annotated[
         "file is skipped whole; the files stay registered as not_planned.",
     ),
 ]
+ProfileOverrides = Annotated[
+    dict[RelativePath, str],
+    Field(
+        default_factory=dict,
+        max_length=MAX_EXCLUDED,
+        description="Card-relative file or folder → path profile key, for this offload only. "
+        "A clip with any covered file goes to that profile instead of the copy rules' choice "
+        "(the longest covering path wins; exclusions still win). rules layout only.",
+    ),
+]
 AsIsFolder = Annotated[
     RelativePath | None,
     Field(description="as_is only: a folder under the project root. Default: the root itself."),
@@ -62,6 +72,7 @@ class OffloadStart(Strict):
     layout: OffloadLayout = OffloadLayout.RULES
     as_is_folder: AsIsFolder = None
     exclude: Excluded
+    profile_overrides: ProfileOverrides
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
     source_root: AbsolutePath
@@ -90,6 +101,9 @@ class OffloadUpdate(Strict):
     layout: Annotated[OffloadLayout | None, NotNull] = None
     as_is_folder: AsIsFolder = None
     exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
+        default=None, max_length=MAX_EXCLUDED
+    )
+    profile_overrides: Annotated[dict[RelativePath, str] | None, NotNull] = Field(
         default=None, max_length=MAX_EXCLUDED
     )
 
@@ -137,6 +151,7 @@ class OffloadOut(BaseModel):
     layout: OffloadLayout
     as_is_folder: str | None
     exclude: list[str] = Field(validation_alias="excluded_paths")
+    profile_overrides: dict[str, str]
     source_root: str
     is_reoffload: bool
     expected_file_count: int

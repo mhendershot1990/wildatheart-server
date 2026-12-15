@@ -28,6 +28,7 @@ from wah_server.services.copy_plan import PlanInputs, build_plan
 from wah_server.services.media_writer import write_plan
 from wah_server.services.offload_register import MANIFEST, get_registering
 from wah_server.services.plan_exclusions import ensure_known
+from wah_server.services.plan_overrides import ensure_known_paths, ensure_usable
 from wah_server.services.plan_requirements import refuse_missing
 from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
 
@@ -52,6 +53,8 @@ def commit_manifest(
         for line in db.scalars(select(ManifestLine).where(ManifestLine.offload_id == offload.id))
     }
     ensure_known(offload.excluded_paths, manifest)
+    ensure_known_paths(offload.profile_overrides, manifest)
+    ensure_usable(db, offload.project, offload.layout, offload.profile_overrides)
     grouping = group_files(sorted(manifest))
     roll = offload.roll
     roll.card_format = CardFormat(grouping.card_format)
@@ -88,6 +91,7 @@ def offload_inputs(offload: Offload) -> PlanInputs:
         layout=offload.layout,
         as_is_folder=offload.as_is_folder,
         excluded=frozenset(offload.excluded_paths),
+        overrides=offload.profile_overrides,
     )
 
 
