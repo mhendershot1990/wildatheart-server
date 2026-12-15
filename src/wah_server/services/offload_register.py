@@ -20,6 +20,7 @@ from wah_server.schemas.offloads import DestinationRequest, ManifestPage, Offloa
 from wah_server.schemas.rolls import RollCreate
 from wah_server.services import audit, rolls
 from wah_server.services.common import get_by_uuid
+from wah_server.services.plan_overrides import ensure_usable
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.roll_names import derived_roll_name
 from wah_server.services.workstation_mounts import require_mount
@@ -35,6 +36,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     name = data.roll_name or derived_roll_name(
         db, project, data.volume_name, data.volume_uuid, data.source_root
     )
+    ensure_usable(db, project, data.layout, data.profile_overrides)
     roll = _roll_for(db, principal.actor, project, name, data)
     offload = Offload(
         project=project,
@@ -48,6 +50,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
         layout=data.layout,
         as_is_folder=data.as_is_folder,
         excluded_paths=data.exclude,
+        profile_overrides=data.profile_overrides,
     )
     db.add(offload)
     nas_mount = ""
@@ -61,6 +64,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
         "layout": data.layout.value,
         "files": data.file_count,
         "bytes": data.bytes,
+        "overrides": len(data.profile_overrides),
     }
     audit.record(db, principal.actor, "offload.start", offload, audit.Change(after=after))
     return offload

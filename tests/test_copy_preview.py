@@ -93,6 +93,7 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
         "action": "copy",
         "asset_type": "ocf",
         "profile": "ocf",
+        "source": "default",
         "target_folder": "01_ORIGINALS/A/03/A001",
         "file_count": 5,
         "bytes": 2511,

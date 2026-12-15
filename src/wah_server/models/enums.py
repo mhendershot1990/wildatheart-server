@@ -90,6 +90,14 @@ class PlanAction(StrEnum):
     IN_PLACE = "in_place"
 
 
+class PlanSource(StrEnum):
+    """Who chose a plan row's profile: the user's override, a copy rule, or the built-in default."""
+
+    OVERRIDE = "override"
+    RULE = "rule"
+    DEFAULT = "default"
+
+
 class PlanState(StrEnum):
     PLANNED = "planned"
     NOT_PLANNED = "not_planned"

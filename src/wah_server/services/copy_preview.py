@@ -19,8 +19,14 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import PlanInputs, build_plan, plan_files
 from wah_server.services.offload_commit import offload_inputs
 from wah_server.services.plan_exclusions import ensure_known
+from wah_server.services.plan_overrides import ensure_known_paths, ensure_usable
 from wah_server.services.plan_requirements import describe_missing
-from wah_server.services.plan_summary import conflicting_targets, folder_summary, planned_targets
+from wah_server.services.plan_summary import (
+    conflicting_targets,
+    folder_summary,
+    override_summary,
+    planned_targets,
+)
 from wah_server.services.rolls import camera_in_project, shoot_day_in_project
 
 
@@ -31,6 +37,8 @@ def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> Pl
     sizes = _manifest_sizes(db, offload, data)
     inputs = _inputs(db, project, offload, data)
     ensure_known(inputs.excluded, sizes)
+    ensure_known_paths(inputs.overrides, sizes)
+    ensure_usable(db, project, inputs.layout, inputs.overrides)
     grouping = group_files(sorted(sizes))
     plan = build_plan(db, project, inputs, grouping)
     missing = describe_missing(db, project, plan.missing)
@@ -45,6 +53,7 @@ def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> Pl
         bytes=sum(sizes.values()),
         files_by_plan_state=dict(Counter(d.state for _, d in plan_files(plan))),
         folders=folder_summary(plan, sizes),
+        overrides=override_summary(plan, sizes),
         missing_variables=missing,
         conflicts=conflicts,
         ready=not missing and not conflicts,
@@ -92,6 +101,8 @@ def _inputs(
         changes["as_is_folder"] = data.as_is_folder
     if data.exclude is not None:
         changes["excluded"] = frozenset(data.exclude)
+    if data.profile_overrides is not None:
+        changes["overrides"] = data.profile_overrides
     return replace(base, **changes)
 
 
