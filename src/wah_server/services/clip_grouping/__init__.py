@@ -5,12 +5,15 @@ claim fall through to the generic rule (a sound recorder's WAVs on a camera card
 """
 
 from collections.abc import Callable
+from functools import partial
 
 from wah_server.models import CardFormat, FileRole
 from wah_server.services.clip_grouping import formats, sequences
 from wah_server.services.clip_grouping.common import (
+    DEFAULT_TYPES,
     RULE_VERSION,
     ClipGroup,
+    FileTypes,
     Grouping,
     ext,
     folder,
@@ -18,7 +21,15 @@ from wah_server.services.clip_grouping.common import (
     under,
 )
 
-__all__ = ["RULE_VERSION", "ClipGroup", "Grouping", "detect_format", "group_files"]
+__all__ = [
+    "DEFAULT_TYPES",
+    "RULE_VERSION",
+    "ClipGroup",
+    "FileTypes",
+    "Grouping",
+    "detect_format",
+    "group_files",
+]
 
 RULES: dict[CardFormat, Callable[[set[str]], formats.Claimed]] = {
     CardFormat.RED: formats.red,
@@ -28,9 +39,6 @@ RULES: dict[CardFormat, Callable[[set[str]], formats.Claimed]] = {
     CardFormat.BRAW: formats.braw,
     CardFormat.ARRI: sequences.arri,
 }
-# After the card's own rule: frame sequences claim their files before generic makes every
-# frame a clip of its own.
-FALLBACK_RULES = [sequences.stills_sequences, formats.generic]
 
 
 def detect_format(paths: list[str]) -> CardFormat:
@@ -49,14 +57,21 @@ def detect_format(paths: list[str]) -> CardFormat:
     return CardFormat.GENERIC
 
 
-def group_files(paths: list[str]) -> Grouping:
+def group_files(paths: list[str], types: FileTypes = DEFAULT_TYPES) -> Grouping:
     """Every file ends up in exactly one clip, or loose (system / unknown)."""
     card_format = detect_format(paths)
-    remaining = {p for p in paths if not is_system(p)}
-    loose = {p: FileRole.SYSTEM for p in paths if is_system(p)}
+    system = {p for p in paths if is_system(p, types)}
+    remaining = set(paths) - system
+    loose = dict.fromkeys(system, FileRole.SYSTEM)
     clips: list[ClipGroup] = []
     rules = [RULES[card_format]] if card_format in RULES else []
-    for rule in [*rules, *FALLBACK_RULES]:
+    # After the card's own rule: frame sequences claim their files before generic makes every
+    # frame a clip of its own.
+    fallback = [
+        partial(sequences.stills_sequences, types=types),
+        partial(formats.generic, types=types),
+    ]
+    for rule in [*rules, *fallback]:
         found, system = rule(remaining)
         clips += found
         remaining -= {p for c in found for p, _ in c.members} | system

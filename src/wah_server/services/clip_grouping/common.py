@@ -6,8 +6,31 @@ from pathlib import PurePosixPath
 from wah_server.models import FileRole
 
 RULE_VERSION = 2  # 2: ARRIRAW and image sequences
-SYSTEM_NAMES = frozenset({".ds_store", "thumbs.db"})
-SYSTEM_FOLDERS = frozenset({".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems"})
+
+
+@dataclass(frozen=True)
+class FileTypes:
+    """The editable extension and name lists (admin File types page; services/file_types.py).
+
+    Lowercase, extensions without the dot. The defaults are what the database is seeded with.
+    """
+
+    video: frozenset[str] = frozenset({"mov", "mp4", "m4v", "mxf", "mts", "m2ts", "avi"})
+    audio: frozenset[str] = frozenset({"wav", "bwf", "mp3", "m4a", "aif", "aiff", "flac"})
+    still: frozenset[str] = frozenset(
+        {"jpg", "jpeg", "png", "tif", "tiff", "dng", "heic", "cr3", "arw", "nef", "exr", "dpx"}
+    )
+    # Mirrors wah-copyd's ClipDetector frame formats (copy-manager).
+    frame: frozenset[str] = frozenset(
+        {"exr", "dpx", "cin", "ari", "arx", "dng", "tif", "tiff", "png", "tga"}
+    )
+    ignored_file: frozenset[str] = frozenset({".ds_store", "thumbs.db"})
+    ignored_folder: frozenset[str] = frozenset(
+        {".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems"}
+    )
+
+
+DEFAULT_TYPES = FileTypes()
 
 
 @dataclass
@@ -50,12 +73,12 @@ def folder(path: str) -> str:
     return str(parts(path).parent)
 
 
-def is_system(path: str) -> bool:
+def is_system(path: str, types: FileTypes = DEFAULT_TYPES) -> bool:
     """Finder/Windows/Spotlight clutter: copied, but never part of a clip."""
     p = parts(path)
-    if p.name.lower() in SYSTEM_NAMES or p.name.startswith("._"):
+    if p.name.lower() in types.ignored_file or p.name.startswith("._"):
         return True
-    return any(segment.lower() in SYSTEM_FOLDERS for segment in p.parts[:-1])
+    return any(segment.lower() in types.ignored_folder for segment in p.parts[:-1])
 
 
 def under(path: str, prefix: str) -> bool:

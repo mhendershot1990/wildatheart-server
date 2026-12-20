@@ -8,7 +8,9 @@ from collections.abc import Callable
 
 from wah_server.models import FileRole
 from wah_server.services.clip_grouping.common import (
+    DEFAULT_TYPES,
     ClipGroup,
+    FileTypes,
     ext,
     folder,
     parts,
@@ -19,9 +21,6 @@ from wah_server.services.clip_grouping.common import (
 
 Claimed = tuple[list[ClipGroup], set[str]]  # clips, card system files
 
-VIDEO = {"mov", "mp4", "m4v", "mxf", "mts", "m2ts", "avi"}
-AUDIO = {"wav", "bwf", "mp3", "m4a", "aif", "aiff", "flac"}
-STILLS = {"jpg", "jpeg", "png", "tif", "tiff", "dng", "heic", "cr3", "arw", "nef", "exr", "dpx"}
 SONY_SYSTEM_FOLDERS = ("PRIVATE/M4ROOT/THMBNL", "PRIVATE/M4ROOT/SUB", "PRIVATE/M4ROOT/GENERAL")
 
 
@@ -78,16 +77,16 @@ def braw(paths: set[str]) -> Claimed:
     return _per_file(paths, "braw", lambda p: ext(p) == "braw", {"sidecar"})
 
 
-def generic(paths: set[str]) -> Claimed:
+def generic(paths: set[str], types: FileTypes = DEFAULT_TYPES) -> Claimed:
     """One clip per video, audio or still file; everything else stays loose."""
     clips = []
     for path in sorted(paths):
         kind = ext(path)
-        if kind in VIDEO:
+        if kind in types.video:
             role = FileRole.ESSENCE
-        elif kind in AUDIO:
+        elif kind in types.audio:
             role = FileRole.AUDIO
-        elif kind in STILLS:
+        elif kind in types.still:
             role = FileRole.STILL
         else:
             continue

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}File types{% endblock %}
+{% block content %}
+<h1>File types</h1>
+<p class="hint">How offloaded files are grouped into clips. Camera card layouts (RED, Sony, Canon, BRAW, ARRI) are built in; these lists cover everything else. Changes apply to offloads registered afterwards; regroup a roll (<code>wah-server clips regroup</code>) to apply them to it.</p>
+{% for kind, row in lists.items() %}
+{% set title, hint = sections[kind] %}
+<h2>{{ title }}</h2>
+<p class="hint">{{ hint }}</p>
+<form method="post" action="/admin/file-types/{{ kind }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ row.version or 0 }}">
+  <textarea name="entries" rows="2" aria-label="{{ title }}">{{ drafts.get(kind, row.entries | join(", ")) }}</textarea>
+  <button type="submit">Save {{ title | lower }}</button>
+</form>
+{% endfor %}
+{% endblock %}

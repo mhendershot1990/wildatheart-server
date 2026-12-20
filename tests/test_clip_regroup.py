@@ -9,7 +9,6 @@ from wah_server.cli import main
 from wah_server.db.engine import transaction
 from wah_server.models import AuditLog, CardFormat, Clip, MediaFile, Roll
 from wah_server.services import clip_grouping
-from wah_server.services.clip_grouping import formats
 
 H = dict[str, str]
 ARRI = "C004R25P/C004C008_250110_R25P"
@@ -38,7 +37,7 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
 def _register_with_old_rules(client: TestClient, setup: Setup, mp: pytest.MonkeyPatch) -> str:
     """Rule version 1: no ARRI rule, no sequences — every frame its own clip."""
     with mp.context() as patch:
-        patch.setattr(clip_grouping, "FALLBACK_RULES", [formats.generic])
+        patch.setattr(clip_grouping.sequences, "stills_sequences", lambda _p, types: ([], set()))
         patch.delitem(clip_grouping.RULES, CardFormat.ARRI)
         register(client, setup, CARD)
     with transaction(write=True) as db:

@@ -17,6 +17,7 @@ from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import PlanInputs, build_plan, plan_files
+from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_commit import offload_inputs
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_overrides import ensure_known_paths, ensure_usable
@@ -39,7 +40,7 @@ def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> Pl
     ensure_known(inputs.excluded, sizes)
     ensure_known_paths(inputs.overrides, sizes)
     ensure_usable(db, project, inputs.layout, inputs.overrides)
-    grouping = group_files(sorted(sizes))
+    grouping = group_files(sorted(sizes), load_file_types(db))
     plan = build_plan(db, project, inputs, grouping)
     missing = describe_missing(db, project, plan.missing)
     roll_id = _roll_id(db, project, offload, inputs.roll_name)

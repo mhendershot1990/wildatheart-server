@@ -25,6 +25,7 @@ from wah_server.services import audit
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import PlanInputs, build_plan
+from wah_server.services.file_types import load_file_types
 from wah_server.services.media_writer import write_plan
 from wah_server.services.offload_register import MANIFEST, get_registering
 from wah_server.services.plan_exclusions import ensure_known
@@ -55,7 +56,7 @@ def commit_manifest(
     ensure_known(offload.excluded_paths, manifest)
     ensure_known_paths(offload.profile_overrides, manifest)
     ensure_usable(db, offload.project, offload.layout, offload.profile_overrides)
-    grouping = group_files(sorted(manifest))
+    grouping = group_files(sorted(manifest), load_file_types(db))
     roll = offload.roll
     roll.card_format = CardFormat(grouping.card_format)
     plan = build_plan(db, offload.project, offload_inputs(offload), grouping)
