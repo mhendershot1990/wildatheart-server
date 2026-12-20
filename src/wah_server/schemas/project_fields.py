@@ -16,6 +16,7 @@ ATTRIBUTE_KEY = r"^[a-z][a-z0-9_]{0,31}$"
 # Option values end up in paths, so they are one plain segment.
 OPTION_VALUE = r"^[A-Za-z0-9][A-Za-z0-9 _.+-]{0,63}$"
 Label = Annotated[str, Field(min_length=1, max_length=100)]
+UNTIL_USED = "Editable until a project uses it."
 FieldValue = Annotated[str, Field(min_length=1, max_length=500)] | int | float
 
 
@@ -51,6 +52,8 @@ def _group_key_free(key: str) -> str:
 
 
 Pattern = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_compiles)]
+FieldKey = Annotated[str, Field(pattern=FIELD_KEY), AfterValidator(_not_builtin)]
+OptionValue = Annotated[str, Field(pattern=OPTION_VALUE)]
 GroupKey = Annotated[str, Field(pattern=ATTRIBUTE_KEY), AfterValidator(_group_key_free)]
 GroupCode = Annotated[str, Field(pattern=OPTION_VALUE)]
 Attributes = Annotated[
@@ -60,7 +63,7 @@ Attributes = Annotated[
 
 
 class ProjectFieldCreate(Strict):
-    key: Annotated[str, Field(pattern=FIELD_KEY), AfterValidator(_not_builtin)]
+    key: FieldKey
     label: Label
     field_type: FieldType
     required: bool = False
@@ -81,21 +84,27 @@ class ProjectFieldCreate(Strict):
 
 
 class ProjectFieldUpdate(Strict):
+    key: Annotated[FieldKey | None, NotNull] = Field(
+        default=None, description=UNTIL_USED + " Saved templates are rewritten."
+    )
     label: Annotated[Label | None, NotNull] = None
     required: Annotated[bool | None, NotNull] = None
     pattern: Pattern | None = None
     sort_order: Annotated[int | None, NotNull] = Field(default=None, ge=0, le=9999)
-    group_key: GroupKey | None = Field(default=None, description="Can be set once.")
+    group_key: GroupKey | None = Field(
+        default=None, description=UNTIL_USED + " Saved templates are rewritten."
+    )
     group_label: Label | None = None
 
 
 class GroupCreate(Strict):
-    code: GroupCode = Field(description="Permanent: it ends up in paths, e.g. `01_EVENTS`.")
+    code: GroupCode = Field(description="In paths, e.g. `01_EVENTS`. " + UNTIL_USED)
     label: Label = Field(description="Display name, e.g. `Events`.")
     sort_order: int = Field(default=0, ge=0, le=9999)
 
 
 class GroupUpdate(Strict):
+    code: Annotated[GroupCode | None, NotNull] = Field(default=None, description=UNTIL_USED)
     label: Annotated[Label | None, NotNull] = None
     sort_order: Annotated[int | None, NotNull] = Field(default=None, ge=0, le=9999)
 
@@ -107,12 +116,13 @@ class GroupOut(BaseModel):
     code: str
     label: str
     sort_order: int
+    projects_using: int
     archived_at: dt.datetime | None
     version: int
 
 
 class OptionCreate(Strict):
-    value: str = Field(pattern=OPTION_VALUE)
+    value: OptionValue = Field(description="In paths. " + UNTIL_USED)
     label: Label
     sort_order: int = Field(default=0, ge=0, le=9999)
     attributes: Attributes = Field(default_factory=dict)
@@ -120,6 +130,7 @@ class OptionCreate(Strict):
 
 
 class OptionUpdate(Strict):
+    value: Annotated[OptionValue | None, NotNull] = Field(default=None, description=UNTIL_USED)
     label: Annotated[Label | None, NotNull] = None
     sort_order: Annotated[int | None, NotNull] = Field(default=None, ge=0, le=9999)
     attributes: Annotated[Attributes | None, NotNull] = None
@@ -135,6 +146,7 @@ class OptionOut(BaseModel):
     sort_order: int
     attributes: dict[str, Any]
     group: str | None = Field(validation_alias="group_code", description="Its group's code.")
+    projects_using: int
     archived_at: dt.datetime | None
     version: int
 
@@ -151,6 +163,7 @@ class ProjectFieldOut(BaseModel):
     sort_order: int
     group_key: str | None
     group_label: str | None
+    projects_using: int
     archived_at: dt.datetime | None
     version: int
     groups: list[GroupOut]

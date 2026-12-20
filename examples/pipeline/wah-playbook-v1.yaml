@@ -71,8 +71,10 @@ project_fields:
       - {code: 03_APPS, label: Apps, sort_order: 3}
       - {code: 04_BOOKS-AUDIOBOOKS, label: Books & audiobooks, sort_order: 4}
       - {code: 05_COMMUNICATIONS, label: Communications, sort_order: 5}
-    # value = the program code (in folder and file names, permanent);
+    # value = the program code (in folder and file names; can change until a project uses it);
     # label = its display name (shown when choosing, can change any time).
+    # Renamed a code or key in the admin UI? Export again, or re-importing this file adds the
+    # old one back.
     # TODO (studio): confirm each program's category and give each its full name.
     options:
       - {value: WAHR, label: WAHR, sort_order: 1, group: 01_EVENTS}

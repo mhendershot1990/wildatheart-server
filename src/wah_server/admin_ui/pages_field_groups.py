@@ -19,8 +19,9 @@ ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 
 def _group_fields(post: UiPost, names: list[str]) -> dict[str, Any]:
     fields: dict[str, Any] = values(post.form, names)
-    if fields.get("sort_order") == "":
-        del fields["sort_order"]
+    for name in ("code", "sort_order"):
+        if fields.get(name) == "":
+            del fields[name]  # left empty: unchanged, or the default
     return fields
 
 
@@ -40,7 +41,7 @@ def create_group(request: Request, field_uuid: str, post: ManagerPost) -> HTMLRe
 @router.post("/{uuid}")
 def update_group(request: Request, field_uuid: str, uuid: str, post: ManagerPost) -> HTMLResponse:
     try:
-        fields = _group_fields(post, ["label", "sort_order", "version"])
+        fields = _group_fields(post, ["code", "label", "sort_order", "version"])
         version = record_version(fields.pop("version"))
         data = build(GroupUpdate, fields)
         with transaction(write=True) as db:
