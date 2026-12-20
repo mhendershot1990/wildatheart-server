@@ -35,7 +35,12 @@ from wah_server.models.identity import ApiKey, AuthSession, User, Workstation
 from wah_server.models.issues import OffloadIssue, TransferEvent
 from wah_server.models.media import Clip, FileCopy, MediaFile
 from wah_server.models.offloads import ManifestLine, Offload, OffloadDestination, UploadPage
-from wah_server.models.project_fields import ProjectField, ProjectFieldOption, ProjectFieldValue
+from wah_server.models.project_fields import (
+    ProjectField,
+    ProjectFieldGroup,
+    ProjectFieldOption,
+    ProjectFieldValue,
+)
 from wah_server.models.projects import Camera, Project, Roll, ShootDay
 from wah_server.models.resolve import JobRecipe, RenderPreset, ResolveProject
 from wah_server.models.resolve_enums import (
@@ -103,6 +108,7 @@ __all__ = [
     "ProjectAsset",
     "ProjectAssetSource",
     "ProjectField",
+    "ProjectFieldGroup",
     "ProjectFieldOption",
     "ProjectFieldValue",
     "ProjectStatus",

@@ -10,15 +10,65 @@
   <label>Label <input name="label" value="{{ values.label }}" required></label>
   {% if field.field_type.value == "text" %}<label>Pattern <input name="pattern" value="{{ values.pattern }}"></label>{% endif %}
   <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ values.sort_order }}"></label>
+  {% if field.field_type.value == "choice" %}
+  <fieldset>
+    <legend>Group the {{ field.label | lower }}s</legend>
+    <label>Group token <input name="group_key" value="{{ values.group_key }}" placeholder="category" {% if field.group_key %}readonly{% endif %}>
+      <span class="hint">e.g. <code>category</code> gives <code>{{ "{" }}{{ field.key }}.category{{ "}" }}</code>. Set once.</span></label>
+    <label>Group name <input name="group_label" value="{{ values.group_label }}" placeholder="{{ field.label }} category"></label>
+  </fieldset>
+  {% endif %}
   <label class="check"><input type="checkbox" name="required" value="1" {% if values.required %}checked{% endif %}> Required on new projects</label>
   <button type="submit">Save</button>
 </form>
 
 {% if field.field_type.value == "choice" %}
-<h2>Options</h2>
-<p class="hint">Attributes are extra variables: <code>category=02_PODCASTS</code> makes <code>{{ "{" }}{{ field.key }}.category{{ "}" }}</code>. Separate several with <code>;</code>. Values are permanent; archive an option to stop offering it.</p>
+{% set noun = field.label %}
+{% set group_noun = field.group_label or "Group" %}
+{% if field.group_key %}
+<h2>{{ group_noun }} list</h2>
+<p class="hint">Each {{ noun | lower }} belongs to one {{ group_noun | lower }}, picked from this list; <code>{{ "{" }}{{ field.key }}.{{ field.group_key }}{{ "}" }}</code> is its code (e.g. the top folder). Codes are permanent; display names can change any time.</p>
 <table>
-  <thead><tr><th>Value</th><th>Label, order, attributes</th><th></th></tr></thead>
+  <thead><tr><th>{{ group_noun }} code</th><th>Display name, order</th><th></th></tr></thead>
+  <tbody>
+  {% for g in field.groups %}
+    <tr>
+      <td><code>{{ g.code }}</code>{% if g.archived_at %} <span class="hint">archived</span>{% endif %}</td>
+      <td>
+        <form method="post" action="/admin/project-fields/{{ field.uuid }}/groups/{{ g.uuid }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ g.version }}">
+          <input name="label" value="{{ g.label }}" aria-label="{{ group_noun }} display name" required>
+          <input name="sort_order" type="number" min="0" max="9999" value="{{ g.sort_order }}" aria-label="Order">
+          <button type="submit">Save</button>
+        </form>
+      </td>
+      <td>{% if not g.archived_at %}
+        <form method="post" action="/admin/project-fields/{{ field.uuid }}/groups/{{ g.uuid }}/archive">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ g.version }}">
+          <button type="submit" class="link">Archive</button>
+        </form>{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="3" class="hint">None yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/admin/project-fields/{{ field.uuid }}/groups" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>{{ group_noun }} code <input name="code" value="{{ group_values.code }}" placeholder="01_EVENTS" required></label>
+  <label>{{ group_noun }} display name <input name="label" value="{{ group_values.label }}" placeholder="Events" required></label>
+  <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ group_values.sort_order or 0 }}"></label>
+  <button type="submit">Add {{ group_noun | lower }}</button>
+</form>
+{% endif %}
+
+<h2>{{ noun }} list</h2>
+<p class="hint"><strong>{{ noun }} code</strong>: in folder and file names as <code>{{ "{" }}{{ field.key }}{{ "}" }}</code>; permanent. <strong>Display name</strong>: what people see when choosing; change it any time. Attributes are extra tokens: <code>region=EU</code> makes <code>{{ "{" }}{{ field.key }}.region{{ "}" }}</code> (separate several with <code>;</code>). Archive a {{ noun | lower }} to stop offering it.</p>
+{% set active_groups = field.groups | selectattr("archived_at", "none") | list %}
+<table>
+  <thead><tr><th>{{ noun }} code</th><th>Display name, {% if field.group_key %}{{ group_noun | lower }}, {% endif %}order, attributes</th><th></th></tr></thead>
   <tbody>
   {% for o in field.options %}
     <tr>
@@ -27,7 +77,13 @@
         <form method="post" action="/admin/project-fields/{{ field.uuid }}/options/{{ o.uuid }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="version" value="{{ o.version }}">
-          <input name="label" value="{{ o.label }}" aria-label="Label" required>
+          <input name="label" value="{{ o.label }}" aria-label="{{ noun }} display name" required>
+          {% if field.group_key %}
+          <select name="group" aria-label="{{ group_noun }}">
+            <option value="">(no {{ group_noun | lower }})</option>
+            {% for g in active_groups %}<option value="{{ g.code }}" {% if o.group_code == g.code %}selected{% endif %}>{{ g.label }} ({{ g.code }})</option>{% endfor %}
+          </select>
+          {% endif %}
           <input name="sort_order" type="number" min="0" max="9999" value="{{ o.sort_order }}" aria-label="Order">
           <input name="attributes" value="{% for k, v in o.attributes.items() %}{{ k }}={{ v }}{% if not loop.last %}; {% endif %}{% endfor %}" aria-label="Attributes">
           <button type="submit">Save</button>
@@ -43,14 +99,22 @@
   {% endfor %}
   </tbody>
 </table>
-<h3>Add an option</h3>
+<h3>Add a {{ noun | lower }}</h3>
 <form method="post" action="/admin/project-fields/{{ field.uuid }}/options" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Value <input name="value" value="{{ option_values.value }}" required></label>
-  <label>Label <input name="label" value="{{ option_values.label }}" required></label>
+  <label>{{ noun }} code <input name="value" value="{{ option_values.value }}" placeholder="WAHR" required></label>
+  <label>{{ noun }} display name <input name="label" value="{{ option_values.label }}" required></label>
+  {% if field.group_key %}
+  <label>{{ group_noun }}
+    <select name="group">
+      <option value="">(no {{ group_noun | lower }})</option>
+      {% for g in active_groups %}<option value="{{ g.code }}" {% if option_values.group == g.code %}selected{% endif %}>{{ g.label }} ({{ g.code }})</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
   <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ option_values.sort_order or 0 }}"></label>
-  <label>Attributes <input name="attributes" value="{{ option_values.attributes }}" placeholder="category=02_PODCASTS"></label>
-  <button type="submit">Add option</button>
+  <label>Attributes <input name="attributes" value="{{ option_values.attributes }}" placeholder="region=EU"></label>
+  <button type="submit">Add {{ noun | lower }}</button>
 </form>
 {% endif %}
 

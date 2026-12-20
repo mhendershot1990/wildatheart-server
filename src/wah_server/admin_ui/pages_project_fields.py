@@ -21,7 +21,7 @@ router = APIRouter(prefix="/project-fields")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 CREATE_FIELDS = ["key", "label", "field_type", "pattern", "sort_order"]
-EDIT_FIELDS = ["label", "pattern", "sort_order", "version"]
+EDIT_FIELDS = ["label", "pattern", "sort_order", "group_key", "group_label", "version"]
 
 
 def _from_form(post: UiPost, names: list[str]) -> dict[str, Any]:
@@ -29,8 +29,9 @@ def _from_form(post: UiPost, names: list[str]) -> dict[str, Any]:
     fields["required"] = checked(post.form, "required")
     if fields.get("pattern") == "":
         fields["pattern"] = None
-    if fields.get("sort_order") == "":
-        del fields["sort_order"]  # left empty: the default
+    for name in ("sort_order", "group_key", "group_label"):
+        if fields.get(name) == "":
+            del fields[name]  # left empty: the default, or unchanged
     return fields
 
 
@@ -55,9 +56,11 @@ def edit_page(
         "required": field.required,
         "pattern": field.pattern or "",
         "sort_order": str(field.sort_order),
+        "group_key": field.group_key or "",
+        "group_label": field.group_label or "",
         "version": str(field.version),
     }
-    full = {"field": field, "values": defaults, "option_values": {}, **context}
+    full = {"field": field, "values": defaults, "option_values": {}, "group_values": {}, **context}
     return render(request, "project_field_edit.html", me, full, status)
 
 

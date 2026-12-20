@@ -8,6 +8,9 @@ from wah_server.api.deps import if_match, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.schemas.project_fields import (
+    GroupCreate,
+    GroupOut,
+    GroupUpdate,
     OptionCreate,
     OptionOut,
     OptionUpdate,
@@ -15,7 +18,12 @@ from wah_server.schemas.project_fields import (
     ProjectFieldOut,
     ProjectFieldUpdate,
 )
-from wah_server.services import project_field_options, project_fields, project_variables
+from wah_server.services import (
+    project_field_groups,
+    project_field_options,
+    project_fields,
+    project_variables,
+)
 
 router = APIRouter(tags=["pipeline"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
@@ -72,6 +80,27 @@ def archive_option(uuid: str, principal: Manager, version: Version) -> OptionOut
     with transaction(write=True) as db:
         option = project_field_options.archive_option(db, principal.actor, uuid, version)
         return OptionOut.model_validate(option)
+
+
+@router.post("/project-fields/{uuid}/groups", response_model=GroupOut, status_code=201)
+def create_group(uuid: str, body: GroupCreate, principal: Manager) -> GroupOut:
+    with transaction(write=True) as db:
+        group = project_field_groups.create_group(db, principal.actor, uuid, body)
+        return GroupOut.model_validate(group)
+
+
+@router.patch("/project-field-groups/{uuid}", response_model=GroupOut)
+def update_group(uuid: str, body: GroupUpdate, principal: Manager, version: Version) -> GroupOut:
+    with transaction(write=True) as db:
+        group = project_field_groups.update_group(db, principal.actor, uuid, body, version)
+        return GroupOut.model_validate(group)
+
+
+@router.post("/project-field-groups/{uuid}/archive", response_model=GroupOut)
+def archive_group(uuid: str, principal: Manager, version: Version) -> GroupOut:
+    with transaction(write=True) as db:
+        group = project_field_groups.archive_group(db, principal.actor, uuid, version)
+        return GroupOut.model_validate(group)
 
 
 @router.get("/projects/{uuid}/variables", response_model=dict[str, Any])

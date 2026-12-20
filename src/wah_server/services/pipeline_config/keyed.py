@@ -16,7 +16,11 @@ from wah_server.auth.principal import Actor
 from wah_server.services import audit
 
 # Some columns are compared through a read-only property (a relation's key).
-READ_AS = {"storage_root": "storage_root_key", "asset_type": "asset_type_key"}
+READ_AS = {
+    "storage_root": "storage_root_key",
+    "asset_type": "asset_type_key",
+    "group": "group_code",
+}
 
 
 @dataclass

@@ -10,8 +10,17 @@ from wah_server.models import FieldType, ProjectField, ProjectFieldOption
 from wah_server.schemas.project_fields import OptionCreate, OptionUpdate
 from wah_server.services import audit
 from wah_server.services.common import ensure_version, get_by_uuid
+from wah_server.services.project_field_groups import find_group
 
-AUDITED_FIELDS = ["field_key", "value", "label", "sort_order", "attributes", "archived_at"]
+AUDITED_FIELDS = [
+    "field_key",
+    "value",
+    "label",
+    "sort_order",
+    "attributes",
+    "group_code",
+    "archived_at",
+]
 
 
 def create_option(
@@ -26,7 +35,9 @@ def create_option(
     )
     if db.scalar(taken) is not None:
         raise AppError(409, "option_value_taken", f"'{field.key}' already has '{data.value}'.")
-    option = ProjectFieldOption(**data.model_dump(), field=field)
+    _check_attributes(field, data.attributes)
+    group = find_group(field, data.group)
+    option = ProjectFieldOption(**data.model_dump(exclude={"group"}), field=field, group=group)
     db.add(option)
     db.flush()
     after = audit.snapshot(option, AUDITED_FIELDS)
@@ -41,7 +52,12 @@ def update_option(
     option = get_by_uuid(db, ProjectFieldOption, uuid)
     ensure_version(option, expected_version)
     before = audit.snapshot(option, AUDITED_FIELDS)
-    for name, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    if "group" in changes:
+        option.group = find_group(option.field, changes.pop("group"))
+    if "attributes" in changes:
+        _check_attributes(option.field, changes["attributes"])
+    for name, value in changes.items():
         setattr(option, name, value)
     db.flush()
     change = audit.diff(before, audit.snapshot(option, AUDITED_FIELDS))
@@ -63,3 +79,13 @@ def archive_option(
     change = audit.diff(before, audit.snapshot(option, AUDITED_FIELDS))
     audit.record(db, actor, "project_field_option.archive", option, change)
     return option
+
+
+def _check_attributes(field: ProjectField, attributes: dict[str, str]) -> None:
+    # {program.category} comes from the option's group, so an attribute can't shadow it.
+    if field.group_key and field.group_key in attributes:
+        raise AppError(
+            422,
+            "attribute_is_group",
+            f"'{field.group_key}' is {field.group_label or 'the group'}: pick it, don't type it.",
+        )

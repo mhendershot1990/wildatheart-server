@@ -9,10 +9,16 @@ from wah_server.errors import AppError
 from wah_server.models import PRIMARY_ROOT, ProjectField
 from wah_server.schemas.assets import AssetTypeUpdate
 from wah_server.schemas.pipeline import ProjectFieldConfig
-from wah_server.schemas.project_fields import OptionUpdate, ProjectFieldUpdate
+from wah_server.schemas.project_fields import (
+    GroupUpdate,
+    OptionUpdate,
+    ProjectFieldCreate,
+    ProjectFieldUpdate,
+)
 from wah_server.schemas.storage import StorageRootUpdate
 from wah_server.services import (
     asset_types,
+    project_field_groups,
     project_field_options,
     project_fields,
     storage_roots,
@@ -58,9 +64,9 @@ def field_section(db: Session, actor: Actor) -> Section:
     return Section(
         entity="project_field",
         rows=rows,
-        editable=["label", "required", "pattern", "sort_order"],
+        editable=["label", "required", "pattern", "sort_order", "group_key", "group_label"],
         create=lambda item: project_fields.create_field(
-            db, actor, item.model_copy(update={"options": []})
+            db, actor, ProjectFieldCreate(**item.model_dump(exclude={"groups", "options"}))
         ),
         update=lambda row, diff: project_fields.update_field(
             db, actor, row.uuid, ProjectFieldUpdate(**diff), None
@@ -88,11 +94,27 @@ def option_section(db: Session, actor: Actor, field: ProjectField) -> Section:
     return Section(
         entity="project_field_option",
         rows=rows,
-        editable=["label", "sort_order", "attributes"],
+        editable=["label", "sort_order", "attributes", "group"],
         create=lambda item: project_field_options.create_option(db, actor, field.uuid, item),
         update=lambda row, diff: project_field_options.update_option(
             db, actor, row.uuid, OptionUpdate(**diff), None
         ),
         archive=lambda row: project_field_options.archive_option(db, actor, row.uuid, None),
+        prefix=f"{field.key}.",
+    )
+
+
+def group_section(db: Session, actor: Actor, field: ProjectField) -> Section:
+    """One choice field's groups (e.g. program categories), by code."""
+    rows: dict[str, Any] = {g.code: g for g in field.groups}
+    return Section(
+        entity="project_field_group",
+        rows=rows,
+        editable=["label", "sort_order"],
+        create=lambda item: project_field_groups.create_group(db, actor, field.uuid, item),
+        update=lambda row, diff: project_field_groups.update_group(
+            db, actor, row.uuid, GroupUpdate(**diff), None
+        ),
+        archive=lambda row: project_field_groups.archive_group(db, actor, row.uuid, None),
         prefix=f"{field.key}.",
     )

@@ -1,7 +1,8 @@
 """Admin-defined project fields, their choice options, and each project's values.
 
-Nothing here knows what a field means: a "program" with a "category" attribute is data.
-Every field (and option attribute) becomes a path-template variable (dev-docs/02).
+Nothing here knows what a field means: a "program" whose options are grouped by "category"
+is data. Every field, option attribute and option group becomes a path-template variable
+(dev-docs/02).
 """
 
 from datetime import datetime
@@ -24,6 +25,10 @@ class ProjectField(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     required: Mapped[bool] = mapped_column(default=False)
     pattern: Mapped[str | None] = mapped_column(String(200))  # text fields only
     sort_order: Mapped[int] = mapped_column(default=0)
+    # Choice fields only: options can belong to one group from a defined list, e.g. a
+    # program's category. {<key>.<group_key>} is the chosen option's group code.
+    group_key: Mapped[str | None] = mapped_column(String(32))
+    group_label: Mapped[str | None] = mapped_column(String(100))
     archived_at: Mapped[datetime | None]
 
     options: Mapped[list[ProjectFieldOption]] = relationship(
@@ -31,6 +36,28 @@ class ProjectField(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
         lazy="selectin",
         order_by="(ProjectFieldOption.sort_order, ProjectFieldOption.value)",
     )
+    groups: Mapped[list[ProjectFieldGroup]] = relationship(
+        back_populates="field",
+        lazy="selectin",
+        order_by="(ProjectFieldGroup.sort_order, ProjectFieldGroup.code)",
+    )
+
+
+class ProjectFieldGroup(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
+    """One group of a choice field's options, e.g. the category `01_EVENTS` ("Events")."""
+
+    __tablename__ = "project_field_groups"
+    __table_args__ = (
+        UniqueConstraint("field_id", "code", name="uq_project_field_groups_field_code"),
+    )
+
+    field_id: Mapped[int] = mapped_column(ForeignKey("project_fields.id", ondelete="RESTRICT"))
+    code: Mapped[str] = mapped_column(String(64))  # permanent: it ends up in paths
+    label: Mapped[str] = mapped_column(String(100))
+    sort_order: Mapped[int] = mapped_column(default=0)
+    archived_at: Mapped[datetime | None]
+
+    field: Mapped[ProjectField] = relationship(back_populates="groups")
 
 
 class ProjectFieldOption(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -46,13 +73,29 @@ class ProjectFieldOption(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, B
     label: Mapped[str] = mapped_column(String(100))
     sort_order: Mapped[int] = mapped_column(default=0)
     attributes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("project_field_groups.id", ondelete="RESTRICT")
+    )
     archived_at: Mapped[datetime | None]
 
     field: Mapped[ProjectField] = relationship(back_populates="options")
+    group: Mapped[ProjectFieldGroup | None] = relationship(lazy="joined")
 
     @property
     def field_key(self) -> str:
         return self.field.key
+
+    @property
+    def group_code(self) -> str | None:
+        return self.group.code if self.group is not None else None
+
+    @property
+    def extras(self) -> dict[str, str]:
+        """The option's dotted template values: attributes, and its group under group_key."""
+        values = {name: str(value) for name, value in self.attributes.items()}
+        if self.group is not None and self.field.group_key:
+            values[self.field.group_key] = self.group.code
+        return values
 
 
 class ProjectFieldValue(IdMixin, TimestampMixin, Base):
