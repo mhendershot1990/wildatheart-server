@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Folder check{% endblock %}
+{% block content %}
+<h1>Folder check</h1>
+<p class="hint">New projects are filed by the <a href="/admin/path-profiles">project folder template</a> <code>{{ template }}</code>. Its first levels come from lists ({% for s in levels.segments %}<code>{{ s }}</code>{% if not loop.last %} / {% endif %}{% endfor %}), so every option gives a folder that should already be on the share. This compares them with what is really there. It only reads; nothing is created or moved.</p>
+
+{% if not levels.segments %}
+<p class="message notice">The project folder template doesn't start with a list field (such as <code>{program.category}/{program}</code>), so there is nothing fixed to check.</p>
+{% elif not roots %}
+<p class="message notice">This server mounts no drives, so it can't look. Set <code>WAH_SERVER_MOUNTS</code> (e.g. <code>{"primary": "/Volumes/Production"}</code>) and restart the server.</p>
+{% else %}
+<form method="get" action="/admin/folder-check" class="filters">
+  <label>Drive
+    <select name="root">
+      {% for r in roots %}<option value="{{ r.key }}" {% if r.key == chosen %}selected{% endif %}>{{ r.label }} ({{ r.key }})</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Check</button>
+</form>
+{% if not mount %}
+<p class="message notice">This server doesn't mount <code>{{ chosen }}</code>. Pick a drive above.</p>
+{% else %}
+<p class="hint">Looking in <code>{{ mount }}</code>.
+  <span class="ok">{{ counts["ok"] or 0 }} match</span>
+  {% for s in statuses %} · {{ counts[s] or 0 }} {{ s }}{% endfor %}
+</p>
+<ul class="hint">
+  <li><strong>spelled differently</strong>: a folder is there but its name doesn't match the option exactly. A new project would make a second folder next to it; fix the option or rename the folder.</li>
+  <li><strong>missing</strong>: no folder yet. It is made with the first project that needs it; fine for a new program, a typo otherwise.</li>
+  <li><strong>not used by any option</strong>: a folder no option leads to, e.g. an asset library, legacy material, or a program not in the list yet.</li>
+</ul>
+<table>
+  <thead><tr><th>Folder</th><th>Status</th><th>Options / note</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><code>{{ r.path }}</code></td>
+      <td>{% if r.status == "ok" %}<span class="ok">match</span>{% elif r.status == "not used by any option" %}<span class="hint">{{ r.status }}</span>{% else %}<span class="bad">{{ r.status }}</span>{% endif %}</td>
+      <td>{{ r.note }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

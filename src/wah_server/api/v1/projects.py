@@ -14,12 +14,14 @@ from wah_server.schemas.common import Page
 from wah_server.schemas.projects import (
     ProjectCreate,
     ProjectDetail,
+    ProjectFolderPreview,
+    ProjectFolderPreviewRequest,
     ProjectOut,
     ProjectUpdate,
     SkeletonCreated,
     SkeletonFolderOut,
 )
-from wah_server.services import projects, skeleton
+from wah_server.services import project_root, projects, skeleton
 from wah_server.services.common import PageRequest
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -43,6 +45,25 @@ def create_project(body: ProjectCreate, principal: Manager) -> ProjectOut:
         permissions.check(principal, "projects.root_path")
     with transaction(write=True) as db:
         return ProjectOut.model_validate(projects.create_project(db, principal.actor, body))
+
+
+@router.post("/folder-preview", response_model=ProjectFolderPreview)
+def preview_folder(body: ProjectFolderPreviewRequest, principal: Manager) -> ProjectFolderPreview:
+    """Where New project would put the folder with these values. Creates nothing."""
+    if body.root_path is not None:
+        permissions.check(principal, "projects.root_path")
+    with transaction(write=False) as db:
+        found = project_root.preview_project_folder(
+            db, body.code, body.name, body.fields, body.root_path
+        )
+        return ProjectFolderPreview(
+            storage_root=found.storage_root.key,
+            storage_root_label=found.storage_root.label,
+            root_path=found.root_path,
+            missing=found.missing,
+            problem=found.problem,
+            taken=found.taken,
+        )
 
 
 @router.get("/{uuid}", response_model=ProjectDetail)

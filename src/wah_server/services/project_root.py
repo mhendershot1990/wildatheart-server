@@ -4,6 +4,7 @@ The result is stored in `projects.root_path` once and never recomputed, so editi
 template or a project's field values later never moves an existing project.
 """
 
+from dataclasses import dataclass
 from datetime import UTC
 from typing import Any
 
@@ -12,9 +13,11 @@ from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import PathProfile, Project
+from wah_server.models import PathProfile, Project, StorageRoot
 from wah_server.models.assets import PROJECT_ROOT
 from wah_server.paths import UnsafePathError, normalize_relative_path
+from wah_server.schemas.project_fields import FieldValue
+from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_variables import check_used, project_values
 from wah_server.templates import fill, template_fields
 
@@ -61,3 +64,45 @@ def _filled(profile: PathProfile, values: dict[str, Any]) -> str:
         return normalize_relative_path(fill(profile.folder_template, values))
     except UnsafePathError as error:
         raise AppError(422, "invalid_variable", f"Project folder: {error}") from error
+
+
+@dataclass(frozen=True)
+class FolderPreview:
+    storage_root: StorageRoot
+    root_path: str | None  # None until every value the template needs is given
+    missing: list[str]
+    problem: str | None
+    taken: bool
+
+
+def preview_project_folder(
+    db: Session,
+    code: str | None,
+    name: str | None,
+    fields: dict[str, FieldValue],
+    manual_path: str | None,
+) -> FolderPreview:
+    """Where a project with these values would go, without creating anything."""
+    profile = project_root_profile(db)
+    root = profile.storage_root
+    try:
+        path = manual_path or _draft_path(db, profile, Project(code=code, name=name), fields)
+    except AppError as error:
+        missing = list(error.details.get("missing", []))
+        return FolderPreview(root, None, missing, None if missing else error.message, False)
+    return FolderPreview(root, path, [], None, _path_taken(db, root, path))
+
+
+def _draft_path(
+    db: Session, profile: PathProfile, project: Project, fields: dict[str, FieldValue]
+) -> str:
+    # A throwaway Project: never added to the session, and nothing may flush it.
+    with db.no_autoflush:
+        apply_values(db, project, dict(fields), creating=False)
+        values = {k: v for k, v in _values(project).items() if v not in (None, "")}
+        return _filled(profile, values)
+
+
+def _path_taken(db: Session, root: StorageRoot, path: str) -> bool:
+    stmt = select(Project.id).where(Project.storage_root_id == root.id, Project.root_path == path)
+    return db.scalar(stmt) is not None
