@@ -1,5 +1,10 @@
-"""Every test gets its own migrated SQLite database in a temp folder."""
+"""Every test gets its own migrated SQLite database in a temp folder.
 
+Migrating takes most of a test's setup, so each worker migrates one template database
+once and every test starts from a copy of that file.
+"""
+
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -20,16 +25,35 @@ from wah_server.services import asset_types, users
 PASSWORD = "correct-horse-battery-staple"
 
 
-@pytest.fixture(autouse=True)
-def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    monkeypatch.setenv("WAH_DB_PATH", str(tmp_path / "data" / "wah.db"))
-    monkeypatch.setenv("WAH_BACKUP_DIR", str(tmp_path / "nas" / "wah-db-backups"))
-    monkeypatch.setenv("WAH_BACKUP_STAGING_DIR", str(tmp_path / "data" / "backup-staging"))
+def _point_settings_at(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WAH_DB_PATH", str(folder / "data" / "wah.db"))
+    monkeypatch.setenv("WAH_BACKUP_DIR", str(folder / "nas" / "wah-db-backups"))
+    monkeypatch.setenv("WAH_BACKUP_STAGING_DIR", str(folder / "data" / "backup-staging"))
     monkeypatch.setenv("WAH_WATCHDOG_INTERVAL_S", "0")  # tests call run_watchdog directly
     get_settings.cache_clear()
     dispose_engine()
+
+
+@pytest.fixture(scope="session")
+def template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A database migrated to head once per worker; closed, so the .db file is complete."""
+    folder = tmp_path_factory.mktemp("template")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _point_settings_at(folder, monkeypatch)
+        upgrade_to_head()
+        dispose_engine()
+    get_settings.cache_clear()
+    return folder / "data" / "wah.db"
+
+
+@pytest.fixture(autouse=True)
+def isolated_db(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, template_db: Path
+) -> Iterator[Path]:
+    _point_settings_at(tmp_path, monkeypatch)
+    (tmp_path / "data").mkdir()
+    shutil.copy2(template_db, tmp_path / "data" / "wah.db")
     login_limiter.reset()
-    upgrade_to_head()
     yield tmp_path
     dispose_engine()
     get_settings.cache_clear()

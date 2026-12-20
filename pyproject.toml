@@ -38,6 +38,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.17.6",
 ]
 
@@ -46,7 +47,7 @@ required-version = "==0.13.9"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -n auto"  # parallel; -n0 for one process (e.g. a debugger)
 
 [tool.pyright]
 include = ["src", "tests", "scripts"]

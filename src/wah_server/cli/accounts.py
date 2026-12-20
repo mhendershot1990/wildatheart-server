@@ -3,6 +3,7 @@
 import argparse
 import getpass
 import sys
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -84,5 +85,15 @@ def serve(args: argparse.Namespace) -> int:
     if get_settings().env == "production":
         print("`serve` is for development; production runs under launchd.", file=sys.stderr)
         return 1
-    uvicorn.run("wah_server.app:create_app", factory=True, host="127.0.0.1", port=args.port)
+    # --reload restarts on any change under src/, including templates and CSS.
+    source = str(Path(__file__).resolve().parents[1])
+    uvicorn.run(
+        "wah_server.app:create_app",
+        factory=True,
+        host="127.0.0.1",
+        port=args.port,
+        reload=args.reload,
+        reload_dirs=[source] if args.reload else None,
+        reload_includes=["*.py", "*.html", "*.css"] if args.reload else None,
+    )
     return 0
