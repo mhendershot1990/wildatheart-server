@@ -88,7 +88,7 @@ def _active(field: ProjectField) -> list[Any]:
 
 
 def _option_values(field: ProjectField, option: Any) -> dict[str, Any]:
-    attributes = {f"{field.key}.{a}": str(v) for a, v in option.attributes.items()}
+    attributes = {f"{field.key}.{a}": v for a, v in option.extras.items()}
     return {field.key: option.value, f"{field.key}.label": option.label, **attributes}
 
 

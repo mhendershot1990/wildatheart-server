@@ -44,7 +44,15 @@ def _plain_attributes(attributes: dict[str, str]) -> dict[str, str]:
     return attributes
 
 
+def _group_key_free(key: str) -> str:
+    if key == "label":
+        raise ValueError("'label' is reserved: {field.label} is the option's label")
+    return key
+
+
 Pattern = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_compiles)]
+GroupKey = Annotated[str, Field(pattern=ATTRIBUTE_KEY), AfterValidator(_group_key_free)]
+GroupCode = Annotated[str, Field(pattern=OPTION_VALUE)]
 Attributes = Annotated[
     dict[Annotated[str, Field(pattern=ATTRIBUTE_KEY)], Annotated[str, Field(max_length=200)]],
     AfterValidator(_plain_attributes),
@@ -58,11 +66,17 @@ class ProjectFieldCreate(Strict):
     required: bool = False
     pattern: Pattern | None = Field(default=None, description="Text fields only (full match).")
     sort_order: int = Field(default=0, ge=0, le=9999)
+    group_key: GroupKey | None = Field(
+        default=None, description="Choice fields: options are grouped, e.g. `category`."
+    )
+    group_label: Label | None = Field(default=None, description="e.g. `Program category`.")
 
     @model_validator(mode="after")
     def _pattern_is_for_text(self) -> ProjectFieldCreate:
         if self.pattern is not None and self.field_type is not FieldType.TEXT:
             raise ValueError("only text fields can have a pattern")
+        if self.group_key is not None and self.field_type is not FieldType.CHOICE:
+            raise ValueError("only choice fields can group their options")
         return self
 
 
@@ -71,6 +85,30 @@ class ProjectFieldUpdate(Strict):
     required: Annotated[bool | None, NotNull] = None
     pattern: Pattern | None = None
     sort_order: Annotated[int | None, NotNull] = Field(default=None, ge=0, le=9999)
+    group_key: GroupKey | None = Field(default=None, description="Can be set once.")
+    group_label: Label | None = None
+
+
+class GroupCreate(Strict):
+    code: GroupCode = Field(description="Permanent: it ends up in paths, e.g. `01_EVENTS`.")
+    label: Label = Field(description="Display name, e.g. `Events`.")
+    sort_order: int = Field(default=0, ge=0, le=9999)
+
+
+class GroupUpdate(Strict):
+    label: Annotated[Label | None, NotNull] = None
+    sort_order: Annotated[int | None, NotNull] = Field(default=None, ge=0, le=9999)
+
+
+class GroupOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    uuid: str
+    code: str
+    label: str
+    sort_order: int
+    archived_at: dt.datetime | None
+    version: int
 
 
 class OptionCreate(Strict):
@@ -78,12 +116,14 @@ class OptionCreate(Strict):
     label: Label
     sort_order: int = Field(default=0, ge=0, le=9999)
     attributes: Attributes = Field(default_factory=dict)
+    group: GroupCode | None = Field(default=None, description="The code of one of its groups.")
 
 
 class OptionUpdate(Strict):
     label: Annotated[Label | None, NotNull] = None
     sort_order: Annotated[int | None, NotNull] = Field(default=None, ge=0, le=9999)
     attributes: Annotated[Attributes | None, NotNull] = None
+    group: GroupCode | None = Field(default=None, description="null removes it from its group.")
 
 
 class OptionOut(BaseModel):
@@ -94,6 +134,7 @@ class OptionOut(BaseModel):
     label: str
     sort_order: int
     attributes: dict[str, Any]
+    group: str | None = Field(validation_alias="group_code", description="Its group's code.")
     archived_at: dt.datetime | None
     version: int
 
@@ -108,6 +149,9 @@ class ProjectFieldOut(BaseModel):
     required: bool
     pattern: str | None
     sort_order: int
+    group_key: str | None
+    group_label: str | None
     archived_at: dt.datetime | None
     version: int
+    groups: list[GroupOut]
     options: list[OptionOut]

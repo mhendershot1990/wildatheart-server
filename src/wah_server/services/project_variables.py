@@ -1,7 +1,8 @@
 """A project's template variables: built-ins plus every custom field (dev-docs/02).
 
-`{program}` is a choice field's value, `{program.label}` its label and `{program.<attr>}`
-each attribute of the chosen option; a date field also gives `.year`, `.month`, `.day`.
+`{program}` is a choice field's value, `{program.label}` its label, `{program.<attr>}` each
+attribute of the chosen option and `{program.<group_key>}` (e.g. `{program.category}`) the
+code of its group; a date field also gives `.year`, `.month`, `.day`.
 """
 
 from datetime import date
@@ -30,6 +31,8 @@ def field_names(db: Session) -> frozenset[str]:
         if field.field_type is FieldType.CHOICE:
             names.add(f"{field.key}.label")
             attributes = {a for option in field.options for a in option.attributes}
+            if field.group_key:
+                attributes.add(field.group_key)
             names.update(f"{field.key}.{a}" for a in attributes)
     return frozenset(names)
 
@@ -86,6 +89,6 @@ def _field_values(stored: ProjectFieldValue) -> dict[str, Any]:
         parts = {"year": f"{day.year}", "month": f"{day.month:02}", "day": f"{day.day:02}"}
         return {key: stored.value, **{f"{key}.{p}": v for p, v in parts.items()}}
     if kind is FieldType.CHOICE and stored.option is not None:
-        attributes = {f"{key}.{a}": str(v) for a, v in stored.option.attributes.items()}
+        attributes = {f"{key}.{a}": v for a, v in stored.option.extras.items()}
         return {key: stored.value, f"{key}.label": stored.option.label, **attributes}
     return {key: stored.value}

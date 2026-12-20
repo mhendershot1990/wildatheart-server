@@ -52,6 +52,7 @@ def _field(row: ProjectField) -> Any:
             "label": o.label,
             "sort_order": o.sort_order,
             "attributes": dict(o.attributes),
+            "group": o.group_code,
         }
         for o in row.options
         if o.archived_at is None
@@ -63,6 +64,13 @@ def _field(row: ProjectField) -> Any:
         "required": row.required,
         "pattern": row.pattern,
         "sort_order": row.sort_order,
+        "group_key": row.group_key,
+        "group_label": row.group_label,
+        "groups": [
+            {"code": g.code, "label": g.label, "sort_order": g.sort_order}
+            for g in row.groups
+            if g.archived_at is None
+        ],
         "options": options,
     }
 

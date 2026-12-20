@@ -11,7 +11,17 @@ from wah_server.schemas.project_fields import ProjectFieldCreate, ProjectFieldUp
 from wah_server.services import audit
 from wah_server.services.common import ensure_version, get_by_uuid
 
-AUDITED_FIELDS = ["key", "label", "field_type", "required", "pattern", "sort_order", "archived_at"]
+AUDITED_FIELDS = [
+    "key",
+    "label",
+    "field_type",
+    "required",
+    "pattern",
+    "sort_order",
+    "group_key",
+    "group_label",
+    "archived_at",
+]
 
 
 def list_fields(db: Session, *, include_archived: bool = False) -> list[ProjectField]:
@@ -43,6 +53,7 @@ def update_field(
     changes = data.model_dump(exclude_unset=True)
     if changes.get("pattern") is not None and field.field_type is not FieldType.TEXT:
         raise AppError(422, "validation_failed", "Only text fields can have a pattern.")
+    _check_group_key(field, changes)
     before = audit.snapshot(field, AUDITED_FIELDS)
     for name, value in changes.items():
         setattr(field, name, value)
@@ -66,3 +77,17 @@ def archive_field(
     change = audit.diff(before, audit.snapshot(field, AUDITED_FIELDS))
     audit.record(db, actor, "project_field.archive", field, change)
     return field
+
+
+def _check_group_key(field: ProjectField, changes: dict[str, object]) -> None:
+    """The group key is set once (it is in templates) and only on choice fields."""
+    key = changes.get("group_key")
+    if key is None or key == field.group_key:
+        changes.pop("group_key", None)
+        return
+    if field.field_type is not FieldType.CHOICE:
+        raise AppError(422, "validation_failed", "Only choice fields can group their options.")
+    if field.group_key:
+        raise AppError(422, "group_key_permanent", f"The group key is '{field.group_key}'.")
+    if any(key in option.attributes for option in field.options):
+        raise AppError(422, "attribute_is_group", f"Some options have a '{key}' attribute.")

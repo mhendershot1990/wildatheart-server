@@ -141,6 +141,8 @@ def _field_meaning(field: ProjectField, name: str) -> str:
         return f"The label of the chosen {field.label}."
     if part in DATE_PARTS and field.field_type is FieldType.DATE:
         return f"The {part} of {field.label}."
+    if part == field.group_key:
+        return f"The {field.group_label or part} code of the chosen {field.label}."
     return f"The “{part}” attribute of the chosen {field.label}."
 
 
@@ -156,13 +158,17 @@ def _field_sample(field: ProjectField) -> dict[str, Any]:
     return {key: SAMPLE_TEXT}
 
 
+def _group(field: ProjectField) -> set[str]:
+    return {field.group_key} if field.group_key else set()
+
+
 def _choice_sample(field: ProjectField) -> dict[str, Any]:
     """The first option's value, label and attributes (every attribute any option has)."""
     key = field.key
     options = sorted(
         (o for o in field.options if o.archived_at is None), key=lambda o: o.sort_order
     )
-    names = sorted({a for option in field.options for a in option.attributes})
+    names = sorted({a for option in field.options for a in option.attributes} | _group(field))
     if not options:
         return {
             key: SAMPLE_TEXT,
@@ -170,5 +176,6 @@ def _choice_sample(field: ProjectField) -> dict[str, Any]:
             **dict.fromkeys((f"{key}.{a}" for a in names), SAMPLE_TEXT),
         }
     first = options[0]
-    attributes = {f"{key}.{a}": str(first.attributes.get(a, SAMPLE_TEXT)) for a in names}
+    extras = first.extras
+    attributes = {f"{key}.{a}": extras.get(a, SAMPLE_TEXT) for a in names}
     return {key: first.value, f"{key}.label": first.label, **attributes}

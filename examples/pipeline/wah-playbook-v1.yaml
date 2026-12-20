@@ -59,22 +59,33 @@ project_fields:
     field_type: choice
     required: true
     sort_order: 1
-    # `category` is the top-level folder: {program.category}.
-    # TODO (studio): confirm each program's category.
-    # 06_ASSET LIBRARY and 07_LEGACY-UNSORTED hold no programs' projects, so no option
-    # points at them.
+    # Each program sits in one category, the top-level folder: {program.category}.
+    # Categories are a defined list (picked per program, never typed), so a typo can't
+    # make a new top folder. 06_ASSET LIBRARY and 07_LEGACY-UNSORTED hold no programs'
+    # projects, so they aren't categories here.
+    group_key: category
+    group_label: Program category
+    groups:
+      - {code: 01_EVENTS, label: Events, sort_order: 1}
+      - {code: 02_PODCASTS, label: Podcasts, sort_order: 2}
+      - {code: 03_APPS, label: Apps, sort_order: 3}
+      - {code: 04_BOOKS-AUDIOBOOKS, label: Books & audiobooks, sort_order: 4}
+      - {code: 05_COMMUNICATIONS, label: Communications, sort_order: 5}
+    # value = the program code (in folder and file names, permanent);
+    # label = its display name (shown when choosing, can change any time).
+    # TODO (studio): confirm each program's category and give each its full name.
     options:
-      - {value: WAHR, label: WAHR, sort_order: 1, attributes: {category: 01_EVENTS}}
-      - {value: HCR, label: HCR, sort_order: 2, attributes: {category: 01_EVENTS}}
-      - {value: CAP, label: CAP, sort_order: 3, attributes: {category: 02_PODCASTS}}
-      - {value: BGS, label: BGS, sort_order: 4, attributes: {category: 02_PODCASTS}}
-      - {value: GS, label: GS, sort_order: 5, attributes: {category: 02_PODCASTS}}
-      - {value: SS, label: SS, sort_order: 6, attributes: {category: 02_PODCASTS}}
-      - {value: EJR, label: EJR, sort_order: 7, attributes: {category: 02_PODCASTS}}
-      - {value: TLOL, label: TLOL, sort_order: 8, attributes: {category: 02_PODCASTS}}
-      - {value: 4Q, label: 4Q, sort_order: 9, attributes: {category: 03_APPS}}
-      - {value: BAK, label: BAK, sort_order: 10, attributes: {category: 04_BOOKS-AUDIOBOOKS}}
-      - {value: WAH, label: WAH, sort_order: 11, attributes: {category: 05_COMMUNICATIONS}}
+      - {value: WAHR, label: WAHR, sort_order: 1, group: 01_EVENTS}
+      - {value: HCR, label: HCR, sort_order: 2, group: 01_EVENTS}
+      - {value: CAP, label: CAP, sort_order: 3, group: 02_PODCASTS}
+      - {value: BGS, label: BGS, sort_order: 4, group: 02_PODCASTS}
+      - {value: GS, label: GS, sort_order: 5, group: 02_PODCASTS}
+      - {value: SS, label: SS, sort_order: 6, group: 02_PODCASTS}
+      - {value: EJR, label: EJR, sort_order: 7, group: 02_PODCASTS}
+      - {value: TLOL, label: TLOL, sort_order: 8, group: 02_PODCASTS}
+      - {value: 4Q, label: 4Q, sort_order: 9, group: 03_APPS}
+      - {value: BAK, label: BAK, sort_order: 10, group: 04_BOOKS-AUDIOBOOKS}
+      - {value: WAH, label: WAH, sort_order: 11, group: 05_COMMUNICATIONS}
   - key: publish_date
     label: Publish date
     field_type: date

@@ -33,6 +33,7 @@ def parse_attributes(raw: str) -> dict[str, str]:
 def _option_fields(post: UiPost, names: list[str]) -> dict[str, Any]:
     fields: dict[str, Any] = values(post.form, names)
     fields["attributes"] = parse_attributes(text(post.form, "attributes", strip=False))
+    fields["group"] = text(post.form, "group") or None
     if fields.get("sort_order") == "":
         del fields["sort_order"]  # left empty: the default
     return fields
@@ -40,7 +41,7 @@ def _option_fields(post: UiPost, names: list[str]) -> dict[str, Any]:
 
 @router.post("")
 def create_option(request: Request, field_uuid: str, post: ManagerPost) -> HTMLResponse:
-    refill = values(post.form, ["value", "label", "sort_order", "attributes"])
+    refill = values(post.form, ["value", "label", "sort_order", "attributes", "group"])
     try:
         data = build(OptionCreate, _option_fields(post, ["value", "label", "sort_order"]))
         with transaction(write=True) as db:

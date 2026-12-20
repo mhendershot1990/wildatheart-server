@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from wah_server.schemas.assets import AssetTypeCreate, PathProfileCreate
 from wah_server.schemas.copy_rules import CopyRuleCreate
-from wah_server.schemas.project_fields import OptionCreate, ProjectFieldCreate
+from wah_server.schemas.project_fields import GroupCreate, OptionCreate, ProjectFieldCreate
 from wah_server.schemas.resolve_config import PresetCreate, RecipeCreate
 from wah_server.schemas.storage import StorageRootCreate
 from wah_server.schemas.users import Strict
@@ -18,6 +18,7 @@ FORMAT_VERSION = 1
 
 
 class ProjectFieldConfig(ProjectFieldCreate):
+    groups: list[GroupCreate] = Field(default_factory=list)
     options: list[OptionCreate] = Field(default_factory=list)
 
 
@@ -47,6 +48,9 @@ class PipelineConfig(Strict):
         }
         sections.update(
             {f"{f.key}.options": [o.value for o in f.options] for f in self.project_fields}
+        )
+        sections.update(
+            {f"{f.key}.groups": [g.code for g in f.groups] for f in self.project_fields}
         )
         for name, keys in sections.items():
             duplicates = sorted({k for k in keys if keys.count(k) > 1})
