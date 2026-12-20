@@ -45,7 +45,6 @@ def project_values(project: Project) -> dict[str, Any]:
     values: dict[str, Any] = {
         "project_code": project.code,
         "title": project.name,
-        "name": project.name,
         "year": created.year,
     }
     if project.root_path:

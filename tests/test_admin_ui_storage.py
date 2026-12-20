@@ -106,6 +106,6 @@ def test_folder_only_skeleton_profile_from_the_page(admin: TestClient) -> None:
     }
     added = post_form(admin, page, page, form)
     assert "Added docs." in added.text
-    assert "(skeleton)" in added.text
+    assert "made with every new project" in added.text
     named = post_form(admin, page, page, {**form, "key": "named", "filename_template": "{ext}"})
     assert named.status_code == 422, "file names need an asset type"
