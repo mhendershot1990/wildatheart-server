@@ -10,11 +10,15 @@ from collections import defaultdict
 from typing import NamedTuple
 
 from wah_server.models import FileRole
-from wah_server.services.clip_grouping.common import ClipGroup, ext, folder, parts
-
-FRAME_EXTENSIONS = frozenset(
-    {"exr", "dpx", "cin", "ari", "arx", "dng", "tif", "tiff", "png", "tga"}
+from wah_server.services.clip_grouping.common import (
+    DEFAULT_TYPES,
+    ClipGroup,
+    FileTypes,
+    ext,
+    folder,
+    parts,
 )
+
 ARRI_EXTENSIONS = frozenset({"ari", "arx"})
 MIN_FRAMES = 3  # fewer stay single files, as in wah-copyd
 DOTTED = re.compile(r"^(.+)[._]([0-9]+)$")  # name.0001 / name_0001: separator not in the base
@@ -59,10 +63,12 @@ def sequence_name(frame: str) -> str:
     return name or base
 
 
-def stills_sequences(paths: set[str]) -> tuple[list[ClipGroup], set[str]]:
+def stills_sequences(
+    paths: set[str], types: FileTypes = DEFAULT_TYPES
+) -> tuple[list[ClipGroup], set[str]]:
     """One clip per frame sequence (EXR, DPX, TIFF, DNG, …); its frames are essence."""
     clips = []
-    for frames in find_sequences(paths, FRAME_EXTENSIONS):
+    for frames in find_sequences(paths, types.frame):
         members = [(path, FileRole.ESSENCE) for path in frames]
         clips.append(ClipGroup(name=sequence_name(frames[0]), rule="sequence", members=members))
     return clips, set()

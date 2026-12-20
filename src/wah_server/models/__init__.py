@@ -31,6 +31,7 @@ from wah_server.models.enums import (
     SoftwareStatus,
     WorkstationOS,
 )
+from wah_server.models.file_types import FileTypeList
 from wah_server.models.identity import ApiKey, AuthSession, User, Workstation
 from wah_server.models.issues import OffloadIssue, TransferEvent
 from wah_server.models.media import Clip, FileCopy, MediaFile
@@ -84,6 +85,7 @@ __all__ = [
     "FieldType",
     "FileCopy",
     "FileRole",
+    "FileTypeList",
     "IssueKind",
     "JobItemRole",
     "JobItemStatus",

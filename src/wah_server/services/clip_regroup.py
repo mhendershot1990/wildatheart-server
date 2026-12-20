@@ -29,6 +29,7 @@ from wah_server.services.clip_grouping import RULE_VERSION, Grouping, group_file
 from wah_server.services.clip_metadata import rematch_records
 from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_clips
+from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_status import recompute_roll
 
 BATCH = 1000
@@ -58,11 +59,12 @@ def regroup_roll(db: Session, actor: Actor, roll_uuid: str) -> Regrouped:
         ).all()
     )
     old = {c.clip_name: c for c in db.scalars(select(Clip).where(Clip.roll_id == roll.id))}
-    grouping = group_files(sorted(files))
+    types = load_file_types(db)
+    grouping = group_files(sorted(files), types)
     kept = _kept(db, [c for name, c in old.items() if name not in _names(grouping)])
     if kept:
         held = {path for path, clip_id in files.items() if clip_id in {c.id for c in kept}}
-        grouping = group_files(sorted(set(files) - held))
+        grouping = group_files(sorted(set(files) - held), types)
     result = Regrouped(roll.name, grouping.card_format, len(old), 0)
     result.kept = sorted(c.clip_name for c in kept)
     clip_at = _attach(db, roll, grouping, old, result)
