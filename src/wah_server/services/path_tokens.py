@@ -55,6 +55,7 @@ _SHOOT = [
     ("session", "The shoot day's label (e.g. INTERVIEW); without one, its number as 01, 02 …"),
     ("day", "The shoot day's number: 1, 2, 3 … Write {day:02} for 01, 02."),
     ("day_date", "The shoot day's date, if one was entered (YYYY-MM-DD)."),
+    ("unit", "The shoot day's unit, e.g. Main or 2nd Unit (Main unless set)."),
     ("camera", "The camera label on the roll, e.g. A."),
     ("roll", "The card or roll name, e.g. A001."),
 ]

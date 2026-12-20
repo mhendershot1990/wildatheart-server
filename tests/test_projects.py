@@ -94,7 +94,6 @@ def test_api_key_without_projects_read_is_refused(client: TestClient, admin_head
         {"root_path": "/Volumes/WAH-MEDIA/Projects/X"},
         {"root_path": "Projects/../etc"},
         {"root_path": "C:\\Projects"},
-        {"destination_template": "Footage/{project}/{roll}"},
         {"destination_template": "../{roll}"},
         {"code": "bad code"},
         {"default_fps": "23.976"},
@@ -215,3 +214,14 @@ def test_detail_counts_rolls_by_status(client: TestClient, producer: H) -> None:
         "secured": 0,
         "has_issues": 0,
     }
+
+
+def test_a_project_offload_path_can_use_any_offload_token(client: TestClient, producer: H) -> None:
+    template = "Footage/{unit}/{session}/{camera}/{roll}"
+    body = {"code": "WAH-9", "name": "Nine", "destination_template": template}
+    created = client.post("/api/v1/projects", json=body, headers=producer)
+    assert created.status_code == 201, created.text
+    assert created.json()["destination_template"] == template
+    unknown = {**body, "code": "WAH-10", "destination_template": "Footage/{project}/{roll}"}
+    refused = client.post("/api/v1/projects", json=unknown, headers=producer).json()
+    assert refused["error"]["code"] == "invalid_template"

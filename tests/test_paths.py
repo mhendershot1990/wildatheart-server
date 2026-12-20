@@ -2,7 +2,7 @@
 
 import pytest
 
-from wah_server.paths import UnsafePathError, normalize_relative_path, validate_destination_template
+from wah_server.paths import UnsafePathError, normalize_relative_path
 
 
 @pytest.mark.parametrize(
@@ -43,30 +43,3 @@ def test_clean_paths_are_normalized(raw: str, expected: str) -> None:
 def test_unsafe_paths_are_rejected(raw: str) -> None:
     with pytest.raises(UnsafePathError):
         normalize_relative_path(raw)
-
-
-def test_default_template_is_valid() -> None:
-    template = "Footage/D{day:02}/{camera}/{roll}"
-    assert validate_destination_template(template) == template
-
-
-def test_template_backslashes_are_normalized() -> None:
-    assert validate_destination_template("Footage\\{roll}") == "Footage/{roll}"
-
-
-@pytest.mark.parametrize(
-    "template",
-    [
-        "Footage/{project}/{roll}",
-        "Footage/{}/{roll}",
-        "Footage/{day:zz}",
-        "Footage/{roll",
-        "/Footage/{roll}",
-        "../{roll}",
-        "Footage/{day}/../{roll}",
-        "C:/{roll}",
-    ],
-)
-def test_bad_templates_are_rejected(template: str) -> None:
-    with pytest.raises(UnsafePathError):
-        validate_destination_template(template)

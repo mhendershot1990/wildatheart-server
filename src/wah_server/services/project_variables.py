@@ -58,10 +58,14 @@ def project_values(project: Project) -> dict[str, Any]:
 
 
 def day_values(day: ShootDay | None) -> dict[str, Any]:
-    """{day}, {day_date} and {session} from a shoot day (session: its label, else `01`)."""
+    """{day}, {day_date}, {session} and {unit} from a shoot day (session: its label, else `01`)."""
     if day is None:
         return {}
-    values: dict[str, Any] = {"day": day.day_number, "session": day.label or f"{day.day_number:02}"}
+    values: dict[str, Any] = {
+        "day": day.day_number,
+        "session": day.label or f"{day.day_number:02}",
+        "unit": day.unit,
+    }
     if day.date is not None:
         values["day_date"] = day.date.isoformat()
     return values
