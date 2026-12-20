@@ -82,6 +82,8 @@ def get_project(uuid: str, _: Reader) -> ProjectDetail:
 def update_project(
     uuid: str, body: ProjectUpdate, principal: Manager, version: Version
 ) -> ProjectOut:
+    if body.root_path is not None:
+        permissions.check(principal, "projects.root_path")
     with transaction(write=True) as db:
         project = projects.update_project(db, principal.actor, uuid, body, version)
         return ProjectOut.model_validate(project)

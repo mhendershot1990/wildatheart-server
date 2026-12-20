@@ -15,6 +15,7 @@ from wah_server.services.common import PageRequest, ensure_version, get_by_uuid,
 from wah_server.services.path_profiles import effective_ocf_template, sync_project_ocf
 from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.project_refile import follows_template, refile, rename_code
 from wah_server.services.project_root import name_project_folder
 
 AUDITED_FIELDS = [
@@ -84,15 +85,19 @@ def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
 def update_project(
     db: Session, actor: Actor, uuid: str, data: ProjectUpdate, expected_version: int | None
 ) -> Project:
-    """Edit an active project's settings."""
+    """Edit an active project. Until it has files, its code can change and its folder follows."""
     project = get_by_uuid(db, Project, uuid)
     ensure_version(project, expected_version)
     ensure_active(project)
     before = audit.snapshot(project, AUDITED_FIELDS)
+    auto = follows_template(db, project)  # before the edit: was it the template's folder?
     changes = data.model_dump(exclude_unset=True)
+    rename_code(db, project, changes.pop("code", None))
     apply_values(db, project, changes.pop("fields", None) or {}, creating=False)
+    manual_path = changes.pop("root_path", None)
     for field, value in changes.items():
         setattr(project, field, value)
+    refile(db, project, manual_path, auto=auto)
     db.flush()
     # Raising required_copies will need recompute_* once files exist (phase 3).
     change = audit.diff(before, audit.snapshot(project, AUDITED_FIELDS))

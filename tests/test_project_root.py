@@ -60,9 +60,6 @@ def test_project_folder_from_fields_is_stored_once(
     year = new["created_at"][:4]
     assert new["root_path"] == f"02_PODCASTS/CAP/{year}/2026-03-01_CAP_Grace"
 
-    url = f"/api/v1/projects/{new['uuid']}"
-    client.patch(url, json={"fields": {"short_title": "Other"}}, headers=producer)
-    assert client.get(url, headers=producer).json()["root_path"] == new["root_path"]
     again = client.get(f"/api/v1/projects/{old['uuid']}", headers=producer).json()
     assert again["root_path"] == "Projects/OLD", "existing projects keep their folder"
 
