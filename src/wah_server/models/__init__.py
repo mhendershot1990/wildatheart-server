@@ -1,5 +1,8 @@
 """All models, imported here so Alembic and the app see the full schema."""
 
+from sqlalchemy import Exists, or_, select
+from sqlalchemy.orm import column_property
+
 from wah_server.models.assets import AssetType, PathProfile, ProjectAsset, ProjectAssetSource
 from wah_server.models.audit import AuditLog
 from wah_server.models.copy_rules import CopyRule
@@ -62,6 +65,15 @@ from wah_server.models.resolve_enums import (
 from wah_server.models.resolve_jobs import Proxy, ResolveJob, ResolveJobItem, WorkerCloudLoad
 from wah_server.models.software import SoftwareRelease
 from wah_server.models.storage import PRIMARY_ROOT, StorageRoot, WorkstationMount
+
+
+# A project "has files" once anything was offloaded or written into it; until then its code
+# and folder can still change (services/project_refile.py).
+def _any(model: type[Offload | Clip | ProjectAsset]) -> Exists:
+    return select(model.id).where(model.project_id == Project.id).correlate_except(model).exists()
+
+
+Project.has_files = column_property(or_(_any(Offload), _any(Clip), _any(ProjectAsset)))
 
 __all__ = [
     "PRIMARY_ROOT",

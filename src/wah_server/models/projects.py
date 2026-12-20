@@ -31,7 +31,8 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     status: Mapped[ProjectStatus] = mapped_column(
         str_enum(ProjectStatus), default=ProjectStatus.ACTIVE
     )
-    # The project folder, relative to its storage root. Stored once; never recomputed.
+    # The project folder, relative to its storage root. Stored, not recomputed: it follows
+    # the code and fields only until the project has files (services/project_refile.py).
     storage_root_id: Mapped[int] = mapped_column(
         ForeignKey("storage_roots.id", ondelete="RESTRICT")
     )
@@ -44,6 +45,9 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     archived_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
+
+    if TYPE_CHECKING:
+        has_files: Mapped[bool]  # column_property in models/__init__.py
 
     storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
     field_values: Mapped[list[ProjectFieldValue]] = relationship(

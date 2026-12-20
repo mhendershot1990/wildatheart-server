@@ -69,6 +69,14 @@ class ProjectFolderPreview(BaseModel):
 
 
 class ProjectUpdate(Strict):
+    code: Annotated[str | None, NotNull] = Field(
+        default=None, pattern=PROJECT_CODE, description="Until the project has files."
+    )
+    root_path: Annotated[RelativePath | None, NotNull] = Field(
+        default=None,
+        description="Admins only, until the project has files. Without it, the folder follows "
+        "the project_root template while the project has no files.",
+    )
     name: Annotated[str | None, NotNull] = Field(default=None, min_length=1, max_length=200)
     client: str | None = Field(default=None, max_length=200)
     default_fps: str | None = Field(default=None, pattern=FPS)
@@ -89,6 +97,7 @@ class ProjectOut(BaseModel):
     status: ProjectStatus
     storage_root_key: str
     root_path: str = Field(description="The project folder, relative to its storage root.")
+    has_files: bool = Field(description="Once true, the code and folder are fixed.")
     default_fps: str | None
     required_copies: int
     destination_template: str

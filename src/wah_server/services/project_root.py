@@ -1,7 +1,7 @@
 """Naming a new project's folder from the `project_root` profile (dev-docs/03 Project folder).
 
-The result is stored in `projects.root_path` once and never recomputed, so editing the
-template or a project's field values later never moves an existing project.
+The result is stored in `projects.root_path`. Editing the template never moves a project;
+editing its code or fields does only until it has files (project_refile.py).
 """
 
 from dataclasses import dataclass
@@ -32,6 +32,11 @@ def name_project_folder(db: Session, project: Project, manual_path: str | None) 
     project.root_path = _filled(profile, _values(project))
 
 
+def folder_from_template(db: Session, project: Project) -> str:
+    """Where the project_root template puts this project now (dated the day it was made)."""
+    return _filled(project_root_profile(db), _values(project))
+
+
 def project_root_profile(db: Session) -> PathProfile:
     """The global project_root profile (seeded; it can't be archived)."""
     stmt = select(PathProfile).where(
@@ -45,7 +50,8 @@ def project_root_profile(db: Session) -> PathProfile:
 
 def _values(project: Project) -> dict[str, Any]:
     values = project_values(project)
-    values["date"] = utcnow().astimezone(UTC).date().isoformat()
+    made = project.created_at or utcnow()  # {date}: the day the project was created
+    values["date"] = made.astimezone(UTC).date().isoformat()
     return values
 
 
