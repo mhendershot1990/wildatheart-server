@@ -47,6 +47,26 @@ class ProjectCreate(Strict):
     )
 
 
+class ProjectFolderPreviewRequest(Strict):
+    """The New project form so far: any part may still be empty."""
+
+    code: str | None = Field(default=None, max_length=32)
+    name: str | None = Field(default=None, max_length=200)
+    root_path: RelativePath | None = None
+    fields: dict[str, FieldValue] = Field(default_factory=dict)
+
+
+class ProjectFolderPreview(BaseModel):
+    storage_root: str = Field(description="Key of the drive the project folder is on.")
+    storage_root_label: str
+    root_path: str | None = Field(
+        description="The folder from the top of the drive; null until nothing is missing."
+    )
+    missing: list[str] = Field(description="Template values not given yet, e.g. program.")
+    problem: str | None = Field(description="Why these values can't make a folder, if so.")
+    taken: bool = Field(description="Another project already uses this folder.")
+
+
 class ProjectUpdate(Strict):
     name: Annotated[str | None, NotNull] = Field(default=None, min_length=1, max_length=200)
     client: str | None = Field(default=None, max_length=200)
