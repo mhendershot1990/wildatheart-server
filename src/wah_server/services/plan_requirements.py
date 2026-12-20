@@ -14,6 +14,7 @@ LABELS: dict[str, tuple[Source, str]] = {
     "day": ("shoot_day", "Shoot day"),
     "session": ("shoot_day", "Shoot day / session"),
     "day_date": ("shoot_day", "Shoot day with a date"),
+    "unit": ("shoot_day", "Shoot day unit"),
 }
 
 

@@ -10,16 +10,17 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from wah_server.models.enums import ProjectStatus, RollStatus
 from wah_server.models.projects import DEFAULT_UNIT
-from wah_server.paths import normalize_relative_path, validate_destination_template
+from wah_server.paths import normalize_relative_path
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.project_fields import FieldValue
 from wah_server.schemas.users import Strict
+from wah_server.templates import validate_folder_template
 
 RelativePath = Annotated[
     str, Field(min_length=1, max_length=500), AfterValidator(normalize_relative_path)
 ]
 DestinationTemplate = Annotated[
-    str, Field(min_length=1, max_length=500), AfterValidator(validate_destination_template)
+    str, Field(min_length=1, max_length=500), AfterValidator(validate_folder_template)
 ]
 PROJECT_CODE = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
 FPS = r"^[1-9][0-9]{0,5}(/[1-9][0-9]{0,5})?$"  # rational: 25, 24000/1001
