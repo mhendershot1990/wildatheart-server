@@ -3,18 +3,20 @@
 {% block content %}
 <p><a href="/admin/project-fields">← Project fields</a></p>
 <h1>{{ field.label }}</h1>
-<p class="hint">Key <code>{{ field.key }}</code> · {{ field.field_type.value }}{% if field.archived_at %} · archived {{ field.archived_at | when }}{% endif %}</p>
+<p class="hint">Token <code>{{ "{" }}{{ field.key }}{{ "}" }}</code> · {{ field.field_type.value }}{% if field.projects_using %} · used by {{ field.projects_using }} project{{ "s" if field.projects_using != 1 }}{% endif %}{% if field.archived_at %} · archived {{ field.archived_at | when }}{% endif %}</p>
 <form method="post" action="/admin/project-fields/{{ field.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
+  <label>Token <input name="key" value="{{ values.key }}" {% if field.projects_using %}readonly{% endif %} required>
+    <span class="hint">{% if field.projects_using %}🔒 Locked: projects use it.{% else %}Can change until a project uses it; saved templates are updated to match.{% endif %}</span></label>
   <label>Label <input name="label" value="{{ values.label }}" required></label>
   {% if field.field_type.value == "text" %}<label>Pattern <input name="pattern" value="{{ values.pattern }}"></label>{% endif %}
   <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ values.sort_order }}"></label>
   {% if field.field_type.value == "choice" %}
   <fieldset>
     <legend>Group the {{ field.label | lower }}s</legend>
-    <label>Group token <input name="group_key" value="{{ values.group_key }}" placeholder="category" {% if field.group_key %}readonly{% endif %}>
-      <span class="hint">e.g. <code>category</code> gives <code>{{ "{" }}{{ field.key }}.category{{ "}" }}</code>. Set once.</span></label>
+    <label>Group token <input name="group_key" value="{{ values.group_key }}" placeholder="category" {% if field.group_key and field.projects_using %}readonly{% endif %}>
+      <span class="hint">e.g. <code>category</code> gives <code>{{ "{" }}{{ field.key }}.category{{ "}" }}</code>. Can change until a project uses it.</span></label>
     <label>Group name <input name="group_label" value="{{ values.group_label }}" placeholder="{{ field.label }} category"></label>
   </fieldset>
   {% endif %}
@@ -27,15 +29,15 @@
 {% set group_noun = field.group_label or "Group" %}
 {% if field.group_key %}
 <h2>{{ group_noun }} list</h2>
-<p class="hint">Each {{ noun | lower }} belongs to one {{ group_noun | lower }}, picked from this list; <code>{{ "{" }}{{ field.key }}.{{ field.group_key }}{{ "}" }}</code> is its code (e.g. the top folder). Codes are permanent; display names can change any time.</p>
+<p class="hint">Each {{ noun | lower }} belongs to one {{ group_noun | lower }}, picked from this list; <code>{{ "{" }}{{ field.key }}.{{ field.group_key }}{{ "}" }}</code> is its code (e.g. the top folder). A code can change until a project uses it (🔒); display names can change any time.</p>
 <table>
   <thead><tr><th>{{ group_noun }} code</th><th>Display name, order</th><th></th></tr></thead>
   <tbody>
   {% for g in field.groups %}
     <tr>
-      <td><code>{{ g.code }}</code>{% if g.archived_at %} <span class="hint">archived</span>{% endif %}</td>
+      <td>{% if g.projects_using %}<code>{{ g.code }}</code> <span class="hint" title="Used by {{ g.projects_using }} project(s)">🔒</span>{% else %}<input name="code" value="{{ g.code }}" form="group-{{ g.uuid }}" aria-label="{{ group_noun }} code" size="18">{% endif %}{% if g.archived_at %} <span class="hint">archived</span>{% endif %}</td>
       <td>
-        <form method="post" action="/admin/project-fields/{{ field.uuid }}/groups/{{ g.uuid }}" class="inline">
+        <form method="post" action="/admin/project-fields/{{ field.uuid }}/groups/{{ g.uuid }}" class="inline" id="group-{{ g.uuid }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="version" value="{{ g.version }}">
           <input name="label" value="{{ g.label }}" aria-label="{{ group_noun }} display name" required>
@@ -65,16 +67,16 @@
 {% endif %}
 
 <h2>{{ noun }} list</h2>
-<p class="hint"><strong>{{ noun }} code</strong>: in folder and file names as <code>{{ "{" }}{{ field.key }}{{ "}" }}</code>; permanent. <strong>Display name</strong>: what people see when choosing; change it any time. Attributes are extra tokens: <code>region=EU</code> makes <code>{{ "{" }}{{ field.key }}.region{{ "}" }}</code> (separate several with <code>;</code>). Archive a {{ noun | lower }} to stop offering it.</p>
+<p class="hint"><strong>{{ noun }} code</strong>: in folder and file names as <code>{{ "{" }}{{ field.key }}{{ "}" }}</code>; can change until a project uses it (🔒). <strong>Display name</strong>: what people see when choosing; change it any time. Attributes are extra tokens: <code>region=EU</code> makes <code>{{ "{" }}{{ field.key }}.region{{ "}" }}</code> (separate several with <code>;</code>). Archive a {{ noun | lower }} to stop offering it.</p>
 {% set active_groups = field.groups | selectattr("archived_at", "none") | list %}
 <table>
   <thead><tr><th>{{ noun }} code</th><th>Display name, {% if field.group_key %}{{ group_noun | lower }}, {% endif %}order, attributes</th><th></th></tr></thead>
   <tbody>
   {% for o in field.options %}
     <tr>
-      <td><code>{{ o.value }}</code>{% if o.archived_at %} <span class="hint">archived</span>{% endif %}</td>
+      <td>{% if o.projects_using %}<code>{{ o.value }}</code> <span class="hint" title="Used by {{ o.projects_using }} project(s)">🔒</span>{% else %}<input name="value" value="{{ o.value }}" form="option-{{ o.uuid }}" aria-label="{{ noun }} code" size="12">{% endif %}{% if o.archived_at %} <span class="hint">archived</span>{% endif %}</td>
       <td>
-        <form method="post" action="/admin/project-fields/{{ field.uuid }}/options/{{ o.uuid }}" class="inline">
+        <form method="post" action="/admin/project-fields/{{ field.uuid }}/options/{{ o.uuid }}" class="inline" id="option-{{ o.uuid }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="version" value="{{ o.version }}">
           <input name="label" value="{{ o.label }}" aria-label="{{ noun }} display name" required>

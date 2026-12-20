@@ -76,10 +76,6 @@ def test_typos_and_shadowing_are_refused(client: TestClient, producer: H) -> Non
     assert client.post(url, json=body, headers=producer).json()["error"]["code"] == (
         "attribute_is_group"
     )
-    again = client.patch(
-        f"{FIELDS}/{field['uuid']}", json={"group_key": "kind"}, headers=producer
-    ).json()
-    assert again["error"]["code"] == "group_key_permanent"
 
 
 def test_playbook_imports_and_round_trips(client: TestClient) -> None:

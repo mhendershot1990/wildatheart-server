@@ -10,6 +10,7 @@ from wah_server.models import ProjectField, ProjectFieldGroup
 from wah_server.schemas.project_fields import GroupCreate, GroupUpdate
 from wah_server.services import audit
 from wah_server.services.common import ensure_version, get_by_uuid
+from wah_server.services.field_usage import ensure_unused
 
 AUDITED_FIELDS = ["code", "label", "sort_order", "archived_at"]
 
@@ -17,15 +18,11 @@ AUDITED_FIELDS = ["code", "label", "sort_order", "archived_at"]
 def create_group(
     db: Session, actor: Actor, field_uuid: str, data: GroupCreate
 ) -> ProjectFieldGroup:
-    """Add a group to a field that groups its options; its code is permanent."""
+    """Add a group to a field that groups its options; its code locks once a project uses it."""
     field = get_by_uuid(db, ProjectField, field_uuid)
     if not field.group_key:
         raise AppError(422, "field_not_grouped", f"'{field.key}' doesn't group its options.")
-    taken = select(ProjectFieldGroup.id).where(
-        ProjectFieldGroup.field_id == field.id, ProjectFieldGroup.code == data.code
-    )
-    if db.scalar(taken) is not None:
-        raise AppError(409, "group_code_taken", f"'{field.key}' already has '{data.code}'.")
+    _ensure_code_free(db, field, data.code)
     group = ProjectFieldGroup(**data.model_dump(), field=field)
     db.add(group)
     db.flush()
@@ -37,11 +34,17 @@ def create_group(
 def update_group(
     db: Session, actor: Actor, uuid: str, data: GroupUpdate, expected_version: int | None
 ) -> ProjectFieldGroup:
-    """Edit a group's display name or order. Its code, and so every path, stays."""
+    """Edit a group's display name or order, or its code while no project uses it."""
     group = get_by_uuid(db, ProjectFieldGroup, uuid)
     ensure_version(group, expected_version)
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("code", group.code) == group.code:
+        changes.pop("code", None)
+    else:
+        ensure_unused(group.projects_using, f"'{group.code}'")
+        _ensure_code_free(db, group.field, changes["code"])
     before = audit.snapshot(group, AUDITED_FIELDS)
-    for name, value in data.model_dump(exclude_unset=True).items():
+    for name, value in changes.items():
         setattr(group, name, value)
     db.flush()
     change = audit.diff(before, audit.snapshot(group, AUDITED_FIELDS))
@@ -74,3 +77,11 @@ def find_group(field: ProjectField, code: str | None) -> ProjectFieldGroup | Non
             return group
     label = field.group_label or "group"
     raise AppError(422, "unknown_group", f"'{field.key}' has no {label} '{code}'.", {"group": code})
+
+
+def _ensure_code_free(db: Session, field: ProjectField, code: str) -> None:
+    taken = select(ProjectFieldGroup.id).where(
+        ProjectFieldGroup.field_id == field.id, ProjectFieldGroup.code == code
+    )
+    if db.scalar(taken) is not None:
+        raise AppError(409, "group_code_taken", f"'{field.key}' already has '{code}'.")

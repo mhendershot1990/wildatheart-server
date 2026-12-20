@@ -6,10 +6,10 @@ is data. Every field, option attribute and option group becomes a path-template 
 """
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, ForeignKey, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import JSON, ForeignKey, String, UniqueConstraint, func, select
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
@@ -18,6 +18,8 @@ from wah_server.models.enums import FieldType
 
 class ProjectField(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "project_fields"
+    if TYPE_CHECKING:
+        projects_using: Mapped[int]  # column_property at the end of the module
 
     key: Mapped[str] = mapped_column(String(32), unique=True)
     label: Mapped[str] = mapped_column(String(100))
@@ -47,12 +49,14 @@ class ProjectFieldGroup(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Ba
     """One group of a choice field's options, e.g. the category `01_EVENTS` ("Events")."""
 
     __tablename__ = "project_field_groups"
+    if TYPE_CHECKING:
+        projects_using: Mapped[int]  # column_property at the end of the module
     __table_args__ = (
         UniqueConstraint("field_id", "code", name="uq_project_field_groups_field_code"),
     )
 
     field_id: Mapped[int] = mapped_column(ForeignKey("project_fields.id", ondelete="RESTRICT"))
-    code: Mapped[str] = mapped_column(String(64))  # permanent: it ends up in paths
+    code: Mapped[str] = mapped_column(String(64))  # in paths: editable until used
     label: Mapped[str] = mapped_column(String(100))
     sort_order: Mapped[int] = mapped_column(default=0)
     archived_at: Mapped[datetime | None]
@@ -64,6 +68,8 @@ class ProjectFieldOption(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, B
     """One choice of a `choice` field, with optional small key/value attributes."""
 
     __tablename__ = "project_field_options"
+    if TYPE_CHECKING:
+        projects_using: Mapped[int]  # column_property at the end of the module
     __table_args__ = (
         UniqueConstraint("field_id", "value", name="uq_project_field_options_field_value"),
     )
@@ -117,3 +123,25 @@ class ProjectFieldValue(IdMixin, TimestampMixin, Base):
 
     field: Mapped[ProjectField] = relationship(lazy="joined")
     option: Mapped[ProjectFieldOption | None] = relationship(lazy="joined")
+
+
+# How many projects use each, so codes and keys lock once a project depends on them.
+def _projects_using(*where: Any) -> Any:
+    return (
+        select(func.count(ProjectFieldValue.id)).where(*where).correlate_except(ProjectFieldValue)
+    ).scalar_subquery()
+
+
+ProjectField.projects_using = column_property(
+    _projects_using(ProjectFieldValue.field_id == ProjectField.id)
+)
+ProjectFieldOption.projects_using = column_property(
+    _projects_using(ProjectFieldValue.option_id == ProjectFieldOption.id)
+)
+ProjectFieldGroup.projects_using = column_property(
+    select(func.count(ProjectFieldValue.id))
+    .join(ProjectFieldOption, ProjectFieldOption.id == ProjectFieldValue.option_id)
+    .where(ProjectFieldOption.group_id == ProjectFieldGroup.id)
+    .correlate_except(ProjectFieldValue, ProjectFieldOption)
+    .scalar_subquery()
+)

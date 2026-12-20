@@ -21,7 +21,7 @@ router = APIRouter(prefix="/project-fields")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 CREATE_FIELDS = ["key", "label", "field_type", "pattern", "sort_order"]
-EDIT_FIELDS = ["label", "pattern", "sort_order", "group_key", "group_label", "version"]
+EDIT_FIELDS = ["key", "label", "pattern", "sort_order", "group_key", "group_label", "version"]
 
 
 def _from_form(post: UiPost, names: list[str]) -> dict[str, Any]:
@@ -29,7 +29,7 @@ def _from_form(post: UiPost, names: list[str]) -> dict[str, Any]:
     fields["required"] = checked(post.form, "required")
     if fields.get("pattern") == "":
         fields["pattern"] = None
-    for name in ("sort_order", "group_key", "group_label"):
+    for name in ("key", "sort_order", "group_key", "group_label"):
         if fields.get(name) == "":
             del fields[name]  # left empty: the default, or unchanged
     return fields
@@ -52,6 +52,7 @@ def edit_page(
     with transaction(write=False) as db:
         field = get_by_uuid(db, ProjectField, uuid)
     defaults = {
+        "key": field.key,
         "label": field.label,
         "required": field.required,
         "pattern": field.pattern or "",

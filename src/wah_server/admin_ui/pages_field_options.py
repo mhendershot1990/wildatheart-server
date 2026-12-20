@@ -34,8 +34,9 @@ def _option_fields(post: UiPost, names: list[str]) -> dict[str, Any]:
     fields: dict[str, Any] = values(post.form, names)
     fields["attributes"] = parse_attributes(text(post.form, "attributes", strip=False))
     fields["group"] = text(post.form, "group") or None
-    if fields.get("sort_order") == "":
-        del fields["sort_order"]  # left empty: the default
+    for name in ("value", "sort_order"):
+        if fields.get(name) == "":
+            del fields[name]  # left empty: unchanged, or the default
     return fields
 
 
@@ -55,7 +56,7 @@ def create_option(request: Request, field_uuid: str, post: ManagerPost) -> HTMLR
 @router.post("/{uuid}")
 def update_option(request: Request, field_uuid: str, uuid: str, post: ManagerPost) -> HTMLResponse:
     try:
-        fields = _option_fields(post, ["label", "sort_order", "version"])
+        fields = _option_fields(post, ["value", "label", "sort_order", "version"])
         version = record_version(fields.pop("version"))
         data = build(OptionUpdate, fields)
         with transaction(write=True) as db:
