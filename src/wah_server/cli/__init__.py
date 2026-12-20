@@ -38,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("serve", help="run the API locally for development")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--reload", action="store_true", help="restart when the code changes")
     p.set_defaults(run=accounts.serve)
     return parser
 
