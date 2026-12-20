@@ -10,11 +10,9 @@ from wah_server.models import ProfileScope
 from wah_server.models.assets import PROJECT_ROOT
 from wah_server.paths import UnsafePathError
 from wah_server.services.project_variables import allowed_names, field_names
-from wah_server.templates import OFFLOAD_FIELDS, check_known
+from wah_server.templates import OFFLOAD_FIELDS, ROOT_FIELDS, check_known
 
 OCF = "ocf"
-# What is known when a new project's folder is named: the project and today's date.
-ROOT_FIELDS = frozenset({"project_code", "title", "name", "year", "date"})
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,7 @@ CALLER_FIELDS = frozenset(
 # Filled in by the server from the request, never by the caller.
 REQUEST_FIELDS = frozenset({"user", "date", "asset_type", "version"})
 # Filled in by the server from the project record.
-PROJECT_FIELDS = frozenset({"project_code", "title", "name", "year", "project_path"})
+PROJECT_FIELDS = frozenset({"project_code", "title", "year", "project_path"})
 BUILTIN_FIELDS = CALLER_FIELDS | REQUEST_FIELDS | PROJECT_FIELDS
 # What an offload knows when it plans where a card goes (with the project's fields).
 OFFLOAD_FIELDS = PROJECT_FIELDS | {
@@ -35,12 +35,13 @@ OFFLOAD_FIELDS = PROJECT_FIELDS | {
     "date",
     "asset_type",
 }
+# What is known when a new project's folder is named: the project and today's date.
+ROOT_FIELDS = frozenset({"project_code", "title", "year", "date"})
 
 NAME = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$")
 SAMPLE_VALUES: dict[str, Any] = {
     "project_code": "WAH-001",
     "title": "Title",
-    "name": "Title",
     "year": 2026,
     "project_path": "Projects/WAH-001",
     "day": 1,

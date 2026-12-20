@@ -13,6 +13,13 @@ from wah_server.models import PRIMARY_ROOT, PathProfile, ProfileApp, ProfileScop
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
 from wah_server.services import asset_types, path_profiles, storage_roots
 from wah_server.services.common import get_by_uuid
+from wah_server.services.path_preview import (
+    ProfileDraft,
+    Samples,
+    load_samples,
+    preview_profile,
+)
+from wah_server.services.path_tokens import token_groups
 
 router = APIRouter(prefix="/path-profiles")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
@@ -27,6 +34,7 @@ TEMPLATE_FIELDS = [
     "scope",
 ]
 CREATE_FIELDS = ["key", "asset_type", *TEMPLATE_FIELDS]
+PREVIEW_ONLY = "Preview only: nothing was saved."
 
 
 def _clean(fields: dict[str, Any]) -> dict[str, Any]:
@@ -42,21 +50,63 @@ def _choices() -> dict[str, Any]:
     with transaction(write=False) as db:
         types = asset_types.list_asset_types(db)
         roots = storage_roots.list_roots(db)
+        tokens = token_groups(db)
+        samples = load_samples(db)
     return {
         "asset_types": types,
         "apps": list(ProfileApp),
         "roots": roots,
         "scopes": list(ProfileScope),
+        "token_groups": tokens,
+        "samples": samples,
     }
+
+
+def _draft(key: str, fields: dict[str, Any]) -> ProfileDraft:
+    """A form's values (saved, typed or partly missing) as something to preview."""
+    padding = str(fields.get("version_padding") or "")
+    return ProfileDraft(
+        key=key,
+        folder_template=fields.get("folder_template") or "",
+        filename_template=fields.get("filename_template") or "",
+        storage_root=fields.get("storage_root") or PRIMARY_ROOT,
+        scope=fields.get("scope") or ProfileScope.PROJECT.value,
+        app=fields.get("app") or ProfileApp.ANY.value,
+        version_padding=int(padding) if padding in {"1", "2", "3", "4", "5", "6"} else 3,
+    )
+
+
+def _row_example(profile: PathProfile, samples: Samples) -> str:
+    """One line for the list: the profile's full path with sample values."""
+    fields = {
+        "folder_template": profile.folder_template,
+        "filename_template": profile.filename_template,
+        "storage_root": profile.storage_root.key,
+        "scope": profile.scope.value,
+        "app": profile.app.value,
+        "version_padding": str(profile.version_padding),
+    }
+    preview = preview_profile(_draft(profile.key, fields), samples)
+    parts = [preview.project_folder, preview.folder, preview.filename]
+    return "/".join(p for p in parts if p)
+
+
+def _wants_preview(post: UiPost) -> bool:
+    return text(post.form, "intent") == "preview"
 
 
 def _list_page(
     request: Request, me: UiUser, context: dict[str, Any] | None = None, status: int = 200
 ) -> HTMLResponse:
+    choices = _choices()
     with transaction(write=False) as db:
         rows = path_profiles.list_global_profiles(db)
+        examples = {p.key: _row_example(p, choices["samples"]) for p in rows}
     defaults = {"version_padding": "3", "app": ProfileApp.ANY.value, "storage_root": PRIMARY_ROOT}
-    full = {"profiles": rows, "values": defaults, **_choices(), **(context or {})}
+    full = {"profiles": rows, "examples": examples, "values": defaults, **choices}
+    full.update(context or {})
+    if "preview_of" in full:
+        full["preview"] = preview_profile(full.pop("preview_of"), choices["samples"])
     return render(request, "path_profiles.html", me, full, status)
 
 
@@ -77,6 +127,7 @@ def _edit_page(
         "version": str(profile.version),
     }
     full = {"profile": profile, "values": defaults, **_choices(), **context}
+    full["preview"] = preview_profile(_draft(profile.key, full["values"]), full["samples"])
     return render(request, "path_profile_edit.html", me, full, status)
 
 
@@ -89,6 +140,10 @@ def list_profiles(request: Request, me: Manager) -> HTMLResponse:
 def create_profile(request: Request, post: ManagerPost) -> HTMLResponse:
     fields = _clean(values(post.form, CREATE_FIELDS))
     fields["create_on_project_start"] = checked(post.form, "create_on_project_start")
+    if _wants_preview(post):
+        context = {"values": fields, "notice": PREVIEW_ONLY}
+        context["preview_of"] = _draft(fields.get("key") or "", fields)
+        return _list_page(request, post.user, context)
     try:
         data = build(PathProfileCreate, fields)
         with transaction(write=True) as db:
@@ -107,6 +162,9 @@ def edit_profile(request: Request, uuid: str, me: Manager) -> HTMLResponse:
 def update_profile(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
     fields = _clean(values(post.form, [*TEMPLATE_FIELDS, "version"]))
     fields["create_on_project_start"] = checked(post.form, "create_on_project_start")
+    if _wants_preview(post):
+        context = {"values": {**fields, "version": text(post.form, "version")}}
+        return _edit_page(request, post.user, uuid, {**context, "notice": PREVIEW_ONLY})
     try:
         version = record_version(fields.pop("version"))
         data = build(PathProfileUpdate, fields)

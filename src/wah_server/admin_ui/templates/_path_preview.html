@@ -1,0 +1,19 @@
+{% if preview %}
+<section class="preview" aria-labelledby="preview-title">
+  <h2 id="preview-title">Result with sample values</h2>
+  <dl class="facts">
+    <dt>Drive</dt><dd>{{ preview.root_label }}</dd>
+    <dt>Project folder</dt><dd>{% if preview.project_folder %}<code>{{ preview.project_folder }}</code>{% else %}<span class="hint">none: this sits at the top of the drive</span>{% endif %}</dd>
+    <dt>Folders</dt><dd>{% if preview.folder %}<code>{{ preview.folder }}</code>{% else %}<span class="hint">—</span>{% endif %}</dd>
+    <dt>File name</dt><dd>{% if preview.filename %}<code>{{ preview.filename }}</code>{% else %}<span class="hint">each file keeps its own name</span>{% endif %}</dd>
+    <dt>Full path</dt><dd><code>{{ preview.root_label }}/{% if preview.project_folder %}{{ preview.project_folder }}/{% endif %}{{ preview.folder }}{% if preview.filename %}/{{ preview.filename }}{% endif %}</code></dd>
+  </dl>
+  {% if preview.problems %}<ul class="problems">{% for p in preview.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+  {% if preview.warnings %}<ul class="warnings">{% for w in preview.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+  {% if preview.used %}
+  <p class="hint">Sample values used:
+    {% for name, value in preview.used.items() %}<span class="pair"><code class="token">{{ "{" ~ name ~ "}" }}</code> = <code>{{ value }}</code></span>{% endfor %}
+  </p>
+  {% endif %}
+</section>
+{% endif %}
