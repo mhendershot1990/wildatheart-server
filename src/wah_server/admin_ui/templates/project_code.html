@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Project code{% endblock %}
+{% block content %}
+<h1>Project code</h1>
+<p class="hint">New project suggests a code from this template; the code can still be changed before the project is created. Leave it empty to type codes freely. Codes never change once a project has files.</p>
+<form method="post" action="/admin/project-code" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ saved.version }}">
+  <label>Template <input name="template" value="{{ draft }}" placeholder="{program}-{year}-{seq:03}" maxlength="200">
+    <span class="hint">Must use <code>{seq}</code> once: the next free number among codes that look the same around it (archived projects count).</span></label>
+  <div class="buttons">
+    <button type="submit" name="intent" value="preview" class="secondary">Preview</button>
+    <button type="submit" name="intent" value="save">Save</button>
+  </div>
+</form>
+<section class="preview" aria-labelledby="sample-title">
+  <h2 id="sample-title">Sample</h2>
+  {% if preview %}
+  <p>The template you typed gives <code>{{ preview }}</code> for the first project with these sample values.</p>
+  {% endif %}
+  {% if saved.template %}
+  <p>Saved: <code>{{ saved.template }}</code>{% if saved.sample %} gives <code>{{ saved.sample }}</code>{% else %} <span class="hint">no longer fills in: check the fields it uses</span>{% endif %}.</p>
+  {% else %}
+  <p class="hint">No template saved: codes are typed freely.</p>
+  {% endif %}
+</section>
+<section id="tokens">
+<h2>Tokens</h2>
+<table class="tokens">
+  <thead><tr><th>Token</th><th>What it is</th><th>Sample</th></tr></thead>
+  <tbody>
+    <tr><td><code class="token">{seq}</code></td><td>The next number. Pad it with a format: <code>{seq:03}</code> gives 001.</td><td><code>1</code></td></tr>
+    <tr><td><code class="token">{year}</code></td><td>This year.</td><td><code>{{ year }}</code></td></tr>
+    {% for name, example in samples.items() %}
+    <tr><td><code class="token">{{ "{" ~ name ~ "}" }}</code></td><td>A project field (Project fields page).</td><td><code>{{ example }}</code></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</section>
+{% endblock %}

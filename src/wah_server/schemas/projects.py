@@ -66,6 +66,11 @@ class ProjectFolderPreview(BaseModel):
     missing: list[str] = Field(description="Template values not given yet, e.g. program.")
     problem: str | None = Field(description="Why these values can't make a folder, if so.")
     taken: bool = Field(description="Another project already uses this folder.")
+    suggested_code: str | None = Field(
+        default=None,
+        description="The next code from the project code template; null without a template "
+        "or while a value it needs is missing. Only a suggestion: the code stays editable.",
+    )
 
 
 class ProjectUpdate(Strict):

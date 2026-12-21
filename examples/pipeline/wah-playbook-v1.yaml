@@ -240,3 +240,8 @@ job_recipes:
       - type: render
         preset: proxy_lucidlink
         per: clip
+
+# A suggestion, left off so codes stay typed freely: uncomment to have New project suggest
+# codes like CAP-2026-001 (the next number per program and year; the code stays editable).
+# settings:
+#   project_code_template: "{program}-{year}-{seq:03}"

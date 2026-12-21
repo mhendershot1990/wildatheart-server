@@ -1,5 +1,5 @@
 """The pipeline config file: asset types, storage roots, project fields, global path
-profiles, global copy rules, render presets and job recipes (dev-docs/04 Pipeline config
+profiles, global copy rules, render presets, job recipes and settings (dev-docs/04 Pipeline config
 import/export).
 
 Items reuse the API's create models, so a file is validated exactly like API calls.
@@ -22,6 +22,12 @@ class ProjectFieldConfig(ProjectFieldCreate):
     options: list[OptionCreate] = Field(default_factory=list)
 
 
+class PipelineSettings(Strict):
+    """Studio-wide settings; one left out (or null) is left as it is."""
+
+    project_code_template: str | None = Field(default=None, max_length=200)
+
+
 class PipelineConfig(Strict):
     """Each section is keyed: asset types, roots, fields and profiles by `key`, options by
     `value`, copy rules by `position`, presets and recipes by `key`."""
@@ -34,6 +40,7 @@ class PipelineConfig(Strict):
     copy_rules: list[CopyRuleCreate] = Field(default_factory=list)
     render_presets: list[PresetCreate] = Field(default_factory=list)
     job_recipes: list[RecipeCreate] = Field(default_factory=list)
+    settings: PipelineSettings | None = None
 
     @model_validator(mode="after")
     def _keys_are_unique(self) -> PipelineConfig:

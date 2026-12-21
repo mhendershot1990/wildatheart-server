@@ -63,6 +63,7 @@ def preview_folder(body: ProjectFolderPreviewRequest, principal: Manager) -> Pro
             missing=found.missing,
             problem=found.problem,
             taken=found.taken,
+            suggested_code=found.suggested_code,
         )
 
 

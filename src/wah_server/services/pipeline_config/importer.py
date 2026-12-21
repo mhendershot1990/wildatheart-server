@@ -14,7 +14,7 @@ from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
 from wah_server.models import FieldType
 from wah_server.schemas.pipeline import PipelineConfig, ProjectFieldConfig
-from wah_server.services import audit
+from wah_server.services import audit, project_code
 from wah_server.services.pipeline_config import catalog, paths, resolve
 from wah_server.services.pipeline_config.keyed import Section, archive_missing, sync
 
@@ -62,6 +62,7 @@ def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: 
     changes += _rules(run, config)
     changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
     changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
+    changes += _settings(run, config)
     summary = {"changes": len(changes), "archive_missing": archive}
     ref = audit.EntityRef("pipeline_config")
     audit.record(db, actor, "pipeline.import", ref, audit.Change(after=summary))
@@ -104,3 +105,12 @@ def _rules(run: _Run, config: PipelineConfig) -> list[str]:
     paths.replace_retargeted_rules(section, config.copy_rules)
     run.apply(section, [(str(rule.position), rule) for rule in config.copy_rules])
     return section.changes
+
+
+def _settings(run: _Run, config: PipelineConfig) -> list[str]:
+    wanted = config.settings.project_code_template if config.settings else None
+    current = project_code.code_template(run.db)
+    if wanted is None or wanted == current:
+        return []
+    project_code.set_code_template(run.db, run.actor, wanted, None)
+    return [f"update app_setting project_code_template: {current!r} → {wanted!r}"]
