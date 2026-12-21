@@ -3,7 +3,7 @@
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from tests.conftest import make_user
+from tests.conftest import login, make_user
 from tests.ui_helpers import csrf_from, ui_login
 from wah_server.db.engine import transaction
 from wah_server.models import FileRole, Role
@@ -56,3 +56,23 @@ def test_ignored_names_and_bad_entries(client: TestClient) -> None:
     assert group_files(["Cache/a.mov"], types).loose == {"Cache/a.mov": FileRole.SYSTEM}
     refused = _save(client, csrf, "audio", "wav, not/ok")
     assert "isn" in refused and "not/ok" in refused
+
+
+def test_api_returns_the_lists_and_reflects_edits(client: TestClient) -> None:
+    make_user("viewer", Role.VIEWER)
+    headers = login(client, "viewer")
+    defaults = client.get("/api/v1/file-types", headers=headers)
+    assert defaults.status_code == 200
+    assert defaults.json()["frame"] == sorted(DEFAULT_TYPES.frame)
+    assert set(defaults.json()) == {
+        "video",
+        "audio",
+        "still",
+        "frame",
+        "ignored_file",
+        "ignored_folder",
+    }
+    _save(client, _admin(client), "frame", "DPX, .exr jpg")
+    edited = client.get("/api/v1/file-types", headers=headers).json()
+    assert edited["frame"] == ["dpx", "exr", "jpg"]
+    assert client.get("/api/v1/file-types").status_code == 401
