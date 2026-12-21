@@ -5,12 +5,13 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from wah_server.models import AssetType, CopyRule, PathProfile, ProjectField, StorageRoot
-from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig
+from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig, PipelineSettings
 from wah_server.services import (
     asset_types,
     copy_rules,
     job_recipes,
     path_profiles,
+    project_code,
     project_fields,
     render_presets,
     storage_roots,
@@ -19,7 +20,7 @@ from wah_server.services.pipeline_config.resolve import export_preset, export_re
 
 
 def export_config(db: Session) -> PipelineConfig:
-    """Every active type, root, field (with options), global profile and rule, preset, recipe."""
+    """Every active type, root, field (with options), profile, rule, preset, recipe; settings."""
     return PipelineConfig(
         version=FORMAT_VERSION,
         asset_types=[_asset_type(t) for t in asset_types.list_asset_types(db)],
@@ -29,12 +30,18 @@ def export_config(db: Session) -> PipelineConfig:
         copy_rules=[_rule(r) for r in copy_rules.list_rules(db, None)],
         render_presets=[export_preset(p) for p in render_presets.list_presets(db)],
         job_recipes=[export_recipe(r) for r in job_recipes.list_recipes(db)],
+        settings=_settings(db),
     )
 
 
 def export_dict(db: Session) -> dict[str, Any]:
     """The export as plain data (enums as strings, unset optionals left out)."""
     return export_config(db).model_dump(mode="json", exclude_none=True)
+
+
+def _settings(db: Session) -> PipelineSettings | None:
+    template = project_code.code_template(db)
+    return PipelineSettings(project_code_template=template) if template else None
 
 
 def _asset_type(row: AssetType) -> Any:

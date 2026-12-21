@@ -1,0 +1,61 @@
+"""Project code: the template New project suggests codes from (dev-docs/02 app_settings)."""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+
+from wah_server.admin_ui.rendering import record_version, render, text
+from wah_server.admin_ui.session import UiPost, UiUser, form, page
+from wah_server.db.engine import transaction
+from wah_server.db.types import utcnow
+from wah_server.errors import AppError
+from wah_server.services import project_code
+from wah_server.services.path_tokens import field_samples
+
+router = APIRouter(prefix="/project-code")
+Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
+ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
+
+
+def _page(
+    request: Request, me: UiUser, context: dict[str, Any] | None = None, status: int = 200
+) -> HTMLResponse:
+    with transaction(write=False) as db:
+        saved = project_code.describe_template(db)
+        samples = field_samples(db)
+    full = {"saved": saved, "draft": saved.template or "", "samples": samples}
+    full["year"] = utcnow().year
+    full.update(context or {})
+    return render(request, "project_code.html", me, full, status)
+
+
+def _preview(draft: str) -> dict[str, Any]:
+    """The typed template's sample code, or why it would be refused; saves nothing."""
+    try:
+        with transaction(write=False) as db:
+            project_code.validate_code_template(db, draft)
+            sample = project_code.sample_code(db, draft)
+    except AppError as error:
+        return {"error": error, "draft": draft}
+    return {"draft": draft, "preview": sample, "notice": "Preview only: nothing was saved."}
+
+
+@router.get("")
+def show(request: Request, me: Manager) -> HTMLResponse:
+    return _page(request, me)
+
+
+@router.post("")
+def save(request: Request, post: ManagerPost) -> HTMLResponse:
+    draft = text(post.form, "template")
+    if text(post.form, "intent") == "preview" and draft:
+        return _page(request, post.user, _preview(draft))
+    try:
+        version = record_version(text(post.form, "version"))
+        with transaction(write=True) as db:
+            project_code.set_code_template(db, post.user.actor, draft, version or None)
+    except AppError as error:
+        return _page(request, post.user, {"error": error, "draft": draft}, error.status)
+    notice = "Saved." if draft else "Cleared: project codes are typed freely."
+    return _page(request, post.user, {"notice": notice})

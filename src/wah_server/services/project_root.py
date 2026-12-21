@@ -17,6 +17,7 @@ from wah_server.models import PathProfile, Project, StorageRoot
 from wah_server.models.assets import PROJECT_ROOT
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.project_fields import FieldValue
+from wah_server.services.project_code import suggest_code
 from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_variables import check_used, project_values
 from wah_server.templates import fill, template_fields
@@ -79,6 +80,7 @@ class FolderPreview:
     missing: list[str]
     problem: str | None
     taken: bool
+    suggested_code: str | None = None  # from the project code template, if one is set
 
 
 def preview_project_folder(
@@ -88,25 +90,26 @@ def preview_project_folder(
     fields: dict[str, FieldValue],
     manual_path: str | None,
 ) -> FolderPreview:
-    """Where a project with these values would go, without creating anything."""
+    """Where a project with these values would go, and its suggested code; creates nothing."""
     profile = project_root_profile(db)
     root = profile.storage_root
-    try:
-        path = manual_path or _draft_path(db, profile, Project(code=code, name=name), fields)
-    except AppError as error:
-        missing = list(error.details.get("missing", []))
-        return FolderPreview(root, None, missing, None if missing else error.message, False)
-    return FolderPreview(root, path, [], None, _path_taken(db, root, path))
-
-
-def _draft_path(
-    db: Session, profile: PathProfile, project: Project, fields: dict[str, FieldValue]
-) -> str:
+    suggested = None
     # A throwaway Project: never added to the session, and nothing may flush it.
     with db.no_autoflush:
-        apply_values(db, project, dict(fields), creating=False)
-        values = {k: v for k, v in _values(project).items() if v not in (None, "")}
-        return _filled(profile, values)
+        try:
+            values = _draft_values(db, Project(code=code, name=name), fields)
+            suggested = suggest_code(db, values)
+            path = manual_path or _filled(profile, values)
+        except AppError as error:
+            missing = list(error.details.get("missing", []))
+            problem = None if missing else error.message
+            return FolderPreview(root, None, missing, problem, False, suggested)
+    return FolderPreview(root, path, [], None, _path_taken(db, root, path), suggested)
+
+
+def _draft_values(db: Session, project: Project, fields: dict[str, FieldValue]) -> dict[str, Any]:
+    apply_values(db, project, dict(fields), creating=False)
+    return {k: v for k, v in _values(project).items() if v not in (None, "")}
 
 
 def _path_taken(db: Session, root: StorageRoot, path: str) -> bool:

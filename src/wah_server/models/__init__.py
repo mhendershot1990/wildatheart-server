@@ -3,6 +3,7 @@
 from sqlalchemy import Exists, or_, select
 from sqlalchemy.orm import column_property
 
+from wah_server.models.app_settings import AppSetting
 from wah_server.models.assets import AssetType, PathProfile, ProjectAsset, ProjectAssetSource
 from wah_server.models.audit import AuditLog
 from wah_server.models.copy_rules import CopyRule
@@ -80,6 +81,7 @@ __all__ = [
     "PRIMARY_ROOT",
     "ApiKey",
     "ApiKeyKind",
+    "AppSetting",
     "AssetStatus",
     "AssetType",
     "AudioMatch",
