@@ -161,7 +161,9 @@ class AssetOut(BaseModel):
 
     # A tool's file; null for card assets, whose files are in the detail.
     path_template_key: str | None
-    relative_path: str | None = None
+    relative_path: str | None = Field(
+        default=None, description="In the project folder; null when it is somewhere else."
+    )
     storage_root_key: str | None = None
     root_relative_path: str | None = None
     size_bytes: int | None = None

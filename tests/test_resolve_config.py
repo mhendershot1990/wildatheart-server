@@ -56,7 +56,7 @@ def test_preset_and_recipe_crud(client: TestClient, producer: H) -> None:
     assert recipe.status_code == 201, recipe.text
     steps = recipe.json()["steps"]
     assert steps[2]["mode"] == "timecode" and steps[2]["audio_sources"] == "all"
-    assert steps[3]["name"] == "{session}_{date}"
+    assert steps[3]["name"] == "{session}_{day_date}"
     url = f"/api/v1/job-recipes/{recipe.json()['uuid']}"
     edited = client.patch(url, json={"label": "Day"}, headers={**producer, "If-Match": "1"})
     assert edited.json()["label"] == "Day"
@@ -94,13 +94,13 @@ def test_recipe_steps_are_checked(
     assert message in response.text
 
 
-def test_unknown_preset_or_audio_type_is_refused(client: TestClient, producer: H) -> None:
+def test_unknown_or_unfit_preset_and_path_are_refused(client: TestClient, producer: H) -> None:
     unknown = client.post("/api/v1/job-recipes", json=RECIPE, headers=producer)
     assert unknown.json()["error"]["code"] == "unknown_render_preset"
-    bad_profile = client.post(
-        "/api/v1/render-presets", json={**PRESET, "path_template": "nope"}, headers=producer
-    )
-    assert bad_profile.json()["error"]["code"] == "unknown_path_template"
+    for key, code in (("nope", "unknown_path_template"), ("ocf", "wrong_path_type")):
+        body = {**PRESET, "path_template": key}
+        refused = client.post("/api/v1/render-presets", json=body, headers=producer)
+        assert refused.json()["error"]["code"] == code
 
 
 def test_preset_file_upload_and_download(client: TestClient, producer: H) -> None:

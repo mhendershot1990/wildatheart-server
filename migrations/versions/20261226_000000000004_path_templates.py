@@ -50,11 +50,14 @@ def upgrade() -> None:
     _rename_index("ix_assets_profile_folder", "ix_assets_template_folder", "path_template_id")
     with op.batch_alter_table("projects") as batch:
         batch.drop_column("destination_template")
+    _refile_outputs(lambda file: file.root_id == file.project_root_id)
     _choose_project_folder()
 
 
 def downgrade() -> None:
     op.execute("DELETE FROM config WHERE kind = 'app_setting' AND key = 'project_folder'")
+    inside = {i for i, _, body in _bodies("path_template") if body["folder"].startswith(IN_PROJECT)}
+    _refile_outputs(lambda file: file.template_id in inside or file.template_id is None, whole=True)
     with op.batch_alter_table("projects") as batch:
         batch.add_column(
             sa.Column(
@@ -138,7 +141,7 @@ def _to_profile(new: Body) -> Body:
         "asset_type": new["asset_type"],
         "folder_template": new["folder"].removeprefix(IN_PROJECT),
         "filename_template": name.replace(digits[0], "{version}") if digits else name,
-        "version_padding": int(digits[1]) if digits else 3,
+        "version_padding": int(digits[1]) if digits else 1 if "{version}" in (name or "") else 3,
         "app": "resolve" if new["type"] == "render" else "any",
         "storage_root": new["storage_root"],
         "scope": "project" if inside else "root",
@@ -189,6 +192,34 @@ def _rename_columns(old: str, new: str) -> None:
 def _rename_index(old: str, new: str, column: str) -> None:
     op.drop_index(old, table_name="assets")
     op.create_index(new, "assets", ["project_id", column, "folder"])
+
+
+def _refile_outputs(in_project: Callable[[Any], bool], *, whole: bool = False) -> None:
+    """Tools' files again relative to the project folder, so their versions keep counting.
+
+    One somewhere else has no such path; before, it had its whole path there (`whole`)."""
+    files = op.get_bind().execute(
+        sa.text(
+            "SELECT f.id, f.asset_id, f.path, f.storage_root_id AS root_id, p.root_path,"
+            " p.storage_root_id AS project_root_id, a.path_template_id AS template_id"
+            " FROM asset_files f JOIN assets a ON a.id = f.asset_id"
+            " JOIN projects p ON p.id = f.project_id"
+            " WHERE f.offload_id IS NULL AND f.path IS NOT NULL"
+        )
+    )
+    for file in files.fetchall():
+        inside = in_project(file) and file.path.startswith(f"{file.root_path}/")
+        relative = file.path.removeprefix(f"{file.root_path}/") if inside else file.path
+        op.execute(
+            sa.text("UPDATE asset_files SET relative_path = :path WHERE id = :id").bindparams(
+                path=relative if inside or whole else None, id=file.id
+            )
+        )
+        op.execute(
+            sa.text("UPDATE assets SET folder = :folder WHERE id = :id").bindparams(
+                folder=relative.rpartition("/")[0], id=file.asset_id
+            )
+        )
 
 
 def _choose_project_folder() -> None:

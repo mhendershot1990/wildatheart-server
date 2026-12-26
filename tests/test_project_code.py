@@ -129,7 +129,7 @@ def test_pipeline_config_round_trip(client: TestClient, producer: H) -> None:
     assert changes == [f"update app_setting project_code_template: None → '{TEMPLATE}'"]
     with transaction(write=False) as db:
         exported = export_dict(db)
-    assert exported["settings"] == {"project_code_template": TEMPLATE}
+    assert exported["settings"]["project_code_template"] == TEMPLATE
     again = PipelineConfig.model_validate(exported)
     assert run_import(actor, again, dry_run=False, archive=False) == []
     assert _suggested(client, producer, program="CAP") == f"CAP-{YEAR}-001"

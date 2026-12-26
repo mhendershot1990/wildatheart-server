@@ -22,6 +22,16 @@ def viewer(client: TestClient) -> H:
     return login(client, "vic")
 
 
+EXPORT = {
+    "key": "export",
+    "label": "Exports",
+    "type": "render",
+    "asset_type": "edit",
+    "folder": "{project_path}/Exports",
+    "file_name": "{timeline}.{ext}",
+}
+
+
 def _keys(rows: list[dict]) -> list[str]:
     return [row["key"] for row in rows]
 
@@ -68,7 +78,8 @@ def test_create_edit_archive_asset_type(client: TestClient, producer: H, viewer:
     all_types = client.get("/api/v1/asset-types?archived=true", headers=viewer).json()
     assert "sfx" in _keys(all_types)
 
-    path_template = {"key": "sfx", "label": "SFX", "asset_type": "sfx", "folder": "Audio/SFX"}
+    path_template = {"key": "sfx", "label": "SFX", "type": "copy", "asset_type": "sfx"}
+    path_template["folder"] = "{project_path}/Audio/SFX"
     refused = client.post("/api/v1/path-templates", json=path_template, headers=producer)
     assert refused.json()["error"]["code"] == "asset_type_archived"
 
@@ -76,14 +87,16 @@ def test_create_edit_archive_asset_type(client: TestClient, producer: H, viewer:
 # MARK: path templates
 
 
-def test_global_profiles_are_seeded(client: TestClient, viewer: H) -> None:
+def test_studio_path_templates_are_seeded(client: TestClient, viewer: H) -> None:
     rows = client.get("/api/v1/path-templates", headers=viewer).json()
     assert _keys(rows) == ["ocf", "project_root", "proxy"]
-    assert rows[0]["folder"] == "Footage/D{day:02}/{camera}/{roll}"
-    assert rows[0]["asset_type_key"] == "ocf"
+    assert [(r["type"], r["asset_type_key"]) for r in rows] == [
+        ("copy", "ocf"),
+        ("folder", None),
+        ("render", "proxy"),
+    ]
+    assert rows[0]["folder"] == "{project_path}/Footage/D{day:02}/{camera}/{roll}"
     assert rows[1]["folder"] == "Projects/{project_code}"
-    assert rows[1]["scope"] == "root"
-    assert rows[1]["asset_type_key"] is None
 
 
 @pytest.mark.parametrize(
@@ -97,12 +110,31 @@ def test_global_profiles_are_seeded(client: TestClient, viewer: H) -> None:
     ],
 )
 def test_invalid_templates_are_422(client: TestClient, producer: H, field: str, value: str) -> None:
-    body = {"key": "bad", "label": "Bad", "asset_type": "edit", "folder": "Exports"}
-    response = client.post("/api/v1/path-templates", json={**body, field: value}, headers=producer)
+    response = client.post(
+        "/api/v1/path-templates", json={**EXPORT, field: value}, headers=producer
+    )
     assert response.status_code == 422, response.text
 
 
-def test_project_override_replaces_global_profile(client: TestClient, producer: H) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"type": "copy"},  # with a file name
+        {"type": "folder", "file_name": None},  # with an asset type
+        {"asset_type": None},  # a render without one
+    ],
+)
+def test_the_type_decides_what_a_template_has(
+    client: TestClient, producer: H, change: dict[str, str | None]
+) -> None:
+    sent = {**EXPORT, **change}
+    refused = client.post("/api/v1/path-templates", json=sent, headers=producer)
+    assert refused.json()["error"]["code"] == "validation_failed"
+    created = client.post("/api/v1/path-templates", json=EXPORT, headers=producer)
+    assert created.status_code == 201, created.text
+
+
+def test_a_projects_own_template_replaces_the_studio_one(client: TestClient, producer: H) -> None:
     project = client.post(
         "/api/v1/projects", json={"code": "WAH-1", "name": "One"}, headers=producer
     ).json()
@@ -110,51 +142,24 @@ def test_project_override_replaces_global_profile(client: TestClient, producer: 
     body = {
         "key": "proxy",
         "label": "Proxies",
+        "type": "render",
         "asset_type": "proxy",
-        "folder": "Editorial/Proxies/{roll}",
+        "folder": "{project_path}/Editorial/Proxies/{roll}",
     }
+    copied = client.post(url, json={**body, "type": "copy"}, headers=producer)
+    assert copied.json()["error"]["code"] == "wrong_path_type"
+    own = {**body, "key": "mine"}
+    assert client.post(url, json=own, headers=producer).status_code == 201
+    studio = {**own, "type": "copy"}
+    refused = client.post("/api/v1/path-templates", json=studio, headers=producer)
+    assert refused.json()["error"]["code"] == "wrong_path_type"
     assert client.post(url, json=body, headers=producer).status_code == 201
     again = client.post(url, json=body, headers=producer)
     assert again.json()["error"]["code"] == "path_template_key_taken"
 
     effective = {p["key"]: p for p in client.get(url, headers=producer).json()}
-    assert effective["proxy"]["folder"] == "Editorial/Proxies/{roll}"
+    assert effective["proxy"]["folder"] == body["folder"]
     assert effective["proxy"]["project_uuid"] == project["uuid"]
-    assert effective["ocf"]["project_uuid"] is None  # still the global one
-    launcher_only = client.get(url + "?app=resolve", headers=producer).json()
-    assert "ocf" not in _keys(launcher_only)  # ocf is a launcher path template
-
-
-def test_destination_template_and_ocf_profile_stay_in_sync(client: TestClient, producer: H) -> None:
-    body = {"code": "WAH-2", "name": "Two", "destination_template": "Rushes/{camera}/{roll}"}
-    project = client.post("/api/v1/projects", json=body, headers=producer).json()
-    url = f"/api/v1/projects/{project['uuid']}/path-templates"
-    ocf = next(p for p in client.get(url, headers=producer).json() if p["key"] == "ocf")
-    assert ocf["project_uuid"] == project["uuid"]
-    assert ocf["folder"] == "Rushes/{camera}/{roll}"
-
-    patch = {"destination_template": "Rushes/D{day:02}/{roll}"}
-    client.patch(f"/api/v1/projects/{project['uuid']}", json=patch, headers=producer)
-    ocf = next(p for p in client.get(url, headers=producer).json() if p["key"] == "ocf")
-    assert ocf["folder"] == "Rushes/D{day:02}/{roll}"
-
-    edit = {"folder": "Cards/{roll}"}
-    updated = client.patch(f"/api/v1/path-templates/{ocf['uuid']}", json=edit, headers=producer)
-    assert updated.status_code == 200, updated.text
-    detail = client.get(f"/api/v1/projects/{project['uuid']}", headers=producer).json()
-    assert detail["destination_template"] == "Cards/{roll}"
-
-    # ocf path templates may only use what an offload knows.
-    bad = client.patch(
-        f"/api/v1/path-templates/{ocf['uuid']}",
-        json={"folder": "Cards/{timeline}"},
-        headers=producer,
-    )
-    assert bad.status_code == 422
-
-
-def test_global_system_profiles_cannot_be_archived(client: TestClient, producer: H) -> None:
-    rows = client.get("/api/v1/path-templates", headers=producer).json()
-    for row in rows:
-        response = client.post(f"/api/v1/path-templates/{row['uuid']}/archive", headers=producer)
-        assert response.json()["error"]["code"] == "system_profile"
+    assert effective["ocf"]["project_uuid"] is None  # still the studio one
+    renders = client.get(url + "?type=render", headers=producer).json()
+    assert _keys(renders) == ["mine", "proxy"]

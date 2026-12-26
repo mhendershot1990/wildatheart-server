@@ -132,12 +132,13 @@ def test_archived_options_cannot_be_chosen(client: TestClient, producer: H, prog
     assert edited.json()["attributes"] == {"category": "09_X"}
 
 
-PROFILE = {
+EPISODES = {
     "key": "episode_master",
     "label": "Episode masters",
+    "type": "render",
     "asset_type": "proxy",
-    "folder": "{program.category}/{program}/{publish_date.year}/{short_title}",
-    "file_name": "{program}_{episode:03}_{publish_date.month}_v{version}.{ext}",
+    "folder": "{project_path}/{program.category}/{program}/{publish_date.year}/{short_title}",
+    "file_name": "{program}_{episode:03}_{publish_date.month}_v{version:03}.{ext}",
 }
 
 
@@ -150,10 +151,10 @@ def _resolve(client: TestClient, headers: H, project: dict, **variables: object)
 def test_fields_and_attributes_fill_templates(
     client: TestClient, producer: H, program: dict
 ) -> None:
-    unknown = {**PROFILE, "key": "bad", "folder": "{program.region}"}
+    unknown = {**EPISODES, "key": "bad", "folder": "{program.region}"}
     response = client.post("/api/v1/path-templates", json=unknown, headers=producer)
     assert response.json()["error"]["code"] == "invalid_template"
-    assert client.post("/api/v1/path-templates", json=PROFILE, headers=producer).status_code == 201
+    assert client.post("/api/v1/path-templates", json=EPISODES, headers=producer).status_code == 201
 
     values = {"program": "CAP", "publish_date": "2026-03-01", "episode": 7, "short_title": "Hi"}
     project = create_project(client, producer, **values).json()
@@ -175,7 +176,7 @@ def test_fields_and_attributes_fill_templates(
 
 
 def test_missing_and_unsafe_field_values(client: TestClient, producer: H, program: dict) -> None:
-    client.post("/api/v1/path-templates", json=PROFILE, headers=producer)
+    client.post("/api/v1/path-templates", json=EPISODES, headers=producer)
     project = create_project(client, producer, program="CAP").json()
     missing = _resolve(client, producer, project, ext="mov").json()
     assert missing["error"]["code"] == "missing_variables"
@@ -186,7 +187,7 @@ def test_missing_and_unsafe_field_values(client: TestClient, producer: H, progra
         "short_title",
     ]
 
-    titled = {**PROFILE, "key": "titled", "folder": "{title}", "file_name": None}
+    titled = {**EPISODES, "key": "titled", "folder": "{project_path}/{title}", "file_name": None}
     client.post("/api/v1/path-templates", json=titled, headers=producer)
     slashed = client.post(
         "/api/v1/projects",
@@ -208,12 +209,11 @@ def test_offloads_fill_session_and_project_fields(client: TestClient, admin_head
     ocf = {
         "key": "ocf",
         "label": "Originals",
+        "type": "copy",
         "asset_type": "ocf",
-        "folder": "{show.category}/VIDEO/{session}/{camera}",
+        "folder": "{project_path}/{show.category}/VIDEO/{session}/{camera}",
     }
     assert client.post(f"{base}/path-templates", json=ocf, headers=producer).status_code == 201
-    project = client.get(base, headers=producer).json()
-    assert project["destination_template"] == ocf["folder"], "kept in step"
 
     committed = register(client, setup)
     url = f"/api/v1/offloads/{committed['offload']['uuid']}/plan"

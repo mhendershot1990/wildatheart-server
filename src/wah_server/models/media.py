@@ -189,7 +189,7 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     filename: Mapped[str] = mapped_column(String(300))
     extension: Mapped[str] = mapped_column(String(32))
     role: Mapped[FileRole] = mapped_column(str_enum(FileRole))
-    # Where the file goes in the project folder (null for skipped files and for copies).
+    # Where the file goes in the project folder (null: skipped, a copy, or written elsewhere).
     relative_path: Mapped[str | None] = mapped_column(String(1000))
     size_bytes: Mapped[int | None]
     checksum_algo: Mapped[str | None] = mapped_column(String(16))
