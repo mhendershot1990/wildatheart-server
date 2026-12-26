@@ -4,12 +4,13 @@ What earlier attempts verified stays recorded. If the new attempt is withdrawn b
 anything was copied, the offload goes back to how the last finished attempt left it.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
+from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
@@ -18,6 +19,7 @@ from wah_server.models import (
     OffloadDestination,
     OffloadLayout,
     OffloadStatus,
+    Workstation,
 )
 from wah_server.services import event_feed
 from wah_server.services.issues import auto_clear
@@ -26,6 +28,9 @@ from wah_server.services.staged_manifest import discard_manifest
 
 S = OffloadStatus
 SETTLED = {S.COMPLETED, S.COMPLETED_WITH_WARNINGS, S.FAILED, S.CANCELED}
+# Being set up on one workstation; another can take over once it has gone quiet this long.
+SETTING_UP = {S.REGISTERING, S.PENDING}
+HELD_FOR = timedelta(minutes=30)
 COPYING_NOW = {S.QUEUED, S.COPYING, S.SUSPENDED, S.RECONCILING}
 TIMES = ("committed_at", "started_at", "completed_at", "last_event_at")
 KEPT = (
@@ -54,8 +59,9 @@ CLEARED = {
 }
 
 
-def reopen(db: Session, offload: Offload, *, confirmed: bool) -> None:
+def reopen(db: Session, offload: Offload, station: Workstation, *, confirmed: bool) -> None:
     """Start the card's next attempt; one that is still registering just starts over."""
+    _ensure_not_held(db, offload, station)
     _ensure_reopenable(offload, confirmed=confirmed)
     if offload.status is S.REGISTERING:
         _drop_destinations(db, offload)
@@ -107,6 +113,22 @@ def forget_copy_job(offload: Offload, job_id: str | None = None) -> None:
         offload.past_copy_job_ids = [*offload.past_copy_job_ids, job_id]
     if job_id == offload.copy_job_id:
         offload.copy_job_id = None
+
+
+def _ensure_not_held(db: Session, offload: Offload, station: Workstation) -> None:
+    """Someone setting up this card on another workstation keeps their place."""
+    if offload.status not in SETTING_UP or offload.workstation_id in {None, station.id}:
+        return
+    if utcnow() - offload.updated_at > HELD_FOR:
+        return
+    holder = db.get_one(Workstation, offload.workstation_id)
+    raise AppError(
+        409,
+        "offload_in_progress",
+        f"Roll {offload.name} is already being registered on {holder.display_name}. "
+        "If this is a different card, give it another roll name.",
+        {"roll": offload.uuid, "workstation": holder.uuid},
+    )
 
 
 def _ensure_reopenable(offload: Offload, *, confirmed: bool) -> None:
