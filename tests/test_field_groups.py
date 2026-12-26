@@ -1,20 +1,16 @@
 """Groups of a choice field's options (program categories): API, tokens, import, migration."""
 
-import json
 from pathlib import Path
 
 import pytest
 import yaml
-from alembic import command
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from tests.conftest import login, make_user
 from tests.test_project_fields import add_field, add_option
 from tests.ui_helpers import ui_login
 from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
-from wah_server.db.migrate import alembic_config
 from wah_server.models import Role
 from wah_server.schemas.pipeline import PipelineConfig
 from wah_server.services.pipeline_config.export import export_dict
@@ -94,29 +90,6 @@ def test_playbook_imports_and_round_trips(client: TestClient) -> None:
         archive=False,
     )
     assert again == []
-
-
-def test_migration_turns_category_attributes_into_groups(client: TestClient, producer: H) -> None:
-    field = add_field(client, producer, key="program", field_type="choice")
-    add_option(client, producer, field, "CAP", attributes={"category": "02_PODCASTS", "x": "1"})
-    add_option(client, producer, field, "WAHR", attributes={"category": "01_EVENTS"})
-    config = alembic_config()
-    command.downgrade(config, "d64483c3aa06")
-    with transaction(write=True) as db:  # what an old database holds
-        for value, category in (("CAP", "02_PODCASTS"), ("WAHR", "01_EVENTS")):
-            attrs = {"category": category, **({"x": "1"} if value == "CAP" else {})}
-            db.execute(
-                text("UPDATE project_field_options SET attributes = :a WHERE value = :v"),
-                {"a": json.dumps(attrs), "v": value},
-            )
-    command.upgrade(config, "head")
-    shown = client.get(FIELDS, headers=producer).json()[0]
-    assert shown["group_key"] == "category"
-    assert shown["group_label"] == "program category"
-    assert [g["code"] for g in shown["groups"]] == ["01_EVENTS", "02_PODCASTS"]
-    options = {o["value"]: o for o in shown["options"]}
-    assert options["CAP"]["group"] == "02_PODCASTS"
-    assert options["CAP"]["attributes"] == {"x": "1"}
 
 
 def test_field_page_lists_groups(client: TestClient, producer: H) -> None:

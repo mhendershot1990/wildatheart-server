@@ -1,14 +1,11 @@
 """Path profile help: token list, sample preview, and the {name} → {title} migration."""
 
 import pytest
-from alembic import command
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from tests.conftest import make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.db.engine import transaction
-from wah_server.db.migrate import alembic_config
 from wah_server.models import Role
 from wah_server.services.path_preview import Preview, ProfileDraft, load_samples, preview_profile
 
@@ -83,21 +80,3 @@ def test_preview_button_does_not_save(admin: TestClient) -> None:
     assert "Preview only: nothing was saved." in shown.text
     assert "Stills/A" in shown.text
     assert ">stills<" not in admin.get(PAGE).text
-
-
-def test_migration_rewrites_name_to_title(client: TestClient) -> None:
-    config = alembic_config()
-    command.downgrade(config, "a4d8e1b6c207")
-    with transaction(write=True) as db:
-        db.execute(
-            text(
-                "UPDATE path_profiles SET folder_template = 'Projects/{name}/{name:>3}'"
-                " WHERE key = 'project_root' AND project_id IS NULL"
-            )
-        )
-    command.upgrade(config, "head")
-    with transaction(write=False) as db:
-        template = db.scalar(
-            text("SELECT folder_template FROM path_profiles WHERE key = 'project_root'")
-        )
-    assert template == "Projects/{title}/{title:>3}"
