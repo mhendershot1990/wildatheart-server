@@ -7,13 +7,12 @@ Read-only: the admin pages call it to show a profile's result before (and after)
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.models import PathProfile, ProfileApp, ProfileScope
 from wah_server.models.assets import PROJECT_ROOT
 from wah_server.paths import UnsafePathError, normalize_relative_path
-from wah_server.services import storage_roots
+from wah_server.services import config_store, storage_roots
 from wah_server.services.path_tokens import field_samples
 from wah_server.services.project_variables import allowed_names
 from wah_server.templates import (
@@ -168,14 +167,10 @@ def _tokens(draft: ProfileDraft) -> set[str]:
 
 def _sample_project_folder(db: Session, values: dict[str, Any]) -> str:
     """The global project_root template filled with samples: where a project's files go."""
-    template = db.scalar(
-        select(PathProfile.folder_template).where(
-            PathProfile.key == PROJECT_ROOT, PathProfile.project_id.is_(None)
-        )
-    )
-    if template is None:
+    profile = config_store.find(db, PathProfile, PROJECT_ROOT)
+    if profile is None:
         return FALLBACK_PROJECT_FOLDER
     try:
-        return normalize_relative_path(fill(template, values))
+        return normalize_relative_path(fill(profile.folder_template, values))
     except UnsafePathError:
         return FALLBACK_PROJECT_FOLDER

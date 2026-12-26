@@ -100,6 +100,7 @@ def option_section(db: Session, actor: Actor, field: ProjectField) -> Section:
             db, actor, row.uuid, OptionUpdate(**diff), None
         ),
         archive=lambda row: project_field_options.archive_option(db, actor, row.uuid, None),
+        restore=lambda row: project_field_options.restore_option(db, actor, row.uuid),
         prefix=f"{field.key}.",
     )
 
@@ -116,5 +117,6 @@ def group_section(db: Session, actor: Actor, field: ProjectField) -> Section:
             db, actor, row.uuid, GroupUpdate(**diff), None
         ),
         archive=lambda row: project_field_groups.archive_group(db, actor, row.uuid, None),
+        restore=lambda row: project_field_groups.restore_group(db, actor, row.uuid),
         prefix=f"{field.key}.",
     )

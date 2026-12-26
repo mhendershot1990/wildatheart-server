@@ -1,6 +1,5 @@
-"""Admin-defined project fields: list, add, edit, archive (dev-docs/02 project_fields)."""
+"""Admin-defined project fields: list, add, edit, archive (dev-docs/02 config)."""
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
@@ -8,7 +7,7 @@ from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import FieldType, ProjectField
 from wah_server.schemas.project_fields import ProjectFieldCreate, ProjectFieldUpdate
-from wah_server.services import audit
+from wah_server.services import audit, config_store
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.field_usage import ensure_unused
 from wah_server.services.template_rename import rename_variable
@@ -28,19 +27,15 @@ AUDITED_FIELDS = [
 
 def list_fields(db: Session, *, include_archived: bool = False) -> list[ProjectField]:
     """Fields in form order (sort order, then key); archived ones only when asked for."""
-    stmt = select(ProjectField).order_by(ProjectField.sort_order, ProjectField.key)
-    if not include_archived:
-        stmt = stmt.where(ProjectField.archived_at.is_(None))
-    return list(db.scalars(stmt))
+    found = config_store.rows(db, ProjectField, archived=include_archived)
+    return sorted(found, key=lambda f: f.sort_order)
 
 
 def create_field(db: Session, actor: Actor, data: ProjectFieldCreate) -> ProjectField:
     """Add a field; its key and type are permanent."""
-    if db.scalar(select(ProjectField.id).where(ProjectField.key == data.key)) is not None:
+    if config_store.find(db, ProjectField, data.key) is not None:
         raise AppError(409, "field_key_taken", f"A field '{data.key}' exists.")
-    field = ProjectField(**data.model_dump())
-    db.add(field)
-    db.flush()
+    field = config_store.add(db, ProjectField, data.key, data.model_dump(exclude={"key"}))
     after = audit.snapshot(field, AUDITED_FIELDS)
     audit.record(db, actor, "project_field.create", field, audit.Change(after=after))
     return field
@@ -58,9 +53,7 @@ def update_field(
     before = audit.snapshot(field, AUDITED_FIELDS)
     _rename_key(db, field, changes)
     _rename_group_key(db, field, changes)
-    for name, value in changes.items():
-        setattr(field, name, value)
-    db.flush()
+    config_store.change(db, field, changes)
     change = audit.diff(before, audit.snapshot(field, AUDITED_FIELDS))
     audit.record(db, actor, "project_field.update", field, change)
     return field
@@ -88,7 +81,7 @@ def _rename_key(db: Session, field: ProjectField, changes: dict[str, object]) ->
     if not isinstance(key, str) or key == field.key:
         return
     ensure_unused(field.projects_using, f"'{field.key}'")
-    if db.scalar(select(ProjectField.id).where(ProjectField.key == key)) is not None:
+    if config_store.find(db, ProjectField, key) is not None:
         raise AppError(409, "field_key_taken", f"A field '{key}' exists.")
     rename_variable(db, field.key, key, dotted=True)
     field.key = key
@@ -96,8 +89,11 @@ def _rename_key(db: Session, field: ProjectField, changes: dict[str, object]) ->
 
 def _rename_group_key(db: Session, field: ProjectField, changes: dict[str, object]) -> None:
     """Group options (choice fields only), or rename the group token while it's unused."""
-    key = changes.pop("group_key", None)
-    if not isinstance(key, str) or key == field.group_key:
+    key = changes.get("group_key")
+    if not isinstance(key, str):
+        changes.pop("group_key", None)  # options stay grouped: null changes nothing
+        return
+    if key == field.group_key:
         return
     if field.field_type is not FieldType.CHOICE:
         raise AppError(422, "validation_failed", "Only choice fields can group their options.")
@@ -106,4 +102,3 @@ def _rename_group_key(db: Session, field: ProjectField, changes: dict[str, objec
     if field.group_key:
         ensure_unused(field.projects_using, f"'{{{field.key}.{field.group_key}}}'")
         rename_variable(db, f"{field.key}.{field.group_key}", f"{field.key}.{key}", dotted=False)
-    field.group_key = key

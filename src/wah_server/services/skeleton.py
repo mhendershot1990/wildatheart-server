@@ -48,7 +48,7 @@ def project_skeleton(
     """The folders a new project needs, project folder first, without duplicates."""
     project = get_by_uuid(db, Project, project_uuid)
     folders = [SkeletonFolder(PROJECT_ROOT, project.storage_root.key, project.root_path, None)]
-    values = project_values(project)
+    values = project_values(db, project)
     for profile in effective_profiles(db, project.uuid, None):
         if profile.create_on_project_start:
             folders.append(_folder(profile, project, values))
@@ -109,7 +109,7 @@ def _folder(profile: PathProfile, project: Project, values: dict[str, Any]) -> S
         on_root = root_relative(profile, project, relative)
     else:  # nothing fixed: the project folder itself, or (root scope) nothing at all
         on_root = project.root_path if profile.scope is ProfileScope.PROJECT else ""
-    return SkeletonFolder(profile.key, profile.storage_root.key, on_root, None)
+    return SkeletonFolder(profile.key, profile.storage_root_key, on_root, None)
 
 
 def _with_absolute(

@@ -1,4 +1,4 @@
-"""Project fields: list, add, edit, archive (dev-docs/02 project_fields).
+"""Project fields: list, add, edit, archive (dev-docs/02 config).
 
 Options of choice fields are on the field's page (pages_field_options.py).
 """

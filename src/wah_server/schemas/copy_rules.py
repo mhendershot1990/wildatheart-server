@@ -1,33 +1,23 @@
-"""Request/response models for copy rules (dev-docs/02 copy_rules)."""
+"""Request/response models for copy rules (dev-docs/02 config)."""
 
 import datetime as dt
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
+from wah_server.models.config_bodies import CopyRuleBody
+from wah_server.models.config_bodies.paths import Glob
 from wah_server.models.enums import CardFormat, FileRole, PlanAction
-from wah_server.schemas.assets import ASSET_TYPE_KEY, PROFILE_KEY
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.users import Strict
 
-Glob = Annotated[str, Field(min_length=1, max_length=300)]
 
-
-class CopyRuleCreate(Strict):
+class _Position(Strict):
     position: int = Field(ge=0, le=9999)
-    name: str = Field(min_length=1, max_length=100)
-    match_card_format: CardFormat | None = None
-    match_glob: Glob | None = None
-    match_role: FileRole | None = None
-    action: PlanAction
-    asset_type: str = Field(pattern=ASSET_TYPE_KEY)
-    path_profile: str | None = Field(default=None, pattern=PROFILE_KEY)
 
-    @model_validator(mode="after")
-    def _copy_needs_a_profile(self) -> CopyRuleCreate:
-        if self.action is PlanAction.COPY and self.path_profile is None:
-            raise ValueError("a copy rule needs a path_profile")
-        return self
+
+class CopyRuleCreate(CopyRuleBody, _Position):
+    """A new rule; the position comes first in exported files."""
 
 
 class CopyRuleUpdate(Strict):

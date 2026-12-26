@@ -45,9 +45,9 @@ def job_steps(db: Session, recipe: JobRecipe, context: StepContext) -> list[dict
     ]
 
 
-def day_variables(project: Project, day: ProjectDay) -> dict[str, Any]:
+def day_variables(db: Session, project: Project, day: ProjectDay) -> dict[str, Any]:
     """Project and day variables; {date} is the shoot day's date when it has one."""
-    values = {**project_values(project), **day_values(day)}
+    values = {**project_values(db, project), **day_values(day)}
     values["date"] = (day.date or utcnow().date()).isoformat()
     return values
 
@@ -61,7 +61,7 @@ def _options(db: Session, step: dict[str, Any], context: StepContext) -> dict[st
         options["audio_sources"] = context.audio_sources
         options["primary_recorder"] = context.primary_recorder
     if kind == StepType.BUILD_TIMELINE:
-        values = day_variables(context.project, context.day)
+        values = day_variables(db, context.project, context.day)
         options = {"name": _fill(options["name"], values), "bin": _fill(options["bin"], values)}
     if kind == StepType.RENDER:
         options.update(_preset(db, options["preset"]))

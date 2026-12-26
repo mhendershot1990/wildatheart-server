@@ -1,4 +1,4 @@
-"""Studio-wide path profiles: list, add, edit, archive (dev-docs/02 path_profiles)."""
+"""Studio-wide path profiles: list, add, edit, archive (dev-docs/02 config)."""
 
 from typing import Annotated, Any
 
@@ -81,7 +81,7 @@ def _row_example(profile: PathProfile, samples: Samples) -> str:
     fields = {
         "folder_template": profile.folder_template,
         "filename_template": profile.filename_template,
-        "storage_root": profile.storage_root.key,
+        "storage_root": profile.storage_root_key,
         "scope": profile.scope.value,
         "app": profile.app.value,
         "version_padding": str(profile.version_padding),
@@ -121,7 +121,7 @@ def _edit_page(
         "filename_template": profile.filename_template or "",
         "version_padding": str(profile.version_padding),
         "app": profile.app.value,
-        "storage_root": profile.storage_root.key,
+        "storage_root": profile.storage_root_key,
         "scope": profile.scope.value,
         "create_on_project_start": profile.create_on_project_start,
         "version": str(profile.version),

@@ -49,7 +49,7 @@ def _proxies(db: Session, clip: Asset, workstation_id: int | None) -> list[ClipP
     renders = db.scalars(
         select(Asset)
         .where(Asset.source_asset_id == clip.id, Asset.status == AssetStatus.WRITTEN)
-        .where(Asset.render_preset.has(RenderPreset.link_as_proxy.is_(True)))
+        .where(Asset.render_preset.has(RenderPreset.body["link_as_proxy"].as_boolean()))
         .order_by(Asset.id)
     )
     newest = {render.render_preset_id: render for render in renders}

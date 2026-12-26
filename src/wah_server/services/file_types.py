@@ -1,4 +1,4 @@
-"""The editable file-type lists clip grouping uses (dev-docs/02 file_type_lists).
+"""The editable file-type lists clip grouping uses (dev-docs/02 config).
 
 Edits apply to offloads registered afterwards; regroup a roll to apply them to it.
 """
@@ -6,13 +6,12 @@ Edits apply to offloads registered afterwards; regroup a roll to apply them to i
 import re
 from dataclasses import fields
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.models import FileTypeList
-from wah_server.services import audit
+from wah_server.services import audit, config_store
 from wah_server.services.clip_grouping import DEFAULT_TYPES, FileTypes
 from wah_server.services.common import ensure_version
 
@@ -24,11 +23,9 @@ NAME = re.compile(r"^[^/\\\x00]{1,64}$")
 
 def load_file_types(db: Session) -> FileTypes:
     """The lists as grouping uses them; a kind with no row keeps its default."""
-    stored = {row.kind: row.entries for row in db.scalars(select(FileTypeList))}
+    stored = {row.key: row.entries for row in config_store.rows(db, FileTypeList)}
     lists: dict[str, frozenset[str]] = {
-        kind: frozenset(str(e) for e in stored[kind])
-        if kind in stored
-        else getattr(DEFAULT_TYPES, kind)
+        kind: frozenset(stored[kind]) if kind in stored else getattr(DEFAULT_TYPES, kind)
         for kind in KINDS
     }
     return FileTypes(**lists)
@@ -36,10 +33,10 @@ def load_file_types(db: Session) -> FileTypes:
 
 def list_lists(db: Session) -> dict[str, FileTypeList]:
     """Every list by kind, in FileTypes order (a missing row is a default, not yet saved)."""
-    rows = {row.kind: row for row in db.scalars(select(FileTypeList))}
+    rows = {row.key: row for row in config_store.rows(db, FileTypeList)}
     for kind in KINDS:
         default = sorted(getattr(DEFAULT_TYPES, kind))
-        rows.setdefault(kind, FileTypeList(kind=kind, entries=default))
+        rows.setdefault(kind, config_store.build(FileTypeList, kind, {"entries": default}))
     return {kind: rows[kind] for kind in KINDS}
 
 
@@ -70,9 +67,8 @@ def update_list(
         db.add(row)
     else:
         ensure_version(row, expected_version)
-    before = audit.snapshot(row, ["kind", "entries"])
-    row.entries = entries
-    db.flush()
-    change = audit.diff(before, audit.snapshot(row, ["kind", "entries"]))
+    before = audit.snapshot(row, ["key", "entries"])
+    config_store.change(db, row, {"entries": entries})
+    change = audit.diff(before, audit.snapshot(row, ["key", "entries"]))
     audit.record(db, actor, "file_type_list.update", row, change)
     return row

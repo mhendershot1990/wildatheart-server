@@ -1,4 +1,4 @@
-"""Project code: the template New project suggests codes from (dev-docs/02 app_settings)."""
+"""Project code: the template New project suggests codes from (dev-docs/02 config)."""
 
 from typing import Annotated, Any
 

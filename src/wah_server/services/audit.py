@@ -5,12 +5,13 @@ from datetime import date
 from enum import Enum
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.db.base import Base
-from wah_server.models import AuditLog
+from wah_server.models import AuditLog, Config
 from wah_server.services import event_feed
 from wah_server.services.common import PageRequest
 
@@ -39,7 +40,7 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-def snapshot(entity: Base, fields: list[str]) -> dict[str, Any]:
+def snapshot(entity: Base | BaseModel, fields: list[str]) -> dict[str, Any]:
     """The named fields of an entity as JSON-safe values. Secrets are never included."""
     return {f: _jsonable(getattr(entity, f)) for f in fields if f not in SECRET_FIELDS}
 
@@ -50,12 +51,16 @@ def diff(before: dict[str, Any], after: dict[str, Any]) -> Change:
     return Change({k: before.get(k) for k in changed}, {k: after[k] for k in changed})
 
 
+def _entity_type(entity: Base | EntityRef) -> str:
+    if isinstance(entity, EntityRef):
+        return entity.entity_type
+    return entity.config_kind.value if isinstance(entity, Config) else entity.__tablename__
+
+
 def record(
     db: Session, actor: Actor, action: str, entity: Base | EntityRef, change: Change | None = None
 ) -> None:
     change = change or Change()
-    is_ref = isinstance(entity, EntityRef)
-    entity_type = entity.entity_type if is_ref else entity.__tablename__
     db.add(
         AuditLog(
             actor_user_id=actor.user_id,
@@ -63,7 +68,7 @@ def record(
             actor_label=actor.label,
             workstation_id=actor.workstation_id,
             action=action,
-            entity_type=entity_type,
+            entity_type=_entity_type(entity),
             entity_uuid=getattr(entity, "uuid", None),
             before_json=change.before,
             after_json=change.after,

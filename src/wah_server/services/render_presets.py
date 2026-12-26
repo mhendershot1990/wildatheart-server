@@ -1,17 +1,17 @@
 """Render presets: a Resolve preset, what its output is and where it goes (dev-docs/10)."""
 
 import hashlib
+from base64 import b64decode, b64encode
 from pathlib import PurePosixPath
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, undefer
+from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import PathProfile, RenderPreset
 from wah_server.schemas.resolve_config import PresetCreate, PresetUpdate
-from wah_server.services import audit
+from wah_server.services import audit, config_store
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.common import ensure_version, get_by_uuid
 
@@ -30,15 +30,12 @@ MAX_PRESET_FILE_BYTES = 512_000
 
 def list_presets(db: Session, *, include_archived: bool = False) -> list[RenderPreset]:
     """Every render preset by key; archived ones only when asked for."""
-    stmt = select(RenderPreset).order_by(RenderPreset.key)
-    if not include_archived:
-        stmt = stmt.where(RenderPreset.archived_at.is_(None))
-    return list(db.scalars(stmt))
+    return config_store.rows(db, RenderPreset, archived=include_archived)
 
 
 def get_active_preset(db: Session, key: str) -> RenderPreset:
     """A preset recipes may use (404 unknown, 409 archived)."""
-    preset = db.scalar(select(RenderPreset).where(RenderPreset.key == key))
+    preset = config_store.find(db, RenderPreset, key)
     if preset is None:
         raise AppError(404, "unknown_render_preset", f"No render preset '{key}'.", {"key": key})
     if preset.archived_at is not None:
@@ -48,15 +45,11 @@ def get_active_preset(db: Session, key: str) -> RenderPreset:
 
 def create_preset(db: Session, actor: Actor, data: PresetCreate) -> RenderPreset:
     """Add a render preset; its key is permanent."""
-    if db.scalar(select(RenderPreset.id).where(RenderPreset.key == data.key)) is not None:
+    if config_store.find(db, RenderPreset, data.key) is not None:
         raise AppError(409, "render_preset_key_taken", f"Render preset '{data.key}' exists.")
     _ensure_global_profile(db, data.path_profile)
-    preset = RenderPreset(
-        **data.model_dump(exclude={"asset_type"}),
-        asset_type=get_active_type(db, data.asset_type),
-    )
-    db.add(preset)
-    db.flush()
+    get_active_type(db, data.asset_type)
+    preset = config_store.add(db, RenderPreset, data.key, data.model_dump(exclude={"key"}))
     after = audit.snapshot(preset, AUDITED_FIELDS)
     audit.record(db, actor, "render_preset.create", preset, audit.Change(after=after))
     return preset
@@ -71,12 +64,10 @@ def update_preset(
     before = audit.snapshot(preset, AUDITED_FIELDS)
     changes = data.model_dump(exclude_unset=True)
     if "asset_type" in changes:
-        preset.asset_type = get_active_type(db, changes.pop("asset_type"))
+        get_active_type(db, changes["asset_type"])
     if "path_profile" in changes:
         _ensure_global_profile(db, changes["path_profile"])
-    for field, value in changes.items():
-        setattr(preset, field, value)
-    db.flush()
+    config_store.change(db, preset, changes)
     change = audit.diff(before, audit.snapshot(preset, AUDITED_FIELDS))
     audit.record(db, actor, "render_preset.update", preset, change)
     return preset
@@ -106,32 +97,25 @@ def set_preset_file(
     # Browsers may send a full client path; keep only the file name.
     filename = PurePosixPath(filename.replace("\\", "/")).name[:200] or f"{preset.key}.xml"
     before = {"preset_file_sha256": preset.preset_file_sha256}
-    preset.preset_file = content
-    preset.preset_file_name = filename
-    preset.preset_file_sha256 = hashlib.sha256(content).hexdigest()
-    db.flush()
-    after = {"preset_file_name": filename, "preset_file_sha256": preset.preset_file_sha256}
+    after = {
+        "preset_file_name": filename,
+        "preset_file_sha256": hashlib.sha256(content).hexdigest(),
+    }
+    config_store.change(db, preset, {**after, "preset_file": b64encode(content).decode()})
     audit.record(db, actor, "render_preset.file", preset, audit.Change(before, after))
     return preset
 
 
 def preset_file(db: Session, uuid: str) -> tuple[str, bytes]:
     """The stored preset file's name and bytes (404 when none was uploaded)."""
-    stmt = select(RenderPreset).where(RenderPreset.uuid == uuid).options(undefer("*"))
-    preset = db.scalar(stmt)
-    if preset is None or preset.preset_file is None:
+    preset = get_by_uuid(db, RenderPreset, uuid)
+    if preset.preset_file is None:
         raise AppError(404, "not_found", "This render preset has no preset file.")
-    return preset.preset_file_name or f"{preset.key}.xml", preset.preset_file
+    return preset.preset_file_name or f"{preset.key}.xml", b64decode(preset.preset_file)
 
 
 def _ensure_global_profile(db: Session, key: str) -> None:
     """The output profile must exist studio-wide; projects may override it."""
-    exists = db.scalar(
-        select(PathProfile.id).where(
-            PathProfile.key == key,
-            PathProfile.project_id.is_(None),
-            PathProfile.archived_at.is_(None),
-        )
-    )
-    if exists is None:
+    profile = config_store.find(db, PathProfile, key)
+    if profile is None or profile.archived_at is not None:
         raise AppError(404, "unknown_profile", f"No path profile '{key}'.", {"key": key})

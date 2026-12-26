@@ -3,8 +3,11 @@
 import datetime as dt
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from wah_server.models.config_bodies import PathProfileBody
+from wah_server.models.config_bodies.base import KEY, PROFILE_KEY, Label
+from wah_server.models.config_bodies.paths import FilenameTemplate, FolderTemplate
 from wah_server.models.enums import (
     AssetStatus,
     CopyStatus,
@@ -13,28 +16,16 @@ from wah_server.models.enums import (
     ProfileApp,
     ProfileScope,
 )
-from wah_server.models.storage import PRIMARY_ROOT
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.storage import ROOT_KEY
 from wah_server.schemas.users import Strict
-from wah_server.templates import validate_filename_template, validate_folder_template
 
-ASSET_TYPE_KEY = r"^[a-z0-9_]{2,32}$"
-PROFILE_KEY = r"^[a-z0-9_]{2,64}$"
 VARIABLE_NAME = r"^[a-z_]{2,32}$"
-
-FolderTemplate = Annotated[
-    str, Field(min_length=1, max_length=500), AfterValidator(validate_folder_template)
-]
-FilenameTemplate = Annotated[
-    str, Field(min_length=1, max_length=200), AfterValidator(validate_filename_template)
-]
-Label = Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class AssetTypeCreate(Strict):
-    key: str = Field(pattern=ASSET_TYPE_KEY)
+    key: str = Field(pattern=KEY)
     label: Label
     description: str | None = Field(default=None, max_length=1000)
 
@@ -56,26 +47,12 @@ class AssetTypeOut(BaseModel):
     version: int
 
 
-class PathProfileCreate(Strict):
+class _ProfileKey(Strict):
     key: str = Field(pattern=PROFILE_KEY)
-    label: Label
-    asset_type: str | None = Field(
-        default=None,
-        pattern=ASSET_TYPE_KEY,
-        description="Asset type key; leave out for a folder-only profile (no file names).",
-    )
-    folder_template: FolderTemplate
-    filename_template: FilenameTemplate | None = None
-    version_padding: int = Field(default=3, ge=1, le=6)
-    app: ProfileApp = ProfileApp.ANY
-    storage_root: str = Field(default=PRIMARY_ROOT, pattern=ROOT_KEY, description="Root key.")
-    scope: ProfileScope = Field(
-        default=ProfileScope.PROJECT,
-        description="`project`: under the project folder; `root`: directly under the root.",
-    )
-    create_on_project_start: bool = Field(
-        default=False, description="Create the folder's fixed part with every new project."
-    )
+
+
+class PathProfileCreate(PathProfileBody, _ProfileKey):
+    """A new profile; the key comes first in exported files."""
 
 
 class PathProfileUpdate(Strict):
@@ -136,7 +113,7 @@ class ResolveOut(BaseModel):
 
 
 class AssetCreate(Strict):
-    asset_type: str = Field(pattern=ASSET_TYPE_KEY)
+    asset_type: str = Field(pattern=KEY)
     relative_path: RelativePath
     size_bytes: int | None = Field(default=None, ge=0)
     checksum_algo: str | None = Field(default=None, max_length=16)

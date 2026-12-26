@@ -80,7 +80,7 @@ def seed_records(db: Session, actor: Actor, request: SeedRequest) -> Seeded:
         workstation_uuid=station.uuid,
         project_uuid=project.uuid,
         project_folder=f"{project.storage_root.key}:{project.root_path}",
-        resolve_project_name=resolve_projects.resolve_project_name(reference),
+        resolve_project_name=resolve_projects.resolve_project_name(db, reference),
         skeleton_folders=created.created + created.existing,
         copy_agent_key=copy_key,
         resolve_worker_key=worker_key,

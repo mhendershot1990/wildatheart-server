@@ -161,7 +161,7 @@ class _Decider:
         self.project = project
         self.rules = effective_rules(db, project)
         self.ocf = get_active_type(db, OCF)
-        values = offload_values(project, inputs.roll_name, inputs.camera, inputs.day)
+        values = offload_values(db, project, inputs.roll_name, inputs.camera, inputs.day)
         self.folders = FolderResolver(project, values)
         self.cache: dict[int | None, Decision] = {}
         self.overrides = inputs.overrides
@@ -199,8 +199,8 @@ class _Decider:
             folder = self.folders.resolve(profile)
             return Decision(PlanState.PLANNED, self.ocf, None, profile, folder, PlanSource.DEFAULT)
         profile = (
-            effective_profile(self.db, self.project, rule.path_profile.key)
-            if rule.path_profile
+            effective_profile(self.db, self.project, rule.path_profile_key)
+            if rule.path_profile_key
             else None
         )
         copies = rule.action is PlanAction.COPY

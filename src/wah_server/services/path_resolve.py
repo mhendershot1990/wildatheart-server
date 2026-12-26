@@ -98,10 +98,10 @@ def _variables(
     used = template_fields(profile.folder_template) | template_fields(
         profile.filename_template or ""
     )
-    server = project_values(project)
+    server = project_values(db, project)
     server["date"] = utcnow().astimezone(UTC).date().isoformat()
-    if profile.asset_type is not None:
-        server["asset_type"] = profile.asset_type.key
+    if profile.asset_type_key is not None:
+        server["asset_type"] = profile.asset_type_key
     server["user"] = _username(db, principal)
     missing = sorted(used - server.keys() - {"version"} - set(supplied))
     if missing:

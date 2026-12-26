@@ -25,7 +25,7 @@ def _admin(client: TestClient) -> str:
 def _save(client: TestClient, csrf: str, kind: str, entries: str) -> str:
     with transaction(write=False) as db:
         version = db.execute(
-            text("SELECT version FROM file_type_lists WHERE kind = :k"),
+            text("SELECT version FROM config WHERE kind = 'file_types' AND key = :k"),
             {"k": kind},
         ).scalar_one()
     body = {"csrf_token": csrf, "version": str(version), "entries": entries}

@@ -1,29 +1,23 @@
-"""Resolve project references, one or more per wah project (dev-docs/10 resolve_projects)."""
+"""Resolve project references, one or more per wah project (dev-docs/02 config)."""
 
-from typing import Any
-
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import Project, ResolveProject, ResolveProjectKind
+from wah_server.models.config_bodies import ResolveProjectBody
 from wah_server.paths import UnsafePathError
-from wah_server.schemas.resolve_projects import (
-    ResolveProjectCreate,
-    ResolveProjectFields,
-    ResolveProjectOut,
-    ResolveProjectUpdate,
-)
-from wah_server.services import audit
+from wah_server.schemas.resolve_projects import ResolveProjectCreate, ResolveProjectUpdate
+from wah_server.services import audit, config_store
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_variables import project_values
 from wah_server.templates import fill
 
-AUDITED_FIELDS = [*ResolveProjectFields.model_fields, "key", "archived_at"]
+AUDITED_FIELDS = [*ResolveProjectBody.model_fields, "key", "archived_at"]
 
 
 def list_for_project(
@@ -31,25 +25,24 @@ def list_for_project(
 ) -> list[ResolveProject]:
     """A project's Resolve projects, main first."""
     project = get_by_uuid(db, Project, project_uuid)
-    stmt = select(ResolveProject).where(ResolveProject.project_id == project.id)
-    if not include_archived:
-        stmt = stmt.where(ResolveProject.archived_at.is_(None))
-    return list(db.scalars(stmt.order_by(ResolveProject.is_main.desc(), ResolveProject.key)))
+    found = config_store.rows(db, ResolveProject, project, archived=include_archived)
+    return sorted(found, key=lambda r: not r.is_main)
 
 
 def list_all(db: Session) -> list[ResolveProject]:
     """Every project's Resolve projects (the admin page), by project code and key."""
-    stmt = select(ResolveProject).join(Project).order_by(Project.code, ResolveProject.key)
+    stmt = (
+        select(ResolveProject)
+        .join(ResolveProject.project)
+        .order_by(Project.code, ResolveProject.key)
+    )
     return list(db.scalars(stmt))
 
 
 def pick(db: Session, project: Project, key: str | None) -> ResolveProject:
     """The Resolve project a job uses: the one named, else the project's main one."""
-    stmt = select(ResolveProject).where(
-        ResolveProject.project_id == project.id, ResolveProject.archived_at.is_(None)
-    )
-    stmt = stmt.where(ResolveProject.key == key) if key else stmt.where(ResolveProject.is_main)
-    found = db.scalar(stmt)
+    active = config_store.rows(db, ResolveProject, project)
+    found = next((r for r in active if (r.key == key if key else r.is_main)), None)
     if found is None:
         wanted = f"Resolve project '{key}'" if key else "main Resolve project"
         raise AppError(
@@ -61,10 +54,10 @@ def pick(db: Session, project: Project, key: str | None) -> ResolveProject:
     return found
 
 
-def resolve_project_name(reference: ResolveProject) -> str:
+def resolve_project_name(db: Session, reference: ResolveProject) -> str:
     """The Resolve project name: its template filled with the project's variables."""
     try:
-        return fill(reference.project_name, project_values(reference.project))
+        return fill(reference.project_name, project_values(db, reference.project))
     except UnsafePathError as error:
         raise AppError(422, "missing_variables", f"Resolve project name: {error}") from error
 
@@ -75,14 +68,12 @@ def create_reference(
     """Add a Resolve project to a wah project; the first one becomes its main one."""
     project = get_by_uuid(db, Project, project_uuid)
     ensure_active(project)
-    taken = select(ResolveProject.id).where(
-        ResolveProject.project_id == project.id, ResolveProject.key == data.key
-    )
-    if db.scalar(taken) is not None:
+    if config_store.find(db, ResolveProject, data.key, project) is not None:
         raise AppError(409, "resolve_project_key_taken", f"'{data.key}' exists in this project.")
-    reference = ResolveProject(project=project, **data.model_dump())
+    body = data.model_dump(exclude={"key"})
     if not list_for_project(db, project.uuid):
-        reference.is_main = True
+        body["is_main"] = True
+    reference = config_store.build(ResolveProject, data.key, body, project)
     _check(db, reference)
     if reference.is_main:
         _clear_main(db, project)
@@ -101,20 +92,11 @@ def update_reference(
     ensure_version(reference, expected_version)
     ensure_active(reference.project)
     before = audit.snapshot(reference, AUDITED_FIELDS)
-    merged: dict[str, Any] = {**ResolveProjectOut.model_validate(reference).model_dump()}
-    merged.update(data.model_dump(exclude_unset=True))
-    try:
-        checked = ResolveProjectFields.model_validate(
-            {k: merged[k] for k in ResolveProjectFields.model_fields}
-        )
-    except ValueError as error:
-        raise AppError(422, "validation_failed", str(error)) from error
-    if checked.is_main and not reference.is_main:
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("is_main") and not reference.is_main:
         _clear_main(db, reference.project)
-    for field, value in checked.model_dump().items():
-        setattr(reference, field, value)
+    config_store.change(db, reference, changes)
     _check(db, reference)
-    db.flush()
     change = audit.diff(before, audit.snapshot(reference, AUDITED_FIELDS))
     audit.record(db, actor, "resolve_project.update", reference, change)
     return reference
@@ -129,23 +111,19 @@ def archive_reference(
         return reference
     ensure_version(reference, expected_version)
     reference.archived_at = utcnow()
-    reference.is_main = False
-    db.flush()
+    config_store.change(db, reference, {"is_main": False})
     audit.record(db, actor, "resolve_project.archive", reference)
     return reference
 
 
 def _check(db: Session, reference: ResolveProject) -> None:
     """The name fills in from the project's variables; the media profile exists."""
-    resolve_project_name(reference)
+    resolve_project_name(db, reference)
     if reference.kind is ResolveProjectKind.CLOUD and reference.cloud_media_profile:
         effective_profile(db, reference.project, reference.cloud_media_profile)
 
 
 def _clear_main(db: Session, project: Project) -> None:
-    db.execute(
-        update(ResolveProject)
-        .where(ResolveProject.project_id == project.id, ResolveProject.is_main)
-        .values(is_main=False, version=ResolveProject.version + 1)
-        .execution_options(synchronize_session="fetch")
-    )
+    for reference in config_store.rows(db, ResolveProject, project):
+        if reference.is_main:
+            config_store.change(db, reference, {"is_main": False})

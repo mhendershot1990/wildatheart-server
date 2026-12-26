@@ -1,4 +1,4 @@
-"""Studio-wide settings stored as rows, not code (dev-docs/02 app_settings).
+"""Studio-wide settings stored as rows, not code (dev-docs/02 config).
 
 Each key is defined here; a key with no row is simply not set. Callers validate a value
 before saving it (e.g. project_code.set_code_template).
@@ -6,13 +6,12 @@ before saving it (e.g. project_code.set_code_template).
 
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.models import AppSetting
-from wah_server.services import audit
+from wah_server.services import audit, config_store
 from wah_server.services.common import ensure_version
 
 PROJECT_CODE_TEMPLATE = "project_code_template"
@@ -23,7 +22,7 @@ def get_row(db: Session, key: str) -> AppSetting | None:
     """The stored row for a key, or None if it was never set."""
     if key not in KEYS:
         raise AppError(404, "not_found", f"No setting '{key}'.")
-    return db.scalar(select(AppSetting).where(AppSetting.key == key))
+    return config_store.find(db, AppSetting, key)
 
 
 def get_setting(db: Session, key: str) -> Any:
@@ -38,13 +37,12 @@ def set_setting(
     """Store a setting's value (None clears it), with an audit row."""
     row = get_row(db, key)
     if row is None:
-        row = AppSetting(key=key, value=None)
-        db.add(row)
+        before = {"key": key, "value": None}
+        row = config_store.add(db, AppSetting, key, {"value": value})
     else:
         ensure_version(row, expected_version)
-    before = audit.snapshot(row, ["key", "value"])
-    row.value = value
-    db.flush()
+        before = audit.snapshot(row, ["key", "value"])
+        config_store.change(db, row, {"value": value})
     change = audit.diff(before, audit.snapshot(row, ["key", "value"]))
     audit.record(db, actor, "app_setting.update", row, change)
     return row

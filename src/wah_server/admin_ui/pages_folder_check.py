@@ -24,7 +24,7 @@ def folder_check_page(request: Request, me: Manager, root: str = "") -> HTMLResp
         profile = project_root_profile(db)
         roots = [r for r in storage_roots.list_roots(db) if r.key in mounts]
         levels = folder_check.fixed_levels(db)
-        chosen = root or profile.storage_root.key
+        chosen = root or profile.storage_root_key
     rows = []
     if chosen in mounts and levels.segments:
         rows = folder_check.check_folders(levels, mounts[chosen])

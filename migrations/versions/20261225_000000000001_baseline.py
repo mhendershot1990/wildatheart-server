@@ -2,7 +2,7 @@
 
 Revision ID: 000000000001
 Revises:
-Create Date: 2026-12-25 18:23:11.053216
+Create Date: 2026-12-25 18:24:56.968998
 """
 
 from collections.abc import Sequence
@@ -23,19 +23,6 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.create_table(
-        "app_settings",
-        sa.Column("key", sa.String(length=64), nullable=False),
-        sa.Column("value", sa.JSON(), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_app_settings")),
-        sa.UniqueConstraint("key", name=op.f("uq_app_settings_key")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_app_settings_uuid")),
-    )
-    op.create_table(
         "asset_types",
         sa.Column("key", sa.String(length=32), nullable=False),
         sa.Column("label", sa.String(length=100), nullable=False),
@@ -50,68 +37,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_asset_types")),
         sa.UniqueConstraint("key", name=op.f("uq_asset_types_key")),
         sa.UniqueConstraint("uuid", name=op.f("uq_asset_types_uuid")),
-    )
-    op.create_table(
-        "file_type_lists",
-        sa.Column("kind", sa.String(length=32), nullable=False),
-        sa.Column("entries", sa.JSON(), nullable=False),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_file_type_lists")),
-        sa.UniqueConstraint("kind", name=op.f("uq_file_type_lists_kind")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_file_type_lists_uuid")),
-    )
-    op.create_table(
-        "job_recipes",
-        sa.Column("key", sa.String(length=32), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column("description", sa.String(length=1000), nullable=True),
-        sa.Column("steps", sa.JSON(), nullable=False),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_job_recipes")),
-        sa.UniqueConstraint("key", name=op.f("uq_job_recipes_key")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_job_recipes_uuid")),
-    )
-    op.create_table(
-        "project_fields",
-        sa.Column("key", sa.String(length=32), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column(
-            "field_type",
-            sa.Enum(
-                "text",
-                "date",
-                "choice",
-                "number",
-                name="fieldtype",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("required", sa.Boolean(), nullable=False),
-        sa.Column("pattern", sa.String(length=200), nullable=True),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
-        sa.Column("group_key", sa.String(length=32), nullable=True),
-        sa.Column("group_label", sa.String(length=100), nullable=True),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_project_fields")),
-        sa.UniqueConstraint("key", name=op.f("uq_project_fields_key")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_project_fields_uuid")),
     )
     op.create_table(
         "storage_roots",
@@ -234,28 +159,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("uuid", name=op.f("uq_api_keys_uuid")),
     )
     op.create_table(
-        "project_field_groups",
-        sa.Column("field_id", sa.Integer(), nullable=False),
-        sa.Column("code", sa.String(length=64), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["field_id"],
-            ["project_fields.id"],
-            name=op.f("fk_project_field_groups_field_id_project_fields"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_project_field_groups")),
-        sa.UniqueConstraint("field_id", "code", name="uq_project_field_groups_field_code"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_project_field_groups_uuid")),
-    )
-    op.create_table(
         "projects",
         sa.Column("code", sa.String(length=32), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
@@ -280,6 +183,7 @@ def upgrade() -> None:
         sa.Column("destination_template", sa.String(length=500), nullable=False),
         sa.Column("project_days", sa.JSON(), nullable=False),
         sa.Column("cameras", sa.JSON(), nullable=False),
+        sa.Column("fields", sa.JSON(), nullable=False),
         sa.Column("created_by", sa.Integer(), nullable=True),
         sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("deleted_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
@@ -305,33 +209,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("code", name=op.f("uq_projects_code")),
         sa.UniqueConstraint("storage_root_id", "root_path", name="uq_projects_storage_root_path"),
         sa.UniqueConstraint("uuid", name=op.f("uq_projects_uuid")),
-    )
-    op.create_table(
-        "render_presets",
-        sa.Column("key", sa.String(length=32), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column("resolve_preset_name", sa.String(length=200), nullable=False),
-        sa.Column("asset_type_id", sa.Integer(), nullable=False),
-        sa.Column("path_profile", sa.String(length=64), nullable=False),
-        sa.Column("link_as_proxy", sa.Boolean(), nullable=False),
-        sa.Column("preset_file", sa.LargeBinary(), nullable=True),
-        sa.Column("preset_file_name", sa.String(length=200), nullable=True),
-        sa.Column("preset_file_sha256", sa.String(length=64), nullable=True),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["asset_type_id"],
-            ["asset_types.id"],
-            name=op.f("fk_render_presets_asset_type_id_asset_types"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_render_presets")),
-        sa.UniqueConstraint("key", name=op.f("uq_render_presets_key")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_render_presets_uuid")),
     )
     op.create_table(
         "sessions",
@@ -483,6 +360,61 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_audit_log_occurred_at"), ["occurred_at"], unique=False)
 
     op.create_table(
+        "config",
+        sa.Column(
+            "kind",
+            sa.Enum(
+                "path_profile",
+                "copy_rule",
+                "project_field",
+                "render_preset",
+                "job_recipe",
+                "resolve_project",
+                "app_setting",
+                "file_types",
+                name="configkind",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("key", sa.String(length=64), nullable=False),
+        sa.Column("body", sa.JSON(), nullable=False),
+        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("uuid", sa.String(length=36), nullable=False),
+        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+            name=op.f("fk_config_project_id_projects"),
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_config")),
+        sa.UniqueConstraint("kind", "project_id", "key", name="uq_config_project_key"),
+        sa.UniqueConstraint("uuid", name=op.f("uq_config_uuid")),
+    )
+    with op.batch_alter_table("config", schema=None) as batch_op:
+        batch_op.create_index(
+            "uq_config_global_key",
+            ["kind", "key"],
+            unique=True,
+            sqlite_where=sa.text("project_id IS NULL"),
+        )
+        batch_op.create_index(
+            "uq_config_main_resolve_project",
+            ["project_id"],
+            unique=True,
+            sqlite_where=sa.text(
+                "kind = 'resolve_project' AND archived_at IS NULL AND json_extract(body, '$.is_main') = 1"
+            ),
+        )
+
+    op.create_table(
         "offloads",
         sa.Column("project_id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=64), nullable=False),
@@ -617,279 +549,6 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_offloads_volume_uuid"), ["volume_uuid"], unique=False)
 
     op.create_table(
-        "path_profiles",
-        sa.Column("project_id", sa.Integer(), nullable=True),
-        sa.Column("key", sa.String(length=64), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column("asset_type_id", sa.Integer(), nullable=True),
-        sa.Column("folder_template", sa.String(length=500), nullable=False),
-        sa.Column("filename_template", sa.String(length=200), nullable=True),
-        sa.Column("version_padding", sa.Integer(), nullable=False),
-        sa.Column(
-            "app",
-            sa.Enum(
-                "launcher",
-                "resolve",
-                "any",
-                name="profileapp",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("storage_root_id", sa.Integer(), nullable=False),
-        sa.Column(
-            "scope",
-            sa.Enum(
-                "project",
-                "root",
-                name="profilescope",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("create_on_project_start", sa.Boolean(), nullable=False),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["asset_type_id"],
-            ["asset_types.id"],
-            name=op.f("fk_path_profiles_asset_type_id_asset_types"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_path_profiles_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["storage_root_id"],
-            ["storage_roots.id"],
-            name=op.f("fk_path_profiles_storage_root_id_storage_roots"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_path_profiles")),
-        sa.UniqueConstraint("project_id", "key", name="uq_path_profiles_project_key"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_path_profiles_uuid")),
-    )
-    with op.batch_alter_table("path_profiles", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_path_profiles_project_id"), ["project_id"], unique=False
-        )
-        batch_op.create_index(
-            "uq_path_profiles_global_key",
-            ["key"],
-            unique=True,
-            sqlite_where=sa.text("project_id IS NULL"),
-        )
-
-    op.create_table(
-        "project_field_options",
-        sa.Column("field_id", sa.Integer(), nullable=False),
-        sa.Column("value", sa.String(length=64), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
-        sa.Column("attributes", sa.JSON(), nullable=False),
-        sa.Column("group_id", sa.Integer(), nullable=True),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["field_id"],
-            ["project_fields.id"],
-            name=op.f("fk_project_field_options_field_id_project_fields"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["group_id"],
-            ["project_field_groups.id"],
-            name=op.f("fk_project_field_options_group_id_project_field_groups"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_project_field_options")),
-        sa.UniqueConstraint("field_id", "value", name="uq_project_field_options_field_value"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_project_field_options_uuid")),
-    )
-    op.create_table(
-        "resolve_projects",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("key", sa.String(length=32), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column(
-            "kind",
-            sa.Enum(
-                "local",
-                "cloud",
-                name="resolveprojectkind",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("is_main", sa.Boolean(), nullable=False),
-        sa.Column("project_name", sa.String(length=200), nullable=False),
-        sa.Column("create_if_missing", sa.Boolean(), nullable=False),
-        sa.Column(
-            "db_type",
-            sa.Enum(
-                "disk",
-                "postgresql",
-                name="resolvedbtype",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=True,
-        ),
-        sa.Column("db_name", sa.String(length=100), nullable=True),
-        sa.Column("db_ip", sa.String(length=100), nullable=True),
-        sa.Column("folder_path", sa.String(length=500), nullable=True),
-        sa.Column("cloud_media_profile", sa.String(length=64), nullable=True),
-        sa.Column(
-            "cloud_sync_mode",
-            sa.Enum(
-                "none",
-                "proxy_only",
-                "proxy_and_orig",
-                name="cloudsyncmode",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("cloud_is_collab", sa.Boolean(), nullable=False),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_resolve_projects_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_resolve_projects")),
-        sa.UniqueConstraint("project_id", "key", name="uq_resolve_projects_project_key"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_resolve_projects_uuid")),
-    )
-    with op.batch_alter_table("resolve_projects", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_resolve_projects_project_id"), ["project_id"], unique=False
-        )
-        batch_op.create_index(
-            "uq_resolve_projects_main",
-            ["project_id"],
-            unique=True,
-            sqlite_where=sa.text("is_main = 1 AND archived_at IS NULL"),
-        )
-
-    op.create_table(
-        "copy_rules",
-        sa.Column("project_id", sa.Integer(), nullable=True),
-        sa.Column("position", sa.Integer(), nullable=False),
-        sa.Column("name", sa.String(length=100), nullable=False),
-        sa.Column(
-            "match_card_format",
-            sa.Enum(
-                "red",
-                "sony_xavc",
-                "sony_xocn",
-                "braw",
-                "canon",
-                "arri",
-                "generic",
-                name="cardformat",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=True,
-        ),
-        sa.Column("match_glob", sa.String(length=300), nullable=True),
-        sa.Column(
-            "match_role",
-            sa.Enum(
-                "essence",
-                "sidecar",
-                "audio",
-                "still",
-                "system",
-                "other",
-                name="filerole",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=True,
-        ),
-        sa.Column(
-            "action",
-            sa.Enum(
-                "copy",
-                "skip",
-                "in_place",
-                name="planaction",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("asset_type_id", sa.Integer(), nullable=False),
-        sa.Column("path_profile_id", sa.Integer(), nullable=True),
-        sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["asset_type_id"],
-            ["asset_types.id"],
-            name=op.f("fk_copy_rules_asset_type_id_asset_types"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["path_profile_id"],
-            ["path_profiles.id"],
-            name=op.f("fk_copy_rules_path_profile_id_path_profiles"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_copy_rules_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_copy_rules")),
-        sa.UniqueConstraint("project_id", "position", name="uq_copy_rules_project_position"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_copy_rules_uuid")),
-    )
-    with op.batch_alter_table("copy_rules", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_copy_rules_project_id"), ["project_id"], unique=False)
-        batch_op.create_index(
-            "uq_copy_rules_global_position",
-            ["position"],
-            unique=True,
-            sqlite_where=sa.text("project_id IS NULL"),
-        )
-
-    op.create_table(
         "manifest_lines",
         sa.Column("offload_id", sa.Integer(), nullable=False),
         sa.Column("path", sa.String(length=1000), nullable=False),
@@ -959,41 +618,6 @@ def upgrade() -> None:
         )
         batch_op.create_index(
             batch_op.f("ix_offload_destinations_offload_id"), ["offload_id"], unique=False
-        )
-
-    op.create_table(
-        "project_field_values",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("field_id", sa.Integer(), nullable=False),
-        sa.Column("value", sa.String(length=500), nullable=False),
-        sa.Column("option_id", sa.Integer(), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["field_id"],
-            ["project_fields.id"],
-            name=op.f("fk_project_field_values_field_id_project_fields"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["option_id"],
-            ["project_field_options.id"],
-            name=op.f("fk_project_field_values_option_id_project_field_options"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_project_field_values_project_id_projects"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_project_field_values")),
-        sa.UniqueConstraint("project_id", "field_id", name="uq_project_field_values_project_field"),
-    )
-    with op.batch_alter_table("project_field_values", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_project_field_values_project_id"), ["project_id"], unique=False
         )
 
     op.create_table(
@@ -1100,8 +724,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["recipe_id"],
-            ["job_recipes.id"],
-            name=op.f("fk_resolve_jobs_recipe_id_job_recipes"),
+            ["config.id"],
+            name=op.f("fk_resolve_jobs_recipe_id_config"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1118,8 +742,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["resolve_project_id"],
-            ["resolve_projects.id"],
-            name=op.f("fk_resolve_jobs_resolve_project_id_resolve_projects"),
+            ["config.id"],
+            name=op.f("fk_resolve_jobs_resolve_project_id_config"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1318,8 +942,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["path_profile_id"],
-            ["path_profiles.id"],
-            name=op.f("fk_assets_path_profile_id_path_profiles"),
+            ["config.id"],
+            name=op.f("fk_assets_path_profile_id_config"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1330,8 +954,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["render_preset_id"],
-            ["render_presets.id"],
-            name=op.f("fk_assets_render_preset_id_render_presets"),
+            ["config.id"],
+            name=op.f("fk_assets_render_preset_id_config"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1395,8 +1019,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["resolve_project_id"],
-            ["resolve_projects.id"],
-            name=op.f("fk_worker_cloud_loads_resolve_project_id_resolve_projects"),
+            ["config.id"],
+            name=op.f("fk_worker_cloud_loads_resolve_project_id_config"),
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
@@ -1498,8 +1122,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["copy_rule_id"],
-            ["copy_rules.id"],
-            name=op.f("fk_asset_files_copy_rule_id_copy_rules"),
+            ["config.id"],
+            name=op.f("fk_asset_files_copy_rule_id_config"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1516,8 +1140,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["path_profile_id"],
-            ["path_profiles.id"],
-            name=op.f("fk_asset_files_path_profile_id_path_profiles"),
+            ["config.id"],
+            name=op.f("fk_asset_files_path_profile_id_config"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1774,44 +1398,28 @@ def downgrade() -> None:
         batch_op.drop_index("ix_resolve_jobs_claim")
 
     op.drop_table("resolve_jobs")
-    with op.batch_alter_table("project_field_values", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_project_field_values_project_id"))
-
-    op.drop_table("project_field_values")
     with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_offload_destinations_offload_id"))
         batch_op.drop_index("ix_offload_destinations_copy_ids")
 
     op.drop_table("offload_destinations")
     op.drop_table("manifest_lines")
-    with op.batch_alter_table("copy_rules", schema=None) as batch_op:
-        batch_op.drop_index(
-            "uq_copy_rules_global_position", sqlite_where=sa.text("project_id IS NULL")
-        )
-        batch_op.drop_index(batch_op.f("ix_copy_rules_project_id"))
-
-    op.drop_table("copy_rules")
-    with op.batch_alter_table("resolve_projects", schema=None) as batch_op:
-        batch_op.drop_index(
-            "uq_resolve_projects_main", sqlite_where=sa.text("is_main = 1 AND archived_at IS NULL")
-        )
-        batch_op.drop_index(batch_op.f("ix_resolve_projects_project_id"))
-
-    op.drop_table("resolve_projects")
-    op.drop_table("project_field_options")
-    with op.batch_alter_table("path_profiles", schema=None) as batch_op:
-        batch_op.drop_index(
-            "uq_path_profiles_global_key", sqlite_where=sa.text("project_id IS NULL")
-        )
-        batch_op.drop_index(batch_op.f("ix_path_profiles_project_id"))
-
-    op.drop_table("path_profiles")
     with op.batch_alter_table("offloads", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_offloads_volume_uuid"))
         batch_op.drop_index(batch_op.f("ix_offloads_status"))
         batch_op.drop_index(batch_op.f("ix_offloads_copy_job_id"))
 
     op.drop_table("offloads")
+    with op.batch_alter_table("config", schema=None) as batch_op:
+        batch_op.drop_index(
+            "uq_config_main_resolve_project",
+            sqlite_where=sa.text(
+                "kind = 'resolve_project' AND archived_at IS NULL AND json_extract(body, '$.is_main') = 1"
+            ),
+        )
+        batch_op.drop_index("uq_config_global_key", sqlite_where=sa.text("project_id IS NULL"))
+
+    op.drop_table("config")
     with op.batch_alter_table("audit_log", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_audit_log_occurred_at"))
         batch_op.drop_index("ix_audit_log_entity")
@@ -1832,18 +1440,12 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_sessions_user_id"))
 
     op.drop_table("sessions")
-    op.drop_table("render_presets")
     op.drop_table("projects")
-    op.drop_table("project_field_groups")
     op.drop_table("api_keys")
     op.drop_table("workstations")
     op.drop_table("users")
     op.drop_table("storage_roots")
-    op.drop_table("project_fields")
-    op.drop_table("job_recipes")
-    op.drop_table("file_type_lists")
     op.drop_table("asset_types")
-    op.drop_table("app_settings")
 
 
 # --- By hand: what autogenerate can't see, and the rows every installation starts with.
@@ -1858,6 +1460,13 @@ FILE_TYPES = {
     "frame": ["ari", "arx", "cin", "dng", "dpx", "exr", "png", "tga", "tif", "tiff"],
     "ignored_file": [".ds_store", "thumbs.db"],
     "ignored_folder": [".fseventsd", ".spotlight-v100", ".temporaryitems", ".trashes"],
+}
+PROFILE = {
+    "filename_template": None,
+    "version_padding": 3,
+    "storage_root": "primary",
+    "scope": "project",
+    "create_on_project_start": False,
 }
 
 
@@ -1883,38 +1492,39 @@ def _seed() -> None:
         label="Primary storage",
         description="The main shared storage. Workstations' NAS mount path.",
     )
-    profile = {"version_padding": 3, "storage_root_id": 1, "create_on_project_start": False}
-    _insert(
-        "path_profiles",
-        key="ocf",
+    _config(
+        "path_profile",
+        "ocf",
         label="Camera originals",
-        asset_type_id=1,
+        asset_type="ocf",
         folder_template="Footage/D{day:02}/{camera}/{roll}",
         app="launcher",
-        scope="project",
-        **profile,
+        **PROFILE,
     )
-    _insert(
-        "path_profiles",
-        key="proxy",
+    _config(
+        "path_profile",
+        "proxy",
         label="Proxies",
-        asset_type_id=2,
+        asset_type="proxy",
         folder_template="Proxies/{preset}/D{day:02}/{roll}",
         app="any",
-        scope="project",
-        **profile,
+        **PROFILE,
     )
-    _insert(
-        "path_profiles",
-        key="project_root",
+    _config(
+        "path_profile",
+        "project_root",
         label="Project folder",
+        asset_type=None,
         folder_template="Projects/{project_code}",
         app="any",
-        scope="root",
-        **profile,
+        **{**PROFILE, "scope": "root"},
     )
-    for kind, entries in FILE_TYPES.items():
-        _insert("file_type_lists", kind=kind, entries=entries)
+    for key, entries in FILE_TYPES.items():
+        _config("file_types", key, entries=entries)
+
+
+def _config(kind: str, key: str, **body: object) -> None:
+    _insert("config", kind=kind, key=key, body=body)
 
 
 def _insert(table: str, **values: object) -> None:
