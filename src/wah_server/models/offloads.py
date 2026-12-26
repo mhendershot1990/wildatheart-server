@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
+from wah_server.models.config_kinds import OffloadTemplate
 from wah_server.models.enums import (
     CardFormat,
     CardStatus,
@@ -65,6 +66,8 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
     layout: Mapped[OffloadLayout] = mapped_column(
         str_enum(OffloadLayout), default=OffloadLayout.RULES
     )
+    # The offload template picked for it, if any; it decides the rules until the commit.
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     as_is_folder: Mapped[str | None] = mapped_column(String(500))
     # Card-relative files or folders the user chose not to copy (whole clips, dev-docs/03).
     excluded_paths: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -76,6 +79,7 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
     last_event_at: Mapped[datetime | None]
 
     project: Mapped[Project] = relationship(lazy="joined")
+    template: Mapped[OffloadTemplate | None] = relationship()
     all_destinations: Mapped[list[OffloadDestination]] = relationship(
         back_populates="offload", order_by="OffloadDestination.id"
     )
@@ -88,6 +92,10 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
     @property
     def project_uuid(self) -> str:
         return self.project.uuid
+
+    @property
+    def template_uuid(self) -> str | None:
+        return self.template.uuid if self.template else None
 
 
 class OffloadDestination(IdMixin, TimestampMixin, Base):

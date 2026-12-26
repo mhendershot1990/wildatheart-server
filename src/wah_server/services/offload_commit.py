@@ -92,6 +92,7 @@ def offload_inputs(offload: Offload) -> PlanInputs:
         day=offload.day,
         layout=offload.layout,
         as_is_folder=offload.as_is_folder,
+        rules=tuple(offload.template.rules) if offload.template else (),
         excluded=frozenset(offload.excluded_paths),
         tags={path: FileTag.model_validate(tag) for path, tag in offload.tags.items()},
     )

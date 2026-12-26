@@ -100,8 +100,10 @@ def test_episode_skeleton(client: TestClient, setup: Setup) -> None:
     }
 
 
-def test_cards_are_split_by_the_copy_rules(client: TestClient, setup: Setup) -> None:
-    committed = register(client, setup, CARD)
+def test_a_podcast_day_is_split_by_its_template(client: TestClient, setup: Setup) -> None:
+    listed = client.get("/api/v1/offload-templates", headers=setup.assistant).json()
+    template = next(t["uuid"] for t in listed if t["key"] == "podcast_day")
+    committed = register(client, setup, CARD, template=template)
     url = f"/api/v1/offloads/{committed['offload']['uuid']}/plan"
     lines = client.get(url, headers=setup.assistant).json()["lines"]
     targets = {line["path"]: (line["asset_type"], line["target_folder"]) for line in lines}

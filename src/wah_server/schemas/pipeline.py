@@ -1,5 +1,5 @@
 """The pipeline config file: asset types, storage roots, project fields, global path
-profiles, global copy rules, render presets, job recipes and settings (dev-docs/04 Pipeline config
+profiles, offload templates, render presets, job recipes and settings (dev-docs/04 Pipeline config
 import/export).
 
 Items reuse the API's create models, so a file is validated exactly like API calls.
@@ -8,7 +8,7 @@ Items reuse the API's create models, so a file is validated exactly like API cal
 from pydantic import BaseModel, Field, model_validator
 
 from wah_server.schemas.assets import AssetTypeCreate, PathProfileCreate
-from wah_server.schemas.copy_rules import CopyRuleCreate
+from wah_server.schemas.offload_templates import TemplateCreate
 from wah_server.schemas.project_fields import GroupCreate, OptionCreate, ProjectFieldCreate
 from wah_server.schemas.resolve_config import PresetCreate, RecipeCreate
 from wah_server.schemas.storage import StorageRootCreate
@@ -29,15 +29,15 @@ class PipelineSettings(Strict):
 
 
 class PipelineConfig(Strict):
-    """Each section is keyed: asset types, roots, fields and profiles by `key`, options by
-    `value`, copy rules by `position`, presets and recipes by `key`."""
+    """Each section is keyed: asset types, roots, fields, profiles, templates, presets and
+    recipes by `key`, options by `value`."""
 
     version: int = Field(default=FORMAT_VERSION, ge=1, le=FORMAT_VERSION)
     asset_types: list[AssetTypeCreate] = Field(default_factory=list)
     storage_roots: list[StorageRootCreate] = Field(default_factory=list)
     project_fields: list[ProjectFieldConfig] = Field(default_factory=list)
     path_profiles: list[PathProfileCreate] = Field(default_factory=list)
-    copy_rules: list[CopyRuleCreate] = Field(default_factory=list)
+    offload_templates: list[TemplateCreate] = Field(default_factory=list)
     render_presets: list[PresetCreate] = Field(default_factory=list)
     job_recipes: list[RecipeCreate] = Field(default_factory=list)
     settings: PipelineSettings | None = None
@@ -49,7 +49,7 @@ class PipelineConfig(Strict):
             "storage_roots": [i.key for i in self.storage_roots],
             "project_fields": [i.key for i in self.project_fields],
             "path_profiles": [i.key for i in self.path_profiles],
-            "copy_rules": [str(i.position) for i in self.copy_rules],
+            "offload_templates": [i.key for i in self.offload_templates],
             "render_presets": [i.key for i in self.render_presets],
             "job_recipes": [i.key for i in self.job_recipes],
         }

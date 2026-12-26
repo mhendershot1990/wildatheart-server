@@ -8,9 +8,9 @@ from wah_server.models.audit import AuditLog
 from wah_server.models.config import Config
 from wah_server.models.config_kinds import (
     AppSetting,
-    CopyRule,
     FileTypeList,
     JobRecipe,
+    OffloadTemplate,
     PathProfile,
     ProjectField,
     RenderPreset,
@@ -96,7 +96,6 @@ __all__ = [
     "CardStatus",
     "CloudSyncMode",
     "Config",
-    "CopyRule",
     "CopyStatus",
     "DestinationState",
     "FieldType",
@@ -116,6 +115,7 @@ __all__ = [
     "OffloadDestination",
     "OffloadLayout",
     "OffloadStatus",
+    "OffloadTemplate",
     "PathProfile",
     "PlanAction",
     "PlanSource",

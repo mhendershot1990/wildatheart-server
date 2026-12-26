@@ -9,23 +9,24 @@ from wah_server.models.assets import AssetType
 from wah_server.models.config import BodyValue, Config, ConfigKind
 from wah_server.models.config_bodies import (
     AppSettingBody,
-    CopyRuleBody,
     FieldGroup,
     FieldOption,
     FileTypesBody,
     JobRecipeBody,
+    OffloadTemplateBody,
     PathProfileBody,
     ProjectFieldBody,
     RenderPresetBody,
     ResolveProjectBody,
 )
+from wah_server.models.config_bodies.offload_templates import OffloadRule
 from wah_server.models.enums import (
-    CardFormat,
+    ExtraChecksum,
     FieldType,
-    FileRole,
-    PlanAction,
+    OffloadLayout,
     ProfileApp,
     ProfileScope,
+    VerifyMode,
 )
 from wah_server.models.projects import Project
 from wah_server.models.resolve_enums import CloudSyncMode, ResolveDbType, ResolveProjectKind
@@ -59,27 +60,23 @@ class PathProfile(Config):
         return self.referenced(StorageRoot, self.storage_root_key)
 
 
-class CopyRule(Config):
-    """What happens to each clip of a registered card it matches; its key is its position."""
+class OffloadTemplate(Config):
+    """A saved setup for one kind of offload; everything in it can be changed per offload."""
 
-    KIND = ConfigKind.COPY_RULE
-    Body = CopyRuleBody
+    KIND = ConfigKind.OFFLOAD_TEMPLATE
+    Body = OffloadTemplateBody
 
-    name = BodyValue[str]()
-    match_card_format = BodyValue[CardFormat | None]()
-    match_glob = BodyValue[str | None]()
-    match_role = BodyValue[FileRole | None]()
-    action = BodyValue[PlanAction]()
-    asset_type_key = BodyValue[str]("asset_type")
-    path_profile_key = BodyValue[str | None]("path_profile")
-
-    @property
-    def position(self) -> int:
-        return int(self.key)
+    label = BodyValue[str]()
+    layout = BodyValue[OffloadLayout]()
+    rules = BodyValue[list[OffloadRule]]()
+    destinations = BodyValue[list[str]]()
+    verify_mode = BodyValue[VerifyMode]()
+    extra_checksums = BodyValue[list[ExtraChecksum]]()
 
     @property
-    def asset_type(self) -> AssetType:
-        return self.referenced(AssetType, self.asset_type_key)
+    def rules_json(self) -> list[dict[str, Any]]:
+        """The rules as plain data."""
+        return self.body["rules"]
 
 
 class FieldGroupView(FieldGroup):

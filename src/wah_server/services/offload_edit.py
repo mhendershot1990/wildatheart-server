@@ -13,11 +13,12 @@ from wah_server.schemas.offloads import OffloadUpdate
 from wah_server.schemas.rolls import RollUpdate
 from wah_server.services import audit, rolls
 from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.offload_templates import usable_template
 from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.staged_manifest import get_registering
 
-AUDITED = ["name", "camera_uuid", "shoot_day_uuid", "layout", "as_is_folder"]
+AUDITED = ["name", "camera_uuid", "shoot_day_uuid", "template_uuid", "layout", "as_is_folder"]
 ROLL_KEYS = ("camera_uuid", "shoot_day_uuid")
 
 
@@ -41,6 +42,10 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
     roll_changes = {k: changes[k] for k in ROLL_KEYS if k in changes}
     if roll_changes:
         rolls.update_roll(db, principal.actor, offload.uuid, RollUpdate(**roll_changes), None)
+    if "template" in changes:
+        template = usable_template(db, offload.project, changes["template"])
+        offload.template = template
+        offload.layout = template.layout if template else offload.layout
     if "layout" in changes:
         offload.layout = changes["layout"]
     if "as_is_folder" in changes:
@@ -49,7 +54,7 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
         offload.excluded_paths = changes["exclude"]
     if data.tags is not None:
         offload.tags = stored(data.tags)
-    _ensure_folder_fits_layout(offload)
+    ensure_folder_fits_layout(offload)
     ensure_usable(db, offload.project, offload.layout, offload_inputs(offload).tags)
     db.flush()
     after = _counts(offload)
@@ -57,7 +62,7 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
     return offload
 
 
-def _ensure_folder_fits_layout(offload: Offload) -> None:
+def ensure_folder_fits_layout(offload: Offload) -> None:
     if offload.layout is not OffloadLayout.AS_IS and offload.as_is_folder is not None:
         raise AppError(422, "as_is_folder_needs_as_is", "as_is_folder needs layout as_is.")
 

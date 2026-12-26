@@ -38,14 +38,12 @@ SMALL = {
             "folder_template": "{program.category}/GRAPHICS",
         }
     ],
-    "copy_rules": [
+    "offload_templates": [
         {
-            "position": 10,
-            "name": "Stills",
-            "match_role": "still",
-            "action": "copy",
-            "asset_type": "graphics",
-            "path_profile": "graphics",
+            "key": "old_drive",
+            "label": "Old drive",
+            "layout": "sort",
+            "rules": [{"match_role": "still", "action": "copy", "asset_type": "graphics"}],
         }
     ],
 }
@@ -74,7 +72,7 @@ def test_import_is_idempotent_and_dry_run_changes_nothing() -> None:
     planned = _import(SMALL, dry_run=True)
     assert "create asset_type graphics" in planned
     assert "create project_field_option program.CAP" in planned
-    assert "create copy_rule 10" in planned
+    assert "create offload_template old_drive" in planned
     assert _exported() == before, "a dry run rolls back"
     assert _import(SMALL) == planned, "the dry run reported exactly what happened"
     assert _import(SMALL) == []
@@ -91,16 +89,16 @@ def test_updates_restores_and_archive_missing() -> None:
         "{'category': '03_Y'}",
         "update path_profile graphics: folder_template '{program.category}/GRAPHICS' → 'GFX'",
     ]
-    lean = {**changed, "asset_types": [], "copy_rules": []}
+    lean = {**changed, "asset_types": [], "offload_templates": []}
     assert _import(lean) == [], "leaving things out archives nothing by default"
     archived = _import(lean, archive=True)
     assert "archive asset_type graphics" in archived
-    assert "archive copy_rule 10" in archived
+    assert "archive offload_template old_drive" in archived
     assert not any("ocf" in line or "primary" in line for line in archived), "built-ins stay"
     assert "restore asset_type graphics" in _import(changed)
 
 
-def test_immutable_changes_are_refused_or_replaced() -> None:
+def test_immutable_changes_are_refused() -> None:
     _import(SMALL)
     retyped = copy.deepcopy(SMALL)
     retyped["project_fields"][0]["field_type"] = "text"
@@ -108,11 +106,6 @@ def test_immutable_changes_are_refused_or_replaced() -> None:
     with pytest.raises(AppError) as refused:
         _import(retyped)
     assert refused.value.code == "immutable_in_import"
-    retarget = copy.deepcopy(SMALL)
-    retarget["copy_rules"][0]["action"] = "skip"
-    retarget["copy_rules"][0]["path_profile"] = None
-    lines = _import(retarget)
-    assert lines == ["archive copy_rule 10 (action or target changed)", "create copy_rule 10"]
 
 
 def test_bad_files_are_rejected_before_anything_runs() -> None:

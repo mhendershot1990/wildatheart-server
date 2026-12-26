@@ -76,8 +76,25 @@ class FieldType(StrEnum):
     NUMBER = "number"
 
 
+class VerifyMode(StrEnum):
+    """How wah-copyd checks a copy."""
+
+    STANDARD = "standard"
+    PARANOID = "paranoid"
+
+
+class ExtraChecksum(StrEnum):
+    """Checksums wah-copyd can make besides xxh64."""
+
+    XXH3_64 = "xxh3_64"
+    MD5 = "md5"
+    SHA1 = "sha1"
+    SHA256 = "sha256"
+    C4 = "c4"
+
+
 class PlanAction(StrEnum):
-    """What a copy rule does with a clip (dev-docs/03 Copy plans)."""
+    """What an offload template's rule does with a clip (dev-docs/03 Copy plans)."""
 
     COPY = "copy"
     SKIP = "skip"
@@ -85,7 +102,7 @@ class PlanAction(StrEnum):
 
 
 class PlanSource(StrEnum):
-    """What gave a file its asset type: the user's tag, a copy rule, or the camera's format."""
+    """What gave a file its asset type: the user's tag, a rule, or the camera's format."""
 
     TAG = "tag"
     RULE = "rule"
@@ -155,7 +172,7 @@ class MetadataSource(StrEnum):
 class OffloadLayout(StrEnum):
     """Where an offload copies to (dev-docs/03 Copy plans)."""
 
-    RULES = "rules"  # copy rules and their path profiles decide each clip's folder
+    RULES = "rules"  # a camera card: every file goes to its type's folder
     SORT = "sort"  # each asset type's folder, without the source's subfolders
     AS_IS = "as_is"  # the source's own structure, under the project root (or a folder in it)
 

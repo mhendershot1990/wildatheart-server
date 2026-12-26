@@ -59,7 +59,7 @@ def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: 
     changes += _keyed(run, catalog.storage_root_section(db, actor), config.storage_roots)
     changes += _fields(run, config.project_fields)
     changes += _profiles(run, config)
-    changes += _rules(run, config)
+    changes += _keyed(run, paths.template_section(db, actor), config.offload_templates)
     changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
     changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
     changes += _settings(run, config)
@@ -96,13 +96,6 @@ def _profiles(run: _Run, config: PipelineConfig) -> list[str]:
     section = paths.profile_section(run.db, run.actor)
     paths.check_profile_types(section, config.path_profiles)
     return _keyed(run, section, config.path_profiles)
-
-
-def _rules(run: _Run, config: PipelineConfig) -> list[str]:
-    section = paths.rule_section(run.db, run.actor)
-    paths.replace_retargeted_rules(section, config.copy_rules)
-    run.apply(section, [(str(rule.position), rule) for rule in config.copy_rules])
-    return section.changes
 
 
 def _settings(run: _Run, config: PipelineConfig) -> list[str]:

@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
-from wah_server.models import AssetType, Camera, CopyRule, PathProfile, Project, ProjectDay
+from wah_server.models import AssetType, Camera, PathProfile, Project, ProjectDay
 from wah_server.models.assets import CARD_EXTRAS
+from wah_server.models.config_bodies.offload_templates import OffloadRule
 from wah_server.services.path_profiles import OCF, effective_profile, offload_profiles
 from wah_server.services.plan_folders import FolderResolver, ShotWith
 from wah_server.services.plan_tags import Covering
@@ -32,14 +33,14 @@ class Places:
         self.choices: dict[str, FolderChoice] = {}  # by asset type
 
     def profile(
-        self, asset_type: AssetType, rule: CopyRule | None, cover: Covering, where: str
+        self, asset_type: AssetType, rule: OffloadRule | None, cover: Covering, where: str
     ) -> PathProfile | None:
         """The tag's folder, else the rule's, else the asset type's; None if it isn't clear."""
         chosen = cover.text("folder")
         if chosen is not None:
             return self.profiles[chosen]
-        if rule is not None and rule.path_profile_key:
-            return effective_profile(self.db, self.project, rule.path_profile_key)
+        if rule is not None and rule.folder:
+            return effective_profile(self.db, self.project, rule.folder)
         if asset_type.key in {OCF, CARD_EXTRAS}:  # a card's index files stay with its clips
             return effective_profile(self.db, self.project, OCF)
         fitting = [p for p in self.profiles.values() if p.asset_type_key == asset_type.key]

@@ -10,6 +10,7 @@ from tests.copyd_sim import Copyd
 from tests.offload_helpers import (
     RED_CARD,
     Setup,
+    add_template,
     commit,
     make_setup,
     plan_lines,
@@ -108,6 +109,15 @@ def test_withdrawing_before_the_copy_brings_the_old_result_back(
     second.event("job.accepted", mode="offload", destinations=second.destinations())
     second.event("job.state", state="running")
     assert second.state() == before
+
+
+def test_withdrawing_brings_the_old_template_back(
+    client: TestClient, setup: Setup, first: Copyd
+) -> None:
+    other = add_template(client, setup.producer, "other", rules=setup.template["rules"])
+    second = again(client, setup, template=other["uuid"])
+    assert second.offload["template"] == other["uuid"]
+    assert cancel(second)["template"] == setup.template["uuid"]
 
 
 def test_starting_over_twice_still_leads_back(

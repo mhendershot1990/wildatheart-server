@@ -4,13 +4,13 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from wah_server.models import AssetType, CopyRule, PathProfile, ProjectField, StorageRoot
+from wah_server.models import AssetType, OffloadTemplate, PathProfile, ProjectField, StorageRoot
 from wah_server.models.assets import CARD_EXTRAS, OCF_SIDECAR
 from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig, PipelineSettings
 from wah_server.services import (
     asset_types,
-    copy_rules,
     job_recipes,
+    offload_templates,
     path_profiles,
     project_code,
     project_fields,
@@ -21,7 +21,7 @@ from wah_server.services.pipeline_config.resolve import export_preset, export_re
 
 
 def export_config(db: Session) -> PipelineConfig:
-    """Every active type, root, field (with options), profile, rule, preset, recipe; settings."""
+    """Everything active that is set up studio-wide."""
     return PipelineConfig(
         version=FORMAT_VERSION,
         asset_types=[
@@ -32,7 +32,7 @@ def export_config(db: Session) -> PipelineConfig:
         storage_roots=[_root(r) for r in storage_roots.list_roots(db)],
         project_fields=[_field(f) for f in project_fields.list_fields(db)],
         path_profiles=[_profile(p) for p in path_profiles.list_global_profiles(db)],
-        copy_rules=[_rule(r) for r in copy_rules.list_rules(db, None)],
+        offload_templates=[_template(t) for t in offload_templates.list_templates(db)],
         render_presets=[export_preset(p) for p in render_presets.list_presets(db)],
         job_recipes=[export_recipe(r) for r in job_recipes.list_recipes(db)],
         settings=_settings(db),
@@ -102,14 +102,5 @@ def _profile(row: PathProfile) -> Any:
     }
 
 
-def _rule(row: CopyRule) -> Any:
-    return {
-        "position": row.position,
-        "name": row.name,
-        "match_card_format": row.match_card_format,
-        "match_glob": row.match_glob,
-        "match_role": row.match_role,
-        "action": row.action,
-        "asset_type": row.asset_type_key,
-        "path_profile": row.path_profile_key,
-    }
+def _template(row: OffloadTemplate) -> Any:
+    return {"key": row.key, **row.body}

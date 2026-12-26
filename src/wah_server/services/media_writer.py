@@ -103,7 +103,6 @@ def _file_row(
         "role": file.role,
         "asset_type_id": file.asset_type.id if file.asset_type else None,
         "plan_state": decision.state,
-        "copy_rule_id": decision.rule.id if decision.rule else None,
         "path_profile_id": decision.profile.id if decision.profile else None,
         "size_bytes": line.size_bytes,
         "source_mtime": line.mtime,

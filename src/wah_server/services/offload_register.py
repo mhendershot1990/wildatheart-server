@@ -9,13 +9,16 @@ from wah_server.models import (
     AssetFile,
     Offload,
     OffloadDestination,
+    OffloadLayout,
     Project,
     Workstation,
 )
 from wah_server.schemas.offloads import DestinationRequest, OffloadStart
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
+from wah_server.services.offload_edit import ensure_folder_fits_layout
 from wah_server.services.offload_reopen import reopen
+from wah_server.services.offload_templates import usable_template
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
@@ -29,21 +32,29 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     project = get_by_uuid(db, Project, data.project)
     ensure_active(project)
     station = _workstation(db, principal.actor)
+    template = usable_template(db, project, data.template)
+    layout = data.layout or (template.layout if template else OffloadLayout.RULES)
+    if layout is OffloadLayout.RULES and data.roll_name is None:
+        raise AppError(422, "roll_name_required", "Layout rules needs a roll name.")
     name = data.roll_name or derived_roll_name(
         db, project, data.volume_name, data.volume_uuid, data.source_root
     )
-    ensure_usable(db, project, data.layout, data.tags)
+    ensure_usable(db, project, layout, data.tags)
     offload = _card(db, project, station, name, data)
     offload.workstation_id = station.id
     offload.started_by_user_id = principal.actor.user_id
+    offload.template = template
+    offload.layout = layout
     _apply_request(offload, data)
+    ensure_folder_fits_layout(offload)
     db.flush()
     _assign(db, offload, data)
     _add_destinations(db, offload, station, data.destinations)
     after = {
         "roll": offload.name,
         "attempt": offload.attempt,
-        "layout": data.layout.value,
+        "template": template.key if template else None,
+        "layout": layout.value,
         "files": data.file_count,
         "bytes": data.bytes,
         "tags": len(data.tags),
@@ -57,7 +68,6 @@ def _apply_request(offload: Offload, data: OffloadStart) -> None:
     offload.is_reoffload = data.reoffload
     offload.expected_file_count = data.file_count
     offload.expected_bytes = data.bytes
-    offload.layout = data.layout
     offload.as_is_folder = data.as_is_folder
     offload.excluded_paths = data.exclude
     offload.tags = stored(data.tags)

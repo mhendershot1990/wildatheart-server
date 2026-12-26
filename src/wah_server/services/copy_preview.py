@@ -19,6 +19,7 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import PlanInputs, build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.offload_templates import usable_template
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_requirements import describe_choices, describe_missing
@@ -91,15 +92,13 @@ def _inputs(
     """The offload's own values (if any), with whatever the request proposes instead."""
     base = offload_inputs(offload) if offload else PlanInputs(None, None, None)
     sent = data.model_fields_set
-    changes: dict[str, object] = {}
+    changes = _template_changes(db, project, data)
     if "roll_name" in sent:
         changes["roll_name"] = data.roll_name
     if "camera_uuid" in sent:
         changes["camera"] = CAMERAS.in_project(db, project, data.camera_uuid)
     if "shoot_day_uuid" in sent:
         changes["day"] = DAYS.in_project(db, project, data.shoot_day_uuid)
-    if data.layout is not None:
-        changes["layout"] = data.layout
     if "as_is_folder" in sent:
         changes["as_is_folder"] = data.as_is_folder
     if data.exclude is not None:
@@ -107,6 +106,19 @@ def _inputs(
     if data.tags is not None:
         changes["tags"] = data.tags
     return replace(base, **changes)
+
+
+def _template_changes(db: Session, project: Project, data: PlanPreviewRequest) -> dict[str, object]:
+    """The picked template's rules and layout, unless another layout is sent."""
+    changes: dict[str, object] = {}
+    if "template" in data.model_fields_set:
+        template = usable_template(db, project, data.template)
+        changes["rules"] = tuple(template.rules) if template else ()
+        if template:
+            changes["layout"] = template.layout
+    if data.layout is not None:
+        changes["layout"] = data.layout
+    return changes
 
 
 def _offload_id(

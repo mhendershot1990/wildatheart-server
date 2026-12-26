@@ -10,7 +10,8 @@ from wah_server.models.config_bodies.fields import (
     FieldOption,
     ProjectFieldBody,
 )
-from wah_server.models.config_bodies.paths import CopyRuleBody, PathProfileBody
+from wah_server.models.config_bodies.offload_templates import OffloadTemplateBody
+from wah_server.models.config_bodies.paths import PathProfileBody
 from wah_server.models.config_bodies.resolve import (
     JobRecipeBody,
     RenderPresetBody,
@@ -20,11 +21,11 @@ from wah_server.models.config_bodies.settings import AppSettingBody, FileTypesBo
 
 __all__ = [
     "AppSettingBody",
-    "CopyRuleBody",
     "FieldGroup",
     "FieldOption",
     "FileTypesBody",
     "JobRecipeBody",
+    "OffloadTemplateBody",
     "PathProfileBody",
     "ProjectFieldBody",
     "RenderPresetBody",

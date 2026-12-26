@@ -31,7 +31,13 @@ OLD_PROJECT = [
     ("Edit/Show.fcpbundle/Media/render.mov", 9),
     (".DS_Store", 1),
 ]
-SORT = {"layout": "sort", "camera_uuid": None, "shoot_day_uuid": None, "roll_name": "OLD"}
+SORT = {
+    "template": None,
+    "layout": "sort",
+    "camera_uuid": None,
+    "shoot_day_uuid": None,
+    "roll_name": "OLD",
+}
 
 
 @pytest.fixture
@@ -70,7 +76,7 @@ def project_tags(setup: Setup) -> dict:
 def preview(
     client: TestClient, setup: Setup, card: list, expect: int = 200, **values: object
 ) -> dict:
-    url = f"/api/v1/projects/{setup.project['uuid']}/copy-rules/preview"
+    url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
     body = {"lines": [{"path": p, "size": s} for p, s in card], **values}
     response = client.post(url, json=body, headers=setup.assistant)
     assert response.status_code == expect, response.text
@@ -134,7 +140,7 @@ def test_camera_files_need_no_tag_and_the_rest_does(client: TestClient, setup: S
     assert skipped["untagged"] == []
 
 
-def test_a_tag_beats_a_copy_rule_and_skipping_beats_a_tag(client: TestClient, setup: Setup) -> None:
+def test_a_tag_beats_a_rule_and_skipping_beats_a_tag(client: TestClient, setup: Setup) -> None:
     tags = {"SOUND": {"asset_type": "audio"}, "DCIM": {"asset_type": "graphics"}}
     offload = register(client, setup, tags=tags, exclude=["DCIM"])["offload"]
     plan = types_and_targets(client, setup, offload)
