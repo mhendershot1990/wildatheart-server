@@ -16,20 +16,19 @@ from wah_server.auth.principal import Actor
 from wah_server.models import (
     Asset,
     AssetFile,
+    AssetType,
     CardFormat,
     FileRole,
     Issue,
     MetadataSource,
     Offload,
-    OffloadLayout,
     ResolveJobItem,
 )
-from wah_server.models.assets import OCF, OCF_SIDECAR
 from wah_server.models.media import LOOSE
 from wah_server.services import audit
-from wah_server.services.asset_types import get_active_type
+from wah_server.services.automatic_tags import AutomaticTags, load_automatic_tags
 from wah_server.services.card_assets import assets_by_name, put_clip, put_loose
-from wah_server.services.clip_grouping import RULE_VERSION, Grouping, group_files
+from wah_server.services.clip_grouping import RULE_VERSION, ClipGroup, Grouping, group_files
 from wah_server.services.clip_metadata import rematch_records
 from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_assets
@@ -61,13 +60,12 @@ def regroup_roll(db: Session, actor: Actor, roll_uuid: str) -> Regrouped:
     files = _card_files(db, offload)
     old = assets_by_name(db, offload)
     types = load_file_types(db)
-    mixed = offload.layout is not OffloadLayout.RULES
-    grouping = group_files(files, types, mixed=mixed)
+    grouping = group_files(files, types)
     kept = _kept(db, [c for name, c in old.items() if name not in _names(grouping)])
     if kept:
         kept_ids = {c.id for c in kept}
         held = {path for path, (asset_id, _) in files.items() if asset_id in kept_ids}
-        grouping = group_files(set(files) - held, types, mixed=mixed)
+        grouping = group_files(set(files) - held, types)
     result = Regrouped(offload.name, grouping.card_format, len(old), 0)
     result.kept = sorted(c.name for c in kept)
     clip_at = _attach(db, offload, grouping, old, files)
@@ -127,7 +125,8 @@ def _attach(
     Returns the clip each grouped path now belongs to."""
     clip_at: dict[str, Asset] = {}
     rows: list[dict[str, Any]] = []
-    ocf, sidecar = (get_active_type(db, key).id for key in (OCF, OCF_SIDECAR))
+    automatic = load_automatic_tags(db)
+    types = {t.key: t.id for t in db.scalars(select(AssetType))}
     for group in grouping.clips:
         lead = next((p for p, role in group.members if role is not FileRole.SIDECAR), None)
         asset_id, type_id = files[lead or group.members[0][0]]
@@ -136,15 +135,24 @@ def _attach(
             _take_details(clip, db.get_one(Asset, asset_id))
         clip.asset_type_id = type_id
         db.flush()
+        sidecar = _sidecar_type(automatic, group, types, type_id)
         clip_at |= dict.fromkeys((p for p, _ in group.members), clip)
         for path, role in group.members:
-            beside_ocf = role is FileRole.SIDECAR and type_id == ocf
-            rows.append(_row(path, role, clip.id, sidecar if beside_ocf else type_id))
+            rows.append(_row(path, role, clip.id, sidecar if role is FileRole.SIDECAR else type_id))
     if grouping.loose:
         loose_id = put_loose(db, offload).id
         rows += [_row(p, role, loose_id, files[p][1]) for p, role in grouping.loose.items()]
     _update_files(db, offload, rows)
     return clip_at
+
+
+def _sidecar_type(
+    automatic: AutomaticTags, group: ClipGroup, types: dict[str, int], type_id: int | None
+) -> int | None:
+    """The tag its clip's sidecars get, by id."""
+    key = next((key for key, known in types.items() if known == type_id), None)
+    found = automatic.for_sidecars(group, key)
+    return types[found] if found else None
 
 
 def _row(path: str, role: FileRole, asset_id: int, type_id: int | None) -> dict[str, Any]:

@@ -55,7 +55,7 @@ class PathTemplateCreate(PathTemplateBody, _PathTemplateKey):
 
 
 class PathTemplateUpdate(Strict):
-    """The type and asset type are permanent: presets and settings rely on them."""
+    """The type is permanent: presets, workflows and settings rely on it."""
 
     label: Annotated[Label | None, NotNull] = None
     folder: Annotated[FolderTemplate | None, NotNull] = None
@@ -72,7 +72,6 @@ class PathTemplateOut(BaseModel):
     key: str
     label: str
     type: PathType
-    asset_type_key: str | None
     storage_root_key: str
     folder: str
     file_name: str | None
@@ -86,6 +85,11 @@ VariableValue = Annotated[str, Field(min_length=1, max_length=200)] | int
 
 class ResolveRequest(Strict):
     path_template: str = Field(pattern=PATH_TEMPLATE_KEY)
+    asset_type: str | None = Field(
+        default=None,
+        pattern=KEY,
+        description="What the file is. Needed with {version}.",
+    )
     variables: dict[Annotated[str, Field(pattern=VARIABLE_NAME)], VariableValue] = Field(
         default_factory=dict
     )

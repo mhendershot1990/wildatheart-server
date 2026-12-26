@@ -17,13 +17,13 @@ from wah_server.models import Offload, OffloadStatus, Project
 from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
-from wah_server.services.copy_plan import PlanInputs, build_plan
+from wah_server.services.copy_plan import build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_commit import offload_inputs
-from wah_server.services.offload_templates import usable_template
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import ensure_known
-from wah_server.services.plan_requirements import describe_choices, describe_missing
+from wah_server.services.plan_model import PlanInputs
+from wah_server.services.plan_requirements import describe_missing, describe_unplaced
 from wah_server.services.plan_summary import (
     conflicting_targets,
     folder_summary,
@@ -33,6 +33,7 @@ from wah_server.services.plan_summary import (
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
 from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import read_manifest
+from wah_server.services.workflows import usable_workflow
 
 
 def preview_plan(
@@ -47,16 +48,15 @@ def preview_plan(
     inputs = _inputs(db, project, base, data)
     ensure_known(inputs.excluded, sizes)
     ensure_known_paths(inputs.tags, sizes)
-    ensure_usable(db, project, inputs.layout, inputs.tags)
-    grouping = group_files(sizes, load_file_types(db), mixed=inputs.mixed)
+    ensure_usable(db, project, inputs.tags, inputs.copy_rows)
+    grouping = group_files(sizes, load_file_types(db))
     plan = build_plan(db, project, inputs, grouping)
     missing = describe_missing(db, project, plan.missing)
     offload_id = _offload_id(db, project, offload, inputs.roll_name)
     conflicts = conflicting_targets(db, project.id, offload_id, plan)
     untagged = untagged_paths(plan)
-    folders_needed = describe_choices(plan)
+    unplaced = describe_unplaced(plan)
     return PlanPreview(
-        layout=inputs.layout,
         roll_name=inputs.roll_name,
         card_format=grouping.card_format,
         clip_count=sum(clip.is_clip for clip in grouping.clips),
@@ -66,10 +66,10 @@ def preview_plan(
         folders=folder_summary(plan, sizes),
         tags=tag_summary(plan, sizes),
         untagged=untagged,
-        folders_needed=folders_needed,
+        unplaced=unplaced,
         missing_variables=missing,
         conflicts=conflicts,
-        ready=not (missing or conflicts or untagged or folders_needed),
+        ready=not (missing or conflicts or untagged or unplaced),
     )
 
 
@@ -97,33 +97,23 @@ def _inputs(
 ) -> PlanInputs:
     """The offload's own values (if any), with whatever the request proposes instead."""
     sent = data.model_fields_set
-    changes = _template_changes(db, project, data)
+    changes: dict[str, object] = {}
+    if "workflow" in sent:
+        workflow = usable_workflow(db, project, data.workflow)
+        changes["workflow"] = workflow.data if workflow else None
     if "roll_name" in sent:
         changes["roll_name"] = data.roll_name
     if "camera_uuid" in sent:
         changes["camera"] = CAMERAS.in_project(db, project, data.camera_uuid)
     if "shoot_day_uuid" in sent:
         changes["day"] = DAYS.in_project(db, project, data.shoot_day_uuid)
-    if "as_is_folder" in sent:
-        changes["as_is_folder"] = data.as_is_folder
+    if data.copy_rows is not None:
+        changes["copy_rows"] = tuple(data.copy_rows)
     if data.exclude is not None:
         changes["excluded"] = frozenset(data.exclude)
     if data.tags is not None:
         changes["tags"] = data.tags
     return replace(base, **changes)
-
-
-def _template_changes(db: Session, project: Project, data: PlanPreviewRequest) -> dict[str, object]:
-    """The picked template's rules and layout, unless another layout is sent."""
-    changes: dict[str, object] = {}
-    if "template" in data.model_fields_set:
-        template = usable_template(db, project, data.template)
-        changes["rules"] = tuple(template.rules) if template else ()
-        if template:
-            changes["layout"] = template.layout
-    if data.layout is not None:
-        changes["layout"] = data.layout
-    return changes
 
 
 def _offload_id(

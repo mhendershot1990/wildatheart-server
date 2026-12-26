@@ -14,7 +14,6 @@ from wah_server.api.v1 import (
     events,
     file_types,
     issues,
-    offload_templates,
     offloads,
     path_templates,
     pipeline,
@@ -29,11 +28,13 @@ from wah_server.api.v1 import (
     software,
     storage_roots,
     system,
+    workflows,
 )
 
 router = APIRouter(prefix="/api/v1")
 for module in (
     system,
+    workflows,
     auth,
     admin,
     admin_system,
@@ -46,7 +47,6 @@ for module in (
     file_types,
     path_templates,
     assets,
-    offload_templates,
     offloads,
     issues,
     admin_transfers,

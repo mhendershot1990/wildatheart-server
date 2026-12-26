@@ -3,6 +3,7 @@
 from pydantic import BaseModel, Field
 
 from wah_server.models.config_bodies.base import PATH_TEMPLATE_KEY
+from wah_server.models.config_bodies.workflows import AutomaticTags
 from wah_server.schemas.users import Strict
 
 
@@ -27,4 +28,13 @@ class ProjectFolderIn(Strict):
 
 class ProjectFolderOut(BaseModel):
     path_template: str | None = Field(description="Null until one is chosen.")
+    version: int = Field(description="0 until it is first saved; send it as If-Match.")
+
+
+class AutomaticTagsIn(Strict):
+    rows: AutomaticTags
+
+
+class AutomaticTagsOut(BaseModel):
+    rows: AutomaticTags
     version: int = Field(description="0 until it is first saved; send it as If-Match.")

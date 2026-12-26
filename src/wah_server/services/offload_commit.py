@@ -3,6 +3,7 @@
 import math
 from collections import Counter
 from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -18,15 +19,18 @@ from wah_server.models import (
     OffloadStatus,
     PlanState,
 )
+from wah_server.models.config_bodies import WorkflowBody
+from wah_server.models.config_bodies.workflows import CopyRow
 from wah_server.schemas.offloads import PAGE_LINES, ManifestCommit, PlanLine, PlanPage
 from wah_server.schemas.tags import FileTag
 from wah_server.services import audit
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
-from wah_server.services.copy_plan import PlanInputs, build_plan
+from wah_server.services.copy_plan import build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.media_writer import write_plan
 from wah_server.services.plan_exclusions import ensure_known
+from wah_server.services.plan_model import PlanInputs
 from wah_server.services.plan_requirements import refuse_incomplete
 from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
@@ -59,8 +63,8 @@ def commit_manifest(
     ensure_known(offload.excluded_paths, manifest)
     inputs = offload_inputs(offload, username(db, principal))
     ensure_known_paths(inputs.tags, manifest)
-    ensure_usable(db, offload.project, offload.layout, inputs.tags)
-    grouping = group_files(manifest, load_file_types(db), mixed=inputs.mixed)
+    ensure_usable(db, offload.project, inputs.tags, inputs.copy_rows)
+    grouping = group_files(manifest, load_file_types(db))
     offload.card_format = CardFormat(grouping.card_format)
     plan = build_plan(db, offload.project, inputs, grouping)
     refuse_incomplete(db, offload.project, plan)
@@ -92,9 +96,8 @@ def offload_inputs(offload: Offload, user: str) -> PlanInputs:
         camera=offload.camera,
         day=offload.day,
         user=user,
-        layout=offload.layout,
-        as_is_folder=offload.as_is_folder,
-        rules=tuple(offload.template.rules) if offload.template else (),
+        workflow=cast(WorkflowBody, offload.workflow.data) if offload.workflow else None,
+        copy_rows=read_copy_rows(offload),
         excluded=frozenset(offload.excluded_paths),
         tags=read_tags(offload),
     )
@@ -103,6 +106,11 @@ def offload_inputs(offload: Offload, user: str) -> PlanInputs:
 def read_tags(offload: Offload) -> dict[str, FileTag]:
     """The user's tags saved with the offload."""
     return {path: FileTag.model_validate(tag) for path, tag in offload.tags.items()}
+
+
+def read_copy_rows(offload: Offload) -> tuple[CopyRow, ...]:
+    """The user's own copy rows saved with the offload."""
+    return tuple(CopyRow.model_validate(row) for row in offload.copy_rows)
 
 
 def plan_page(db: Session, uuid: str, page: int) -> PlanPage:

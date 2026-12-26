@@ -11,7 +11,6 @@ from wah_server.paths import UnsafePathError
 from wah_server.schemas.assets import PathTemplateCreate, PathTemplateUpdate
 from wah_server.services import audit, config_store
 from wah_server.services.app_settings import PROJECT_FOLDER, get_setting
-from wah_server.services.asset_types import get_active_type
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_variables import allowed_names
@@ -24,7 +23,6 @@ AUDITED_FIELDS = [
     "key",
     "label",
     "type",
-    "asset_type_key",
     "storage_root_key",
     "folder",
     "file_name",
@@ -48,18 +46,20 @@ def effective_path_templates(
     return [p for _, p in sorted(by_key.items()) if kind in {None, p.type}]
 
 
-def offload_path_templates(db: Session, project: Project) -> dict[str, PathTemplate]:
-    """The path templates an offload can copy into, by key."""
-    found = effective_path_templates(db, project.uuid, PathType.COPY)
-    return {p.key: p for p in found if is_offloadable(p, project)}
-
-
-def is_offloadable(path_template: PathTemplate, project: Project) -> bool:
-    """An offload copies into one place: the project folder, on the project's root."""
-    return (
+def ensure_offloadable(path_template: PathTemplate, project: Project) -> None:
+    """422 unless it copies into the project folder: for now an offload uses one location."""
+    if (
         path_template.type is PathType.COPY
         and path_template.storage_root_key == project.storage_root_key
         and path_template.folder.split("/")[0] == IN_PROJECT
+    ):
+        return
+    raise AppError(
+        422,
+        "path_not_offloadable",
+        f"Files can't be copied through path template '{path_template.key}': it needs type "
+        "copy, the project's location and a folder starting with {project_path}.",
+        {"path_template": path_template.key},
     )
 
 
@@ -97,8 +97,6 @@ def create_path_template(
     _ensure_same_type(db, data)
     _ensure_key_free(db, project, data.key)
     _check_tokens(db, data.folder, data.file_name)
-    if data.asset_type:
-        get_active_type(db, data.asset_type)
     get_active_root(db, data.storage_root)
     body = data.model_dump(exclude={"key"})
     path_template = config_store.add(db, PathTemplate, data.key, body, project)
@@ -161,7 +159,7 @@ def _check_tokens(db: Session, *templates: str | None) -> None:
 
 
 def _ensure_same_type(db: Session, data: PathTemplateCreate) -> None:
-    """One key has one type, in the studio and in every project: presets and rules rely on it."""
+    """One key has one type, in the studio and every project: presets and copy rows rely on it."""
     for other in db.scalars(select(PathTemplate).where(PathTemplate.key == data.key)):
         if other.type is not data.type:
             raise AppError(

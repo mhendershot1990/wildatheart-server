@@ -10,7 +10,6 @@ from wah_server.models.config_bodies.fields import (
     FieldOption,
     ProjectFieldBody,
 )
-from wah_server.models.config_bodies.offload_templates import OffloadTemplateBody
 from wah_server.models.config_bodies.paths import PathTemplateBody
 from wah_server.models.config_bodies.resolve import (
     JobRecipeBody,
@@ -18,6 +17,7 @@ from wah_server.models.config_bodies.resolve import (
     ResolveProjectBody,
 )
 from wah_server.models.config_bodies.settings import AppSettingBody, FileTypesBody
+from wah_server.models.config_bodies.workflows import WorkflowBody
 
 __all__ = [
     "AppSettingBody",
@@ -25,9 +25,9 @@ __all__ = [
     "FieldOption",
     "FileTypesBody",
     "JobRecipeBody",
-    "OffloadTemplateBody",
     "PathTemplateBody",
     "ProjectFieldBody",
     "RenderPresetBody",
     "ResolveProjectBody",
+    "WorkflowBody",
 ]

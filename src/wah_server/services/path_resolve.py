@@ -10,12 +10,14 @@ from wah_server.auth.principal import Principal
 from wah_server.errors import AppError
 from wah_server.models import (
     Asset,
+    AssetType,
     PathTemplate,
     Project,
     StorageRoot,
 )
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.assets import ResolveRequest
+from wah_server.services.asset_types import get_active_type
 from wah_server.services.common import get_by_uuid
 from wah_server.services.output_files import NewOutput, reserve_output
 from wah_server.services.path_templates import effective_path_template
@@ -44,7 +46,7 @@ def resolve_path(
     project = get_by_uuid(db, Project, project_uuid)
     ensure_active(project)
     path_template = effective_path_template(db, project, request.path_template)
-    values = _variables(db, principal, project, path_template, request.variables)
+    values = _variables(db, principal, project, path_template, request)
     whole_folder = _filled_path(path_template.folder, values)
     folder = project.relative(path_template.storage_root_key, whole_folder)
     name, version = _file_name(db, path_template, project, folder, values)
@@ -54,7 +56,7 @@ def resolve_path(
     if version is not None:
         new = NewOutput(
             project=project,
-            asset_type=path_template.asset_type,
+            asset_type=_output_type(db, request),
             storage_root=path_template.storage_root,
             relative_path=relative,
             root_relative_path=on_root,
@@ -81,26 +83,33 @@ def _variables(
     principal: Principal,
     project: Project,
     path_template: PathTemplate,
-    supplied: dict[str, str | int],
+    request: ResolveRequest,
 ) -> dict[str, Any]:
     """Caller variables plus the ones only the server fills in (project, date, user …)."""
     used = template_fields(path_template.folder) | template_fields(path_template.file_name or "")
     server = project_values(db, project)
     server["date"] = today()
-    if path_template.asset_type_key is not None:
-        server["asset_type"] = path_template.asset_type_key
+    if request.asset_type is not None:
+        server["asset_type"] = request.asset_type
     server["user"] = username(db, principal)
-    missing = sorted(used - server.keys() - {"version"} - set(supplied))
+    missing = sorted(used - server.keys() - {"version"} - set(request.variables))
     if missing:
         raise AppError(
             422, "missing_variables", f"Missing: {', '.join(missing)}", {"missing": missing}
         )
-    values: dict[str, Any] = {**supplied, **server}
+    values: dict[str, Any] = {**request.variables, **server}
     try:
         check_used(values, used)
     except UnsafePathError as error:
         raise AppError(422, "invalid_variable", str(error)) from error
     return values
+
+
+def _output_type(db: Session, request: ResolveRequest) -> AssetType:
+    """The tag of the file whose path is being held."""
+    if request.asset_type is None:
+        raise AppError(422, "asset_type_required", "Say what the file is: send its asset_type.")
+    return get_active_type(db, request.asset_type)
 
 
 def _filled_path(template: str, values: dict[str, Any]) -> str:

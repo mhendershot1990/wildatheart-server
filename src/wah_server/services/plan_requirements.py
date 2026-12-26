@@ -5,10 +5,10 @@ from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
 from wah_server.models import Project, ProjectDay, ProjectField
-from wah_server.schemas.copy_preview import FolderNeeded, MissingVariable, Source, VariableOption
-from wah_server.services.copy_plan import Plan
+from wah_server.schemas.copy_preview import MissingVariable, Source, Unplaced, VariableOption
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_folders import Missing
+from wah_server.services.plan_model import Plan
 from wah_server.services.plan_summary import untagged_paths
 from wah_server.services.project_variables import DATE_PARTS
 
@@ -31,18 +31,13 @@ def describe_missing(
     return [_describe(project, name, fields, missing[name]) for name in sorted(missing)]
 
 
-def describe_choices(plan: Plan) -> list[FolderNeeded]:
-    """The asset types whose folder the user has to choose."""
-    return [
-        FolderNeeded(
-            asset_type=key, path_templates=choice.path_templates, paths=sorted(choice.paths)
-        )
-        for key, choice in sorted(plan.folder_choices.items())
-    ]
+def describe_unplaced(plan: Plan) -> list[Unplaced]:
+    """The tagged files that still need a path."""
+    return [Unplaced(asset_type=k, paths=sorted(p)) for k, p in sorted(plan.unplaced.items())]
 
 
 def refuse_incomplete(db: Session, project: Project, plan: Plan) -> None:
-    """422 until every file has a type, every type a folder and every folder its values."""
+    """422 until every file has a type, a path, and every path its values."""
     untagged = untagged_paths(plan)
     if untagged:
         raise AppError(
@@ -51,13 +46,14 @@ def refuse_incomplete(db: Session, project: Project, plan: Plan) -> None:
             "Some files have no asset tag. Tag them or skip them.",
             {"paths": untagged[:50], "count": len(untagged)},
         )
-    needed = describe_choices(plan)
-    if needed:
+    unplaced = describe_unplaced(plan)
+    if unplaced:
         raise AppError(
             422,
-            "folder_needed",
-            f"Choose a folder for: {', '.join(n.asset_type for n in needed)}.",
-            {"folders_needed": [n.model_dump() for n in needed]},
+            "path_needed",
+            f"Pick a path for: {', '.join(u.asset_type for u in unplaced)}. "
+            "Or leave them in place, or skip them.",
+            {"unplaced": [u.model_dump() for u in unplaced]},
         )
     _refuse_missing(db, project, plan.missing)
 

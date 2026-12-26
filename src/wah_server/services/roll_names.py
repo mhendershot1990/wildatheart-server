@@ -1,4 +1,4 @@
-"""Naming a roll nobody named: an `as_is` offload of a drive (dev-docs/03 §2)."""
+"""Naming a roll nobody named: e.g. an offload of a drive (dev-docs/03 §2)."""
 
 import re
 

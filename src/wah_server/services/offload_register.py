@@ -9,21 +9,19 @@ from wah_server.models import (
     AssetFile,
     Offload,
     OffloadDestination,
-    OffloadLayout,
     Project,
     Workstation,
 )
 from wah_server.schemas.offloads import DestinationRequest, OffloadStart
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
-from wah_server.services.offload_edit import ensure_folder_fits_layout
 from wah_server.services.offload_reopen import reopen
-from wah_server.services.offload_templates import usable_template
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.roll_names import derived_roll_name
 from wah_server.services.shoot_columns import camera_columns, day_columns, put_on_card
+from wah_server.services.workflows import usable_workflow
 from wah_server.services.workstation_mounts import require_mount
 
 
@@ -32,32 +30,27 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     project = get_by_uuid(db, Project, data.project)
     ensure_active(project)
     station = _workstation(db, principal.actor)
-    template = usable_template(db, project, data.template)
-    layout = data.layout or (template.layout if template else OffloadLayout.RULES)
-    if layout is OffloadLayout.RULES and data.roll_name is None:
-        raise AppError(422, "roll_name_required", "Layout rules needs a roll name.")
+    workflow = usable_workflow(db, project, data.workflow)
     name = data.roll_name or derived_roll_name(
         db, project, data.volume_name, data.volume_uuid, data.source_root
     )
-    ensure_usable(db, project, layout, data.tags)
+    ensure_usable(db, project, data.tags, data.copy_rows)
     offload = _card(db, project, station, name, data)
     offload.workstation_id = station.id
     offload.started_by_user_id = principal.actor.user_id
-    offload.template = template
-    offload.layout = layout
+    offload.workflow = workflow
     _apply_request(offload, data)
-    ensure_folder_fits_layout(offload)
     db.flush()
     _assign(db, offload, data)
     _add_destinations(db, offload, station, data.destinations)
     after = {
         "roll": offload.name,
         "attempt": offload.attempt,
-        "template": template.key if template else None,
-        "layout": layout.value,
+        "workflow": workflow.key if workflow else None,
         "files": data.file_count,
         "bytes": data.bytes,
         "tags": len(data.tags),
+        "copy_rows": len(data.copy_rows),
     }
     audit.record(db, principal.actor, "offload.start", offload, audit.Change(after=after))
     return offload
@@ -68,7 +61,7 @@ def _apply_request(offload: Offload, data: OffloadStart) -> None:
     offload.is_reoffload = data.reoffload
     offload.expected_file_count = data.file_count
     offload.expected_bytes = data.bytes
-    offload.as_is_folder = data.as_is_folder
+    offload.copy_rows = [row.model_dump(mode="json") for row in data.copy_rows]
     offload.excluded_paths = data.exclude
     offload.tags = stored(data.tags)
 

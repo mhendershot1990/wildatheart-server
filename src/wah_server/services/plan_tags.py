@@ -4,16 +4,17 @@ A tag covers a file, or everything in a folder. Each detail comes from the longe
 sets it, so a camera set on `Footage/CamB` doesn't undo the asset type set on `Footage`.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import OffloadLayout, Project
+from wah_server.models import Project
+from wah_server.models.config_bodies.workflows import CopyRow
 from wah_server.schemas.tags import FileTag
 from wah_server.services.asset_types import get_active_type
-from wah_server.services.path_templates import offload_path_templates
+from wah_server.services.path_templates import effective_path_template, ensure_offloadable
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import unknown_entries, with_folders
 
@@ -24,7 +25,8 @@ class Covering:
 
     details: Mapping[str, object]
     entry: str | None = None  # the longest path covering it
-    keep_from: str | None = None  # the tagged folder whose subfolders are kept
+    # The folder a path or `keep` was picked for: what is below it is kept.
+    keep_from: str | None = None
 
     def text(self, name: str) -> str | None:
         value = self.details.get(name)
@@ -50,14 +52,14 @@ class TagLookup:
         ordered = sorted(found, key=lambda p: (len(p), p))
         for path in ordered:
             details |= self.tags[path]
-            if "keep_subfolders" in self.tags[path]:
-                keep_from = path if self.tags[path]["keep_subfolders"] else None
+            if {"path_template", "keep"} & self.tags[path].keys():
+                keep_from = path
         return Covering(details, ordered[-1], keep_from)
 
 
 def stored(tags: Mapping[str, FileTag]) -> dict[str, dict[str, object]]:
     """The tags as the offload's JSON column keeps them."""
-    return {path: tag.model_dump(exclude_none=True) for path, tag in tags.items()}
+    return {path: tag.model_dump(mode="json", exclude_none=True) for path, tag in tags.items()}
 
 
 def ensure_known_paths(tags: Iterable[str], paths: Iterable[str]) -> None:
@@ -73,27 +75,16 @@ def ensure_known_paths(tags: Iterable[str], paths: Iterable[str]) -> None:
 
 
 def ensure_usable(
-    db: Session, project: Project, layout: OffloadLayout, tags: Mapping[str, FileTag]
+    db: Session, project: Project, tags: Mapping[str, FileTag], copy_rows: Sequence[CopyRow]
 ) -> None:
-    """Every tag's asset type, folder, day and camera must exist, and suit the layout."""
-    for key in sorted({t.asset_type for t in tags.values() if t.asset_type}):
+    """Every asset type, path, day and camera the user picked must exist."""
+    types = {t.asset_type for t in tags.values()} | {r.match.asset_type for r in copy_rows}
+    for key in sorted(filter(None, types)):
         get_active_type(db, key)
     for uuid in {t.shoot_day_uuid for t in tags.values()}:
         DAYS.in_project(db, project, uuid)
     for uuid in {t.camera_uuid for t in tags.values()}:
         CAMERAS.in_project(db, project, uuid)
-    path_templates = offload_path_templates(db, project)
-    for path, tag in tags.items():
-        problem = _problem(tag, layout, tag.folder is None or tag.folder in path_templates)
-        if problem:
-            raise AppError(422, "invalid_tag", f"{path}: {problem}", {"path": path})
-
-
-def _problem(tag: FileTag, layout: OffloadLayout, folder_exists: bool) -> str | None:
-    if tag.keep_subfolders is not None and layout is not OffloadLayout.SORT:
-        return "keep_subfolders needs layout sort; the others always keep them."
-    if tag.folder is not None and layout is OffloadLayout.AS_IS:
-        return "layout as_is keeps the source's folders, so a tag can't choose one."
-    if not folder_exists:
-        return f"'{tag.folder}' isn't a folder of this project that files can be copied into."
-    return None
+    picked = {t.path_template for t in tags.values()} | {r.path_template for r in copy_rows}
+    for key in sorted(filter(None, picked)):
+        ensure_offloadable(effective_path_template(db, project, key), project)

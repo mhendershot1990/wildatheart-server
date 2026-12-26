@@ -8,12 +8,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.config_kinds import OffloadTemplate
+from wah_server.models.config_kinds import Workflow
 from wah_server.models.enums import (
     CardFormat,
     CardStatus,
     DestinationState,
-    OffloadLayout,
     OffloadStatus,
 )
 from wah_server.models.projects import Project
@@ -63,12 +62,11 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
     status: Mapped[OffloadStatus] = mapped_column(
         str_enum(OffloadStatus), default=OffloadStatus.REGISTERING, index=True
     )
-    layout: Mapped[OffloadLayout] = mapped_column(
-        str_enum(OffloadLayout), default=OffloadLayout.RULES
-    )
-    # The offload template picked for it, if any; it decides the rules until the commit.
-    template_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
-    as_is_folder: Mapped[str | None] = mapped_column(String(500))
+    # The workflow picked for it, if any; its rows apply until the commit.
+    workflow_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
+    # Copy rows the user made for this offload: config_bodies.workflows.CopyRow, before the
+    # workflow's.
+    copy_rows: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Card-relative files or folders the user chose not to copy (whole clips, dev-docs/03).
     excluded_paths: Mapped[list[str]] = mapped_column(JSON, default=list)
     # Source-relative file/folder → the user's tag, a schemas.tags.FileTag (dev-docs/03).
@@ -79,7 +77,7 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
     last_event_at: Mapped[datetime | None]
 
     project: Mapped[Project] = relationship(lazy="joined")
-    template: Mapped[OffloadTemplate | None] = relationship()
+    workflow: Mapped[Workflow | None] = relationship()
     all_destinations: Mapped[list[OffloadDestination]] = relationship(
         back_populates="offload", order_by="OffloadDestination.id"
     )
@@ -94,8 +92,8 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
         return self.project.uuid
 
     @property
-    def template_uuid(self) -> str | None:
-        return self.template.uuid if self.template else None
+    def workflow_uuid(self) -> str | None:
+        return self.workflow.uuid if self.workflow else None
 
 
 class OffloadDestination(IdMixin, TimestampMixin, Base):

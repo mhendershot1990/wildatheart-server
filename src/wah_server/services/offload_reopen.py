@@ -17,7 +17,6 @@ from wah_server.models import (
     IssueKind,
     Offload,
     OffloadDestination,
-    OffloadLayout,
     OffloadStatus,
     Workstation,
 )
@@ -46,8 +45,8 @@ KEPT = (
     "planned_bytes",
     "copy_job_id",
     "copyd_version",
-    "template_id",
-    "as_is_folder",
+    "workflow_id",
+    "copy_rows",
     "excluded_paths",
     "tags",
 )
@@ -99,7 +98,6 @@ def withdraw(db: Session, offload: Offload) -> bool:
     for name in TIMES:
         setattr(offload, name, datetime.fromisoformat(kept[name]) if kept[name] else None)
     offload.past_copy_job_ids = past
-    offload.layout = OffloadLayout(kept["layout"])
     offload.status = OffloadStatus(kept["status"])  # not a step forward: the old result again
     offload.previous_attempt = None
     db.flush()
@@ -155,7 +153,6 @@ def _remember(offload: Offload) -> dict[str, Any]:
     return {
         **{name: getattr(offload, name) for name in KEPT},
         **{name: value.isoformat() if value else None for name, value in times.items()},
-        "layout": offload.layout.value,
         "status": offload.status.value,
     }
 

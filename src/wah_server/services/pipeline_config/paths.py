@@ -1,4 +1,4 @@
-"""Import sections for studio-wide path templates and offload templates."""
+"""Import sections for studio-wide path templates and workflows."""
 
 from sqlalchemy.orm import Session
 
@@ -6,8 +6,8 @@ from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.models import PathTemplate
 from wah_server.schemas.assets import PathTemplateCreate, PathTemplateUpdate
-from wah_server.schemas.offload_templates import TemplateUpdate
-from wah_server.services import config_store, offload_templates, path_templates
+from wah_server.schemas.workflows import WorkflowUpdate
+from wah_server.services import config_store, path_templates, workflows
 from wah_server.services.pipeline_config.keyed import Section
 
 
@@ -28,30 +28,29 @@ def path_template_section(db: Session, actor: Actor) -> Section:
 
 
 def check_path_template_types(section: Section, items: list[PathTemplateCreate]) -> None:
-    """422 if the file changes an existing path template's type or asset type (permanent)."""
+    """422 if the file changes an existing path template's type (permanent)."""
     for item in items:
         row = section.rows.get(item.key)
         if row is None:
             continue
-        old, new = (row.type, row.asset_type_key), (item.type, item.asset_type)
-        if old != new:
+        if row.type is not item.type:
             raise AppError(
                 422,
                 "immutable_in_import",
-                f"path_template {item.key}: its type and asset type can't change; use a new key.",
+                f"path_template {item.key}: its type can't change; use a new key.",
             )
 
 
-def template_section(db: Session, actor: Actor) -> Section:
-    """Studio-wide offload templates by key; the rules are compared as a whole."""
-    rows = {t.key: t for t in offload_templates.list_templates(db, include_archived=True)}
+def workflow_section(db: Session, actor: Actor) -> Section:
+    """Studio-wide workflows by key; the steps are compared as a whole."""
+    rows = {t.key: t for t in workflows.list_workflows(db, include_archived=True)}
     return Section(
-        entity="offload_template",
+        entity="workflow",
         rows=rows,
-        editable=["label", "layout", "rules", "destinations", "verify_mode", "extra_checksums"],
-        create=lambda item: offload_templates.create_template(db, actor, item),
-        update=lambda row, diff: offload_templates.update_template(
-            db, actor, row.uuid, TemplateUpdate(**diff), None
+        editable=["label", "filter", "steps", "destinations", "verify_mode", "extra_checksums"],
+        create=lambda item: workflows.create_workflow(db, actor, item),
+        update=lambda row, diff: workflows.update_workflow(
+            db, actor, row.uuid, WorkflowUpdate(**diff), None
         ),
-        archive=lambda row: offload_templates.archive_template(db, actor, row.uuid, None),
+        archive=lambda row: workflows.archive_workflow(db, actor, row.uuid, None),
     )

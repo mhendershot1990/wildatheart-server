@@ -16,7 +16,8 @@ from wah_server.services.common import ensure_version
 
 PROJECT_CODE_TEMPLATE = "project_code_template"
 PROJECT_FOLDER = "project_folder"  # key of the path template naming new project folders
-KEYS = frozenset({PROJECT_CODE_TEMPLATE, PROJECT_FOLDER})
+AUTOMATIC_TAGS = "automatic_tags"  # rows of match → tag (services/automatic_tags.py)
+KEYS = frozenset({PROJECT_CODE_TEMPLATE, PROJECT_FOLDER, AUTOMATIC_TAGS})
 
 
 def get_row(db: Session, key: str) -> AppSetting | None:

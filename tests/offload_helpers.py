@@ -1,4 +1,4 @@
-"""Shared setup for offload tests: a project, camera, day, template and assistant."""
+"""Shared setup for offload tests: a project, camera, day, workflow and assistant."""
 
 from dataclasses import dataclass
 
@@ -25,7 +25,7 @@ class Setup:
     project: dict
     camera: dict
     day: dict
-    template: dict  # studio-wide, camera card: .wav and .jpg are ocf
+    workflow: dict  # studio-wide: .wav and .jpg are ocf too, and ocf goes to path `ocf`
     producer: H
     assistant: H  # with the workstation header
 
@@ -44,38 +44,51 @@ def make_setup(client: TestClient, admin_headers: H) -> Setup:
     project = client.post(
         "/api/v1/projects", json={"code": "WAH-7", "name": "Seven"}, headers=producer
     ).json()
-    rules = [copy_rule("**/*.wav"), copy_rule("**/*.jpg")]
-    template = add_template(client, producer, "camera_card", rules=rules)
+    tags = [tag_row("**/*.wav", "ocf"), tag_row("**/*.jpg", "ocf")]
+    workflow = add_workflow(client, producer, "camera_card", tags, [copy_row("ocf", "ocf")])
     base = f"/api/v1/projects/{project['uuid']}"
     camera = client.post(f"{base}/cameras", json={"label": "A"}, headers=producer).json()
     day = client.post(f"{base}/shoot-days", json={"day_number": 3}, headers=producer).json()
     assistant = {**login(client, "ash"), "X-WAH-Workstation": ws["uuid"]}
-    return Setup(project, camera, day, template, producer, assistant)
+    return Setup(project, camera, day, workflow, producer, assistant)
 
 
-def copy_rule(glob: str, key: str = "ocf", **more: object) -> dict:
-    return {"match_glob": glob, "action": "copy", "asset_type": key, **more}
+def tag_row(path: str, asset_type: str | None = None) -> dict:
+    """A tag step's row; without an asset type it skips."""
+    return {"match": {"path": path}, "asset_type": asset_type, "skip": asset_type is None}
 
 
-def add_template(client: TestClient, producer: H, key: str, **body: object) -> dict:
-    """A studio-wide offload template."""
-    sent = {"key": key, "label": key, **body}
-    response = client.post("/api/v1/offload-templates", json=sent, headers=producer)
+def copy_row(asset_type: str, path_template: str | None = None, **more: object) -> dict:
+    """A copy step's row by tag; without a path template it leaves the files in place."""
+    place = {"path_template": path_template} if path_template else {"in_place": True}
+    return {"match": {"asset_type": asset_type}, **place, **more}
+
+
+def add_workflow(
+    client: TestClient, producer: H, key: str, tags: list[dict], copies: list[dict], **body: object
+) -> dict:
+    """A studio-wide workflow with a tag and a copy step."""
+    sent = {"key": key, "label": key, "steps": steps(tags, copies), **body}
+    response = client.post("/api/v1/workflows", json=sent, headers=producer)
     assert response.status_code == 201, response.text
     return response.json()
 
 
-def set_rules(client: TestClient, setup: Setup, rules: list[dict]) -> None:
-    """Replace the rules of the setup's template."""
-    url = f"/api/v1/offload-templates/{setup.template['uuid']}"
-    response = client.patch(url, json={"rules": rules}, headers=setup.producer)
+def steps(tags: list[dict], copies: list[dict]) -> list[dict]:
+    return [{"type": "tag", "rows": tags}, {"type": "copy", "rows": copies}]
+
+
+def set_steps(client: TestClient, setup: Setup, tags: list[dict], copies: list[dict]) -> None:
+    """Replace the steps of the setup's workflow."""
+    url = f"/api/v1/workflows/{setup.workflow['uuid']}"
+    response = client.patch(url, json={"steps": steps(tags, copies)}, headers=setup.producer)
     assert response.status_code == 200, response.text
 
 
 def start_body(setup: Setup, card: list[tuple[str, int]], **extra: object) -> dict:
     return {
         "project": setup.project["uuid"],
-        "template": setup.template["uuid"],
+        "workflow": setup.workflow["uuid"],
         "roll_name": "A001",
         "camera_uuid": setup.camera["uuid"],
         "shoot_day_uuid": setup.day["uuid"],
@@ -135,7 +148,7 @@ def add_path_template(
     client: TestClient, setup: Setup, key: str, folder: str, **body: object
 ) -> None:
     """The project's own copy path template; `folder` is whole, `{project_path}/…` included."""
-    sent = {"key": key, "label": key, "type": "copy", "asset_type": key, "folder": folder, **body}
+    sent = {"key": key, "label": key, "type": "copy", "folder": folder, **body}
     url = f"/api/v1/projects/{setup.project['uuid']}/path-templates"
     response = client.post(url, json=sent, headers=setup.producer)
     assert response.status_code == 201, response.text

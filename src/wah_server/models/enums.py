@@ -87,7 +87,7 @@ class ExtraChecksum(StrEnum):
 
 
 class PlanAction(StrEnum):
-    """What an offload template's rule does with a clip (dev-docs/03 Copy plans)."""
+    """What a copy plan does with a file (dev-docs/03 Copy plans)."""
 
     COPY = "copy"
     SKIP = "skip"
@@ -95,11 +95,18 @@ class PlanAction(StrEnum):
 
 
 class PlanSource(StrEnum):
-    """What gave a file its asset type: the user's tag, a rule, or the camera's format."""
+    """What gave a file its asset type: the user's tag, the workflow, or the automatic tags."""
 
     TAG = "tag"
-    RULE = "rule"
+    WORKFLOW = "workflow"
     AUTOMATIC = "automatic"
+
+
+class KeepFolders(StrEnum):
+    """Which of the source's folders a copy keeps below its path (dev-docs/03 Copy plans)."""
+
+    ALL = "all"
+    TOGETHER = "together"  # card layouts, RED clips, image sequences and Mac packages
 
 
 class PlanState(StrEnum):
@@ -116,6 +123,17 @@ class FileRole(StrEnum):
     AUDIO = "audio"
     STILL = "still"
     SYSTEM = "system"
+    OTHER = "other"
+
+
+class MatchRole(StrEnum):
+    """What a row can match a file by."""
+
+    VIDEO = "video"
+    AUDIO = "audio"
+    STILL = "still"
+    SIDECAR = "sidecar"
+    CARD_INDEX = "card_index"  # a card's own files, in no clip
     OTHER = "other"
 
 
@@ -160,14 +178,6 @@ class MetadataSource(StrEnum):
     WAH_PROBE = "wah_probe"
     HEADER = "header"
     MANUAL = "manual"
-
-
-class OffloadLayout(StrEnum):
-    """Where an offload copies to (dev-docs/03 Copy plans)."""
-
-    RULES = "rules"  # a camera card: every file goes to its type's folder
-    SORT = "sort"  # each asset type's folder, without the source's subfolders
-    AS_IS = "as_is"  # the source's own structure, under the project root (or a folder in it)
 
 
 class OffloadStatus(StrEnum):

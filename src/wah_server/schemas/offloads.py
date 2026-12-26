@@ -5,9 +5,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from wah_server.models.config_bodies.workflows import CopyRow, CopyRows
 from wah_server.models.enums import (
     DestinationState,
-    OffloadLayout,
     OffloadStatus,
     PlanAction,
     PlanState,
@@ -46,33 +46,23 @@ Excluded = Annotated[
         "file is skipped whole; the files stay registered as not_planned.",
     ),
 ]
-AsIsFolder = Annotated[
-    RelativePath | None,
-    Field(description="as_is only: a folder under the project root. Default: the root itself."),
-]
-
-
-Template = Annotated[
-    str | None,
-    Field(description="Offload template: its rules apply, and its layout unless one is sent."),
-]
+Workflow = Annotated[str | None, Field(description="A saved workflow. Never required.")]
 
 
 class OffloadStart(Strict):
     project: str
-    template: Template = None
     roll_name: str | None = Field(
         default=None,
         pattern=ROLL_NAME,
-        description="Required for layout=rules. Otherwise: default from volume_name, else the "
-        "source folder's name, made unique in the project.",
+        description="Default: volume_name, else the source folder's name, made unique in the "
+        "project.",
     )
-    layout: OffloadLayout | None = Field(
-        default=None, description="Default: the template's, else rules."
-    )
-    as_is_folder: AsIsFolder = None
     exclude: Excluded
     tags: Tags = Field(default_factory=dict)
+    copy_rows: CopyRows = Field(
+        default_factory=list, description="Picked by hand; they go before the workflow's."
+    )
+    workflow: Workflow = None
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
     source_root: AbsolutePath
@@ -90,9 +80,8 @@ class OffloadUpdate(Strict):
     roll_name: Annotated[str | None, NotNull] = Field(default=None, pattern=ROLL_NAME)
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
-    template: Template = None
-    layout: Annotated[OffloadLayout | None, NotNull] = None
-    as_is_folder: AsIsFolder = None
+    workflow: Workflow = None
+    copy_rows: Annotated[CopyRows | None, NotNull] = None
     exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
         default=None, max_length=MAX_EXCLUDED
     )
@@ -139,9 +128,8 @@ class OffloadOut(BaseModel):
     camera_uuid: str | None
     shoot_day_uuid: str | None
     status: OffloadStatus
-    template: str | None = Field(validation_alias="template_uuid")
-    layout: OffloadLayout
-    as_is_folder: str | None
+    workflow: str | None = Field(validation_alias="workflow_uuid")
+    copy_rows: list[CopyRow]
     exclude: list[str] = Field(validation_alias="excluded_paths")
     tags: dict[str, FileTag]
     source_root: str
@@ -170,7 +158,7 @@ class PlanLine(BaseModel):
     clip: str | None
     action: PlanAction
     asset_type: str | None  # null only for skipped files
-    target_folder: str | None  # null with layout sort: the source path isn't kept below it
+    target_folder: str | None  # null if the source's folders aren't all kept below it
     target: str | None  # the file's path under each destination root
 
 

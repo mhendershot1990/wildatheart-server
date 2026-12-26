@@ -19,7 +19,8 @@ from wah_server.services import audit
 READ_AS = {
     "storage_root": "storage_root_key",
     "asset_type": "asset_type_key",
-    "rules": "rules_json",
+    "filter": "filter_json",
+    "steps": "steps_json",
 }
 
 

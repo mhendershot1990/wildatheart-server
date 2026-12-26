@@ -14,7 +14,7 @@ from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
 from wah_server.models import FieldType
 from wah_server.schemas.pipeline import PipelineConfig, ProjectFieldConfig
-from wah_server.services import audit, project_code, project_root
+from wah_server.services import audit, automatic_tags, project_code, project_root
 from wah_server.services.pipeline_config import catalog, paths, resolve
 from wah_server.services.pipeline_config.keyed import Section, archive_missing, sync
 
@@ -59,10 +59,10 @@ def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: 
     changes += _keyed(run, catalog.storage_root_section(db, actor), config.storage_roots)
     changes += _fields(run, config.project_fields)
     changes += _path_templates(run, config)
-    changes += _keyed(run, paths.template_section(db, actor), config.offload_templates)
+    changes += _keyed(run, paths.workflow_section(db, actor), config.workflows)
     changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
     changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
-    changes += _settings(run, config)
+    changes += _code_template(run, config) + _automatic_tags(run, config)
     summary = {"changes": len(changes), "archive_missing": archive}
     ref = audit.EntityRef("pipeline_config")
     audit.record(db, actor, "pipeline.import", ref, audit.Change(after=summary))
@@ -112,10 +112,18 @@ def _project_folder(run: _Run, config: PipelineConfig) -> list[str]:
     return [f"update app_setting project_folder: {current!r} → {wanted!r}"]
 
 
-def _settings(run: _Run, config: PipelineConfig) -> list[str]:
+def _code_template(run: _Run, config: PipelineConfig) -> list[str]:
     wanted = config.settings.project_code_template if config.settings else None
     current = project_code.code_template(run.db)
     if wanted is None or wanted == current:
         return []
     project_code.set_code_template(run.db, run.actor, wanted, None)
     return [f"update app_setting project_code_template: {current!r} → {wanted!r}"]
+
+
+def _automatic_tags(run: _Run, config: PipelineConfig) -> list[str]:
+    wanted = config.settings.automatic_tags if config.settings else None
+    if wanted is None or wanted == automatic_tags.describe_automatic_tags(run.db).rows:
+        return []
+    automatic_tags.set_automatic_tags(run.db, run.actor, wanted, None)
+    return [f"update app_setting automatic_tags: {len(wanted)} rows"]

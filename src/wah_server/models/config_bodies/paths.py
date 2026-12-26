@@ -22,9 +22,6 @@ class PathTemplateBody(Body):
     type: PathType = Field(
         description="`copy`: copied files; `render`: files a tool makes; `folder`: no files."
     )
-    asset_type: str | None = Field(
-        default=None, pattern=KEY, description="Asset type key; none for type `folder`."
-    )
     storage_root: str = Field(default=PRIMARY_ROOT, pattern=KEY, description="Root key.")
     folder: FolderTemplate = Field(
         description="From the top of the root; start with `{project_path}/` for a folder in "
@@ -39,8 +36,4 @@ class PathTemplateBody(Body):
     def _fits_its_type(self) -> PathTemplateBody:
         if self.file_name is not None and self.type is not PathType.RENDER:
             raise ValueError("only a render path template has a file name")
-        if self.type is PathType.FOLDER and self.asset_type is not None:
-            raise ValueError("a folder path template has no asset type")
-        if self.type is not PathType.FOLDER and self.asset_type is None:
-            raise ValueError(f"a {self.type.value} path template needs an asset type")
         return self
