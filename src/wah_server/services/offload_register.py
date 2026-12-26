@@ -33,7 +33,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
         db, project, data.volume_name, data.volume_uuid, data.source_root
     )
     ensure_usable(db, project, data.layout, data.profile_overrides)
-    offload = _card(db, project, name, data)
+    offload = _card(db, project, station, name, data)
     offload.workstation_id = station.id
     offload.started_by_user_id = principal.actor.user_id
     _apply_request(offload, data)
@@ -90,7 +90,9 @@ def _workstation(db: Session, actor: Actor) -> Workstation:
     return db.get_one(Workstation, actor.workstation_id)
 
 
-def _card(db: Session, project: Project, name: str, data: OffloadStart) -> Offload:
+def _card(
+    db: Session, project: Project, station: Workstation, name: str, data: OffloadStart
+) -> Offload:
     """The card's one row in the project: new, or reopened for the next attempt."""
     if data.volume_uuid:
         _ensure_card_not_elsewhere(db, project, data.volume_uuid, name)
@@ -98,7 +100,7 @@ def _card(db: Session, project: Project, name: str, data: OffloadStart) -> Offlo
         select(Offload).where(Offload.project_id == project.id, Offload.name == name)
     )
     if offload is not None:
-        reopen(db, offload, confirmed=data.reoffload)
+        reopen(db, offload, station, confirmed=data.reoffload)
         return offload
     offload = Offload(
         project=project,

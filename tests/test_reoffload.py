@@ -1,8 +1,10 @@
 """Offloading a card again: same offload, next attempt, and nothing verified is ever lost."""
 
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from tests.copyd_sim import Copyd
 from tests.offload_helpers import (
@@ -16,7 +18,8 @@ from tests.offload_helpers import (
     start_body,
 )
 from wah_server.db.engine import transaction
-from wah_server.models import Asset, AssetFile
+from wah_server.db.types import utcnow
+from wah_server.models import Asset, AssetFile, Offload
 
 H = dict[str, str]
 NEW_CLIP = ("SOUND/T002.WAV", 700)
@@ -200,3 +203,28 @@ def test_disagreeing_with_an_earlier_copy_is_never_quietly_resolved(
     assert second.state()["status"] == "failed"
     assert file_statuses()["SOUND/T001.WAV"] == "failed"
     assert second.roll()["status"] == "has_issues"
+
+
+def test_another_workstation_cannot_take_a_card_being_registered(
+    client: TestClient, setup: Setup, admin_headers: H
+) -> None:
+    station = {
+        "hostname": "cart2",
+        "display_name": "Cart 2",
+        "os": "macos",
+        "mounts": {"primary": "/Volumes/WAH-RAID"},
+    }
+    other = client.post("/api/v1/admin/workstations", json=station, headers=admin_headers).json()
+    elsewhere = {**setup.assistant, "X-WAH-Workstation": other["uuid"]}
+    body = start_body(setup, RED_CARD)
+    held = start_and_upload(client, setup, RED_CARD)
+
+    refused = client.post("/api/v1/offloads", json=body, headers=elsewhere)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "offload_in_progress")
+    assert "already being registered on DIT" in refused.json()["error"]["message"]
+    assert commit(client, setup, held["uuid"], RED_CARD).status_code == 200, "its list is intact"
+    assert client.post("/api/v1/offloads", json=body, headers=elsewhere).status_code == 409
+
+    with transaction(write=True) as db:  # its launcher went away
+        db.execute(update(Offload).values(updated_at=utcnow() - timedelta(minutes=31)))
+    assert client.post("/api/v1/offloads", json=body, headers=elsewhere).status_code == 201
