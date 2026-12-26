@@ -1,4 +1,4 @@
-"""Path template help: token list, sample preview, and the {name} → {title} migration."""
+"""Path template help: token list and sample preview."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,22 +26,19 @@ def admin(client: TestClient) -> TestClient:
 
 def _preview(**changes: str) -> Preview:
     fields = {
-        "key": "review",
-        "folder": "Review/{session}",
-        "file_name": "{project_code}_v{version}.{ext}",
+        "type": "render",
+        "folder": "{project_path}/Review/{session}",
+        "file_name": "{project_code}_v{version:02}.{ext}",
         "storage_root": "primary",
-        "scope": "project",
-        "app": "resolve",
         **changes,
     }
     with transaction(write=False) as db:
-        return preview_path_template(TemplateDraft(**fields, version_padding=2), load_samples(db))
+        return preview_path_template(TemplateDraft(**fields), load_samples(db))
 
 
 def test_preview_fills_the_whole_path(client: TestClient) -> None:
     result = _preview()
-    assert result.project_folder == "Projects/WAH-001"
-    assert result.folder == "Review/S01"
+    assert result.folder == "Projects/WAH-001/Review/S01"
     assert result.filename == "WAH-001_v01.mov"
     assert result.used["session"] == "S01"
     assert result.problems == []
@@ -55,10 +52,11 @@ def test_preview_explains_mistakes(client: TestClient) -> None:
     assert any("same name" in w for w in result.warnings)
 
 
-def test_preview_warns_about_offload_tokens(client: TestClient) -> None:
-    result = _preview(app="launcher", folder="Stills/{clip}", file_name="")
-    assert result.warnings == ["Offloads don't know {clip}, so copying a card here will stop."]
-    assert _preview(key="ocf", folder="{clip}", file_name="").problems
+def test_preview_warns_what_would_stop_a_copy(client: TestClient) -> None:
+    result = _preview(type="copy", folder="Stills/{clip}", file_name="")
+    assert any("start with {project_path}/" in w for w in result.warnings)
+    assert any("Copied files have no {clip}" in w for w in result.warnings)
+    assert result.problems == []
 
 
 def test_list_page_shows_tokens_and_examples(admin: TestClient) -> None:
@@ -74,14 +72,12 @@ def test_preview_button_does_not_save(admin: TestClient) -> None:
         "intent": "preview",
         "key": "stills",
         "label": "Stills",
+        "type": "copy",
         "asset_type": "",
-        "folder": "Stills/{camera}",
-        "version_padding": "3",
-        "app": "any",
+        "folder": "{project_path}/Stills/{camera}",
         "storage_root": "primary",
-        "scope": "project",
     }
     shown = post_form(admin, PAGE, PAGE, form)
     assert "Preview only: nothing was saved." in shown.text
-    assert "Stills/A" in shown.text
+    assert "Projects/WAH-001/Stills/A" in shown.text
     assert ">stills<" not in admin.get(PAGE).text

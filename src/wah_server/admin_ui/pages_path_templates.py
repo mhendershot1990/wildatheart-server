@@ -20,6 +20,7 @@ from wah_server.services.path_preview import (
     preview_path_template,
 )
 from wah_server.services.path_tokens import token_groups
+from wah_server.services.project_root import describe_project_folder, set_project_folder
 
 router = APIRouter(prefix="/path-templates")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
@@ -78,9 +79,11 @@ def _list_page(
     choices = _choices()
     with transaction(write=False) as db:
         rows = path_templates.list_studio_path_templates(db)
+        project_folder = describe_project_folder(db)
         examples = {p.key: _row_example(p, choices["samples"]) for p in rows}
     defaults = {"type": PathType.COPY.value, "storage_root": PRIMARY_ROOT}
     full = {"path_templates": rows, "examples": examples, "values": defaults, **choices}
+    full["project_folder"] = project_folder
     full.update(context or {})
     if "preview_of" in full:
         full["preview"] = preview_path_template(full.pop("preview_of"), choices["samples"])
@@ -92,6 +95,7 @@ def _edit_page(
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         path_template = get_by_uuid(db, PathTemplate, uuid)
+        names_folders = path_templates.names_project_folders(db, path_template)
     defaults = {
         "label": path_template.label,
         "folder": path_template.folder,
@@ -101,6 +105,7 @@ def _edit_page(
         "version": str(path_template.version),
     }
     full = {"path_template": path_template, "values": defaults, **_choices(), **context}
+    full["names_project_folders"] = names_folders
     full["preview"] = preview_path_template(
         _draft(path_template.type, full["values"]), full["samples"]
     )
@@ -127,6 +132,18 @@ def create_path_template(request: Request, post: ManagerPost) -> HTMLResponse:
     except AppError as error:
         return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
     return _list_page(request, post.user, {"notice": f"Added {created.key}."})
+
+
+@router.post("/project-folder")
+def choose_project_folder(request: Request, post: ManagerPost) -> HTMLResponse:
+    key = text(post.form, "path_template")
+    try:
+        version = record_version(text(post.form, "version"))
+        with transaction(write=True) as db:
+            set_project_folder(db, post.user.actor, key, version or None)
+    except AppError as error:
+        return _list_page(request, post.user, {"error": error}, error.status)
+    return _list_page(request, post.user, {"notice": f"New project folders are named by {key}."})
 
 
 @router.get("/{uuid}")

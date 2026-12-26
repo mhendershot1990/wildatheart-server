@@ -46,7 +46,7 @@ def require_mount(db: Session, workstation_id: int, root: StorageRoot) -> str:
         raise AppError(
             409,
             "root_not_mounted",
-            f"Storage root '{root.key}' isn't mounted on {station.display_name}.",
+            f"Location '{root.key}' isn't mounted on {station.display_name}.",
             {"storage_root": root.key, "workstation": station.uuid},
         )
     return path

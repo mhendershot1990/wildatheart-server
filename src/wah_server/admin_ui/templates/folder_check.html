@@ -7,10 +7,10 @@
 {% if not levels.segments %}
 <p class="message notice">The project folder template doesn't start with a list field (such as <code>{program.category}/{program}</code>), so there is nothing fixed to check.</p>
 {% elif not roots %}
-<p class="message notice">This server mounts no drives, so it can't look. Set <code>WAH_SERVER_MOUNTS</code> (e.g. <code>{"primary": "/Volumes/Production"}</code>) and restart the server.</p>
+<p class="message notice">This server mounts no locations, so it can't look. Set <code>WAH_SERVER_MOUNTS</code> (e.g. <code>{"primary": "/Volumes/Production"}</code>) and restart the server.</p>
 {% else %}
 <form method="get" action="/admin/folder-check" class="filters">
-  <label>Drive
+  <label>Location
     <select name="root">
       {% for r in roots %}<option value="{{ r.key }}" {% if r.key == chosen %}selected{% endif %}>{{ r.label }} ({{ r.key }})</option>{% endfor %}
     </select>
@@ -18,7 +18,7 @@
   <button type="submit">Check</button>
 </form>
 {% if not mount %}
-<p class="message notice">This server doesn't mount <code>{{ chosen }}</code>. Pick a drive above.</p>
+<p class="message notice">This server doesn't mount <code>{{ chosen }}</code>. Pick a location above.</p>
 {% else %}
 <p class="hint">Looking in <code>{{ mount }}</code>.
   <span class="ok">{{ counts["ok"] or 0 }} match</span>

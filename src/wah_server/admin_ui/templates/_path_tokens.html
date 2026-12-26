@@ -1,22 +1,19 @@
 <section id="tokens">
 <h2>Tokens</h2>
-<p class="hint">Write a token in a template with its braces. Click one to select it, then copy it. A number can be padded with a format: <code>{day:02}</code> gives <code>01</code>. Not every token has a value everywhere; the last three columns say where it works.</p>
+<p class="hint">Write a token with its braces. Click one to select it, then copy it. A number can be padded: <code>{day:02}</code> gives <code>01</code>. Every path template can use every token, but a path can't be made while one of its tokens has no value.</p>
 {% for group in token_groups %}
 <h3>{{ group.title }}</h3>
-<p class="hint">{{ group.intro }}</p>
+<p class="hint">Has a value: {{ group.has_value }}</p>
 {% if group.tokens %}
 <div class="scroll">
 <table class="tokens">
-  <thead><tr><th>Token</th><th>What it is</th><th>Example</th><th>New project folder</th><th>Offloads</th><th>Resolve &amp; tools</th></tr></thead>
+  <thead><tr><th>Token</th><th>What it is</th><th>Example</th></tr></thead>
   <tbody>
   {% for t in group.tokens %}
     <tr>
       <td><code class="token">{{ "{" ~ t.name ~ "}" }}</code></td>
       <td>{{ t.meaning }}</td>
       <td><code>{{ t.example }}</code></td>
-      <td class="yes-no">{% if t.in_project_folder %}✓{% else %}<span class="hint">—</span>{% endif %}</td>
-      <td class="yes-no">{% if t.in_offloads %}✓{% else %}<span class="hint">—</span>{% endif %}</td>
-      <td class="yes-no">{% if t.in_tools %}✓{% else %}<span class="hint">—</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

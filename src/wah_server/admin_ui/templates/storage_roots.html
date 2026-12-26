@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Storage roots{% endblock %}
+{% block title %}Locations{% endblock %}
 {% block content %}
-<h1>Storage roots</h1>
-<p class="hint">The shares files are written to. Each path template writes to one root; each workstation says where it mounts each root (on its workstation page). <code>primary</code> is built in. Archived roots can't be given to new profiles; profiles and files already on them keep them.</p>
+<h1>Locations</h1>
+<p class="hint">The shares files are written to. Each path template writes to one location; each workstation's page says where it mounts each one. <code>primary</code> is built in. An archived location can't be given to new path templates; path templates and files already on it keep it.</p>
 <table>
   <thead><tr><th>Key</th><th>Label</th><th>Description</th><th>Status</th><th></th></tr></thead>
   <tbody>
@@ -18,7 +18,7 @@
   </tbody>
 </table>
 
-<h2>Add a storage root</h2>
+<h2>Add a location</h2>
 <form method="post" action="/admin/storage-roots" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>

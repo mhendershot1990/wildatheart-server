@@ -44,7 +44,7 @@ _PROJECT = [
     (
         "project_path",
         "The project's whole folder path, several folders deep. Start a folder with it to stay "
-        "in the project, or use it on another drive to mirror the project there.",
+        "in the project, or use it on another location to mirror the project there.",
     ),
 ]
 _SHOOT = [

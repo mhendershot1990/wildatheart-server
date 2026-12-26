@@ -1,34 +1,20 @@
-  <label>Folder template
-    <input name="folder" value="{{ values.folder }}" placeholder="Editorial/Exports/{timeline}" required>
-    <span class="hint">Folders, separated by <code>/</code>. Words in <code>{braces}</code> are <a href="#tokens">tokens</a>: replaced by real values when a file is made.</span>
-  </label>
-  <label>File name template
-    <input name="file_name" value="{{ values.file_name }}" placeholder="{project_code}_{timeline}_v{version}.{ext}">
-    <span class="hint">Leave empty to keep each file's own name. Needs an asset type.</span>
-  </label>
-  <label>Version digits
-    <input name="version_padding" type="number" min="1" max="6" value="{{ values.version_padding }}">
-    <span class="hint">How <code>{version}</code> is written: 2 gives v01, 3 gives v001.</span>
-  </label>
-  <label>Drive (storage root)
+  <label>Location
     <select name="storage_root">
       {% for r in roots %}<option value="{{ r.key }}" {% if values.storage_root == r.key %}selected{% endif %}>{{ r.label }} ({{ r.key }})</option>{% endfor %}
     </select>
   </label>
-  <label>Where on the drive
-    <select name="scope">
-      {% for s in scopes %}<option value="{{ s.value }}" {% if values.scope == s.value %}selected{% endif %}>{% if s.value == "project" %}Inside the project folder{% else %}At the top of the drive, outside project folders{% endif %}</option>{% endfor %}
-    </select>
-    <span class="hint">Outside is for shared places, e.g. proxies on LucidLink; use <code>{project_path}</code> to keep them apart per project.</span>
+  <label>Folder
+    <input name="folder" value="{{ values.folder }}" placeholder="{project_path}/Exports/{timeline}" required>
+    <span class="hint">From the top of the location, with <code>/</code> between folders. Start with <code>{project_path}/</code> to stay in the project folder.</span>
   </label>
+  {% if not path_template or path_template.type.value == "render" %}
+  <label>File name
+    <input name="file_name" value="{{ values.file_name }}" placeholder="{project_code}_{timeline}_v{version:03}.{ext}">
+    <span class="hint">{% if not path_template %}Type render only. {% endif %}Leave empty if the tool names its own files. <code>{version:03}</code> gives 001, 002 …</span>
+  </label>
+  {% endif %}
   <label class="check"><input type="checkbox" name="create_on_project_start" value="1" {% if values.create_on_project_start %}checked{% endif %}> Create this folder with every new project</label>
-  <p class="hint">Only the folders before the first shoot-day, card or tool token are made up front: <code>01_ORIGINALS/VIDEO/{session}</code> makes <code>01_ORIGINALS/VIDEO</code>.</p>
-  <label>Offered in
-    <select name="app">
-      {% for a in apps %}<option value="{{ a.value }}" {% if values.app == a.value %}selected{% endif %}>{% if a.value == "launcher" %}Launcher (offloads){% elif a.value == "resolve" %}Resolve plugin{% else %}Launcher and Resolve plugin{% endif %}</option>{% endfor %}
-    </select>
-    <span class="hint">Which app lists this profile as a place to put files.</span>
-  </label>
+  <p class="hint">Only the part before the first shoot day, card or tool token is made: <code>{project_path}/VIDEO/{session}</code> makes <code>VIDEO</code>.</p>
   <div class="buttons">
     <button type="submit" name="intent" value="preview" class="secondary">Preview</button>
     <button type="submit" name="intent" value="save">{{ save_label }}</button>
