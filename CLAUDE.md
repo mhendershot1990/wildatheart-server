@@ -36,6 +36,9 @@ Exemptions are rare and need a reason a reviewer would accept: `# size: allow <r
 - **Routers don't write.** `api/v1/*` validates, checks auth, calls one service function. Nothing else.
 - **One service call = one transaction**, with its audit row inside it (`../dev-docs/03-write-logic.md`).
 - Status changes only via the transition tables; derived statuses only via `recompute_*`.
+- Everything stored is an asset: one row in `assets`, its files in `asset_files` (one row per file per place). Don't add a parallel table for a new kind of file.
+- Prefer a column, or a new `config` kind for setup data, over a new table.
+- Setup is written only through `services/config_store.py`, which checks each body against its kind's Pydantic model.
 - One module per responsibility; a module over ~250 lines is a sign it has two.
 
 For the full rulebook and the refactoring playbook, use the `clean-code` skill (`/clean-code` reviews your current changes).

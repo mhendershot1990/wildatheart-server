@@ -1,4 +1,4 @@
-"""Offloads (one row per camera card), their destinations and the staged manifest (dev-docs/02)."""
+"""Offloads (one row per camera card) and their destinations (dev-docs/02)."""
 
 from datetime import datetime
 from typing import Any
