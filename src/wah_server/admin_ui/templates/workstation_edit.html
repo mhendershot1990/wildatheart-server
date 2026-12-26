@@ -12,10 +12,10 @@
   <button type="submit">Save</button>
 </form>
 
-<h2>Storage mounts</h2>
-<p class="hint">Where this workstation sees each storage root, e.g. <code>/Volumes/WAH-MEDIA</code> or <code>Z:\</code>. Leave a path empty and save to remove the mount; tools on this workstation then get <code>root_not_mounted</code> for that root.</p>
+<h2>Locations</h2>
+<p class="hint">Where this workstation sees each location, e.g. <code>/Volumes/WAH-MEDIA</code> or <code>Z:\</code>. Leave a path empty and save to remove the mount; tools on this workstation then get <code>root_not_mounted</code> for that location.</p>
 <table>
-  <thead><tr><th>Root</th><th>Mount path</th></tr></thead>
+  <thead><tr><th>Location</th><th>Mount path</th></tr></thead>
   <tbody>
   {% for r in roots %}
     <tr>

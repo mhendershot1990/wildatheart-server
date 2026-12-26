@@ -83,7 +83,7 @@ class FolderResolver:
             422,
             "path_not_offloadable",
             f"Files can't be copied through path template '{path_template.key}': it needs type "
-            "copy, the project's storage root and a folder starting with {project_path}.",
+            "copy, the project's location and a folder starting with {project_path}.",
             {"path_template": path_template.key},
         )
 

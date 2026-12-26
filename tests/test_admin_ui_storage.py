@@ -1,4 +1,4 @@
-"""Admin pages for storage roots and workstation mounts."""
+"""Admin pages for locations (storage roots) and workstation mounts."""
 
 import re
 
@@ -93,21 +93,19 @@ def test_project_fields_and_options_pages(admin: TestClient) -> None:
     assert "Archived." in archive.text
 
 
-def test_folder_only_skeleton_profile_from_the_page(admin: TestClient) -> None:
+def test_add_a_folder_made_with_every_project(admin: TestClient) -> None:
     page = "/admin/path-templates"
     form = {
         "key": "docs",
         "label": "Documents",
+        "type": "folder",
         "asset_type": "",
-        "folder": "02_OTHER ASSETS/DOCUMENTS",
-        "version_padding": "2",
-        "app": "any",
+        "folder": "{project_path}/02_OTHER ASSETS/DOCUMENTS",
         "storage_root": "primary",
-        "scope": "project",
         "create_on_project_start": "1",
     }
     added = post_form(admin, page, page, form)
     assert "Added docs." in added.text
     assert "made with every new project" in added.text
     named = post_form(admin, page, page, {**form, "key": "named", "file_name": "{ext}"})
-    assert named.status_code == 422, "file names need an asset type"
+    assert named.status_code == 422, "only a render path template has a file name"

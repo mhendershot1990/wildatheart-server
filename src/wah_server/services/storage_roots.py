@@ -26,7 +26,7 @@ def find_root(db: Session, key: str) -> StorageRoot:
     """A storage root by key, archived or not (404 if unknown)."""
     root = db.scalar(select(StorageRoot).where(StorageRoot.key == key))
     if root is None:
-        raise AppError(404, "unknown_storage_root", f"No storage root '{key}'.", {"key": key})
+        raise AppError(404, "unknown_storage_root", f"No location '{key}'.", {"key": key})
     return root
 
 
@@ -34,14 +34,14 @@ def get_active_root(db: Session, key: str) -> StorageRoot:
     """A storage root new path templates and mounts may use (404 unknown, 409 archived)."""
     root = find_root(db, key)
     if root.archived_at is not None:
-        raise AppError(409, "storage_root_archived", f"Storage root '{key}' is archived.")
+        raise AppError(409, "storage_root_archived", f"Location '{key}' is archived.")
     return root
 
 
 def create_root(db: Session, actor: Actor, data: StorageRootCreate) -> StorageRoot:
     """Add a storage root; its key is permanent."""
     if db.scalar(select(StorageRoot.id).where(StorageRoot.key == data.key)) is not None:
-        raise AppError(409, "storage_root_key_taken", f"Storage root '{data.key}' exists.")
+        raise AppError(409, "storage_root_key_taken", f"Location '{data.key}' exists.")
     root = StorageRoot(**data.model_dump())
     db.add(root)
     db.flush()
@@ -72,7 +72,7 @@ def archive_root(db: Session, actor: Actor, uuid: str, expected_version: int | N
         return root
     ensure_version(root, expected_version)
     if root.key == PRIMARY_ROOT:
-        raise AppError(409, "system_storage_root", "The primary storage root is required.")
+        raise AppError(409, "system_storage_root", "The primary location is required.")
     before = audit.snapshot(root, AUDITED_FIELDS)
     root.archived_at = utcnow()
     db.flush()

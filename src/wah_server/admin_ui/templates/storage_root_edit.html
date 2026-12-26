@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ root.label }}{% endblock %}
 {% block content %}
-<p><a href="/admin/storage-roots">← Storage roots</a></p>
+<p><a href="/admin/storage-roots">← Locations</a></p>
 <h1>{{ root.label }}</h1>
 <p class="hint">Key <code>{{ root.key }}</code>{% if root.archived_at %} · archived {{ root.archived_at | when }}{% endif %}</p>
 <form method="post" action="/admin/storage-roots/{{ root.uuid }}" class="grid">
@@ -16,7 +16,7 @@
 <form method="post" action="/admin/storage-roots/{{ root.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ root.version }}">
-  <p class="hint">New profiles can't use this root. Profiles and files already on it keep it.</p>
+  <p class="hint">New path templates can't use this location. Path templates and files already on it keep it.</p>
   <button type="submit">Archive {{ root.key }}</button>
 </form>
 {% endif %}

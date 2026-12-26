@@ -1,27 +1,28 @@
 {% extends "base.html" %}
-{% block title %}{{ profile.label }}{% endblock %}
+{% block title %}{{ path_template.label }}{% endblock %}
 {% block content %}
 <p><a href="/admin/path-templates">← Path templates</a></p>
-<h1>{{ profile.label }}</h1>
-<p class="hint">Key <code>{{ profile.key }}</code> · asset type <code>{{ profile.asset_type_key or "none" }}</code>{% if profile.archived_at %} · archived {{ profile.archived_at | when }}{% endif %}</p>
-<p class="hint">Changing a template only affects new files. Files already written keep their paths. Use Preview to check a change before saving.</p>
+<h1>{{ path_template.label }}</h1>
+<p class="hint">Key <code>{{ path_template.key }}</code> · type {{ path_template.type.value }}{% if path_template.asset_type_key %} · asset type <code>{{ path_template.asset_type_key }}</code>{% endif %}{% if path_template.archived_at %} · archived {{ path_template.archived_at | when }}{% endif %}</p>
+<p class="hint">The key, type and asset type can't change. Other changes only affect new files; files already written keep their paths. Use Preview to check a change before saving.</p>
+{% if names_project_folders %}<p class="hint">New project folders are named by this path template. To archive it, first <a href="/admin/path-templates#project-folder">choose another one</a>.</p>{% endif %}
 <div class="side-by-side">
-<form method="post" action="/admin/path-templates/{{ profile.uuid }}" class="grid">
+<form method="post" action="/admin/path-templates/{{ path_template.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
   <label>Label <input name="label" value="{{ values.label }}" required></label>
 {% set save_label = "Save" %}
-{% include "_profile_fields.html" %}
+{% include "_path_template_fields.html" %}
 </form>
 <div>{% include "_path_preview.html" %}</div>
 </div>
-{% if not profile.archived_at and profile.key not in ("ocf", "proxy", "project_root") %}
+{% if not path_template.archived_at and not names_project_folders %}
 <h2>Archive</h2>
-<form method="post" action="/admin/path-templates/{{ profile.uuid }}/archive">
+<form method="post" action="/admin/path-templates/{{ path_template.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="version" value="{{ profile.version }}">
-  <p class="hint">Tools stop offering this profile.</p>
-  <button type="submit">Archive {{ profile.key }}</button>
+  <input type="hidden" name="version" value="{{ path_template.version }}">
+  <p class="hint">Tools stop offering this path template.</p>
+  <button type="submit">Archive {{ path_template.key }}</button>
 </form>
 {% endif %}
 

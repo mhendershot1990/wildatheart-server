@@ -112,7 +112,7 @@ dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 textarea { font-family: ui-monospace, monospace; width: 100%; }
 
-/* Path profiles: preview, token reference, two buttons. */
+/* Path templates: preview, token reference, two buttons. */
 .buttons { display: flex; gap: 0.5rem; }
 button.secondary { background: var(--bg); color: var(--accent); }
 .side-by-side { display: grid; grid-template-columns: minmax(0, 32rem) minmax(0, 1fr); gap: 2rem; align-items: start; }
@@ -125,6 +125,4 @@ button.secondary { background: var(--bg); color: var(--accent); }
 .preview ul.warnings li::marker { content: "⚠ "; }
 .pair { display: inline-block; margin: 0 0.75rem 0.25rem 0; }
 code.token { user-select: all; cursor: copy; padding: 0 0.2rem; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); }
-table.tokens td.yes-no { text-align: center; }
-table.tokens th:nth-child(n+4) { text-align: center; font-size: 12px; }
 h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; }
