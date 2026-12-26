@@ -36,6 +36,10 @@ class FileTag(Strict):
     roll: str | None = Field(default=None, pattern=ROLL_NAME)
     lang: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$")
 
+    workflow: str | None = Field(
+        default=None, description="Which of the picked workflows takes it, when several want it."
+    )
+
     @model_validator(mode="after")
     def _says_something(self) -> FileTag:
         if not self.model_dump(exclude_none=True):

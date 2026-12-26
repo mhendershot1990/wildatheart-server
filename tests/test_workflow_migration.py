@@ -1,25 +1,27 @@
-"""Migration 000000000005: offload templates become workflows that do the same."""
+"""Migration 000000000005: offload templates become workflows that do the same.
+
+The services only read the newest setup, so what a workflow does is checked at head."""
 
 import json
 from typing import Any
 
 import pytest
 from alembic import command
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from tests.test_path_template_migration import PROJECT, add_row
 from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
 from wah_server.db.migrate import alembic_config
-from wah_server.models import KeepFolders, Offload, PathTemplate, Project, Workflow
+from wah_server.models import KeepFolders, PathTemplate, Project, Workflow
 from wah_server.schemas.pipeline import PipelineConfig
+from wah_server.schemas.tags import FileTag
 from wah_server.services.automatic_tags import load_automatic_tags
-from wah_server.services.offload_commit import read_tags
 from wah_server.services.pipeline_config.export import export_dict
 from wah_server.services.pipeline_config.importer import run_import
 from wah_server.services.workflow_check import check_pasted
 
-BEFORE = "000000000004"
+BEFORE, AFTER = "000000000004", "000000000005"
 PATHS = {  # path template → its tag
     "audio": "audio",
     "graphics": "graphics",
@@ -73,9 +75,10 @@ DRIVE = {
     "Old/Mix/mix.wav": ("audio", "audio/mix.wav"),
     "Old/Music/cover.jpg": ("graphics", "no path"),
 }
-# It kept the source's folders in the project folder, for which there is no path.
+# It kept the source's folders in the project folder, for which there is no path. No row is
+# about the camera files, so they wait for the user.
 AS_IS = {
-    "Old/CamA/A001_C001.braw": ("ocf", "no path"),
+    "Old/CamA/A001_C001.braw": ("ocf", "wait"),
     "Old/Mix/mix.wav": ("audio", "no path"),
     "Old/Docs/release.pdf": ("documents", "in_place"),
 }
@@ -143,10 +146,16 @@ def template_ids() -> dict[str, int]:
         previous_attempt=before,
         **OFFLOAD,
     )
-    command.upgrade(alembic_config(), "head")
+    command.upgrade(alembic_config(), AFTER)
     return ids
 
 
+@pytest.fixture
+def at_head() -> None:
+    command.upgrade(alembic_config(), "head")
+
+
+@pytest.mark.usefixtures("at_head")
 @pytest.mark.parametrize(("key", "expected"), [("rules", CARD), ("sort", DRIVE), ("as_is", AS_IS)])
 def test_a_workflow_does_what_its_template_did(
     key: str, expected: dict[str, tuple[str | None, str]]
@@ -161,9 +170,10 @@ def test_a_workflow_does_what_its_template_did(
         for f in files
     }
     assert done == expected
-    assert saved == (["NAS"], "paranoid", ["md5"])
+    assert saved == (["NAS"], "verified_with_source", ["md5"])
 
 
+@pytest.mark.usefixtures("at_head")
 def test_the_upgraded_setup_loads_and_reimports_unchanged() -> None:
     with transaction(write=False) as db:
         exported = PipelineConfig.model_validate(export_dict(db))
@@ -180,11 +190,12 @@ def test_the_upgraded_setup_loads_and_reimports_unchanged() -> None:
 
 
 def test_offloads_keep_their_picks(template_ids: dict[str, int]) -> None:
+    query = text("SELECT workflow_id, copy_rows, tags, previous_attempt FROM offloads")
     with transaction(write=False) as db:
-        offload = db.scalars(select(Offload)).one()
-        tags = read_tags(offload)
-        assert (offload.workflow_id, offload.copy_rows) == (template_ids["sort"], [])
-        before = offload.previous_attempt
+        workflow_id, *saved = db.execute(query).one()
+    copy_rows, picked, before = (json.loads(value) for value in saved)
+    assert (workflow_id, copy_rows) == (template_ids["sort"], [])
+    tags = {path: FileTag.model_validate(tag) for path, tag in picked.items()}
     assert [(t.path_template, t.keep) for t in tags.values()] == [
         ("logos", KeepFolders.TOGETHER),
         (None, KeepFolders.ALL),

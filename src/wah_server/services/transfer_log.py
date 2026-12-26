@@ -9,127 +9,132 @@ from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
+    CopyJob,
     CopyStatus,
     DestinationState,
     FileRole,
     InboxKind,
     IssueKind,
-    Offload,
     OffloadStatus,
-    PlanState,
     Severity,
 )
 from wah_server.schemas.transfers import LogPageResult, TransferLogPage
 from wah_server.services import copy_destinations
 from wah_server.services.common import get_by_uuid
+from wah_server.services.copy_job_status import RETRYABLE, RUNNING, settle_job, transition
 from wah_server.services.file_status import recompute_assets, recompute_files
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
-from wah_server.services.offload_actions import RETRYABLE, resolve_retried
-from wah_server.services.offload_status import (
-    RUNNING,
-    recompute_card,
-    settle_offload,
-    transition,
-)
-from wah_server.services.reconcile import JobContext, reconcile_lines
+from wah_server.services.offload_actions import resolve_retried
+from wah_server.services.offload_status import recompute_card
+from wah_server.services.reconcile import Run, reconcile_lines
 from wah_server.services.upload_streams import PageRef, digest, record_page, stream_for
-from wah_server.services.verified_copies import UNTOUCHED, restore_verified
+from wah_server.services.verified_copies import restore_verified
 
 SCHEMA = "wah-transfer-log/1"
-SETTLES = RUNNING | {OffloadStatus.RECONCILING} | RETRYABLE
+EARLY = {OffloadStatus.PENDING, OffloadStatus.NOT_STARTED}
+SETTLES = RUNNING | {OffloadStatus.RECONCILING} | RETRYABLE | EARLY
 CLEARED_BY_SUCCESS = {IssueKind.STALLED, IssueKind.NOT_STARTED, IssueKind.VOLUME_REMOVED}
 
 
 def add_page(db: Session, uuid: str, page: TransferLogPage) -> LogPageResult:
-    """Reconcile one page; the page holding the summary line finishes the offload."""
-    offload = get_by_uuid(db, Offload, uuid)
-    if offload.committed_at is None:
+    """Reconcile one page; the page holding the summary line finishes the copy job."""
+    job = get_by_uuid(db, CopyJob, uuid)
+    if job.committed_at is None:
         raise AppError(409, "offload_not_committed", "Commit the manifest first.")
-    if page.job_id in offload.past_copy_job_ids:
+    if not job.is_current:
         return "duplicate"  # a late log of an earlier attempt
     header = next((line for line in page.lines if "schema" in line), None)
-    stream = _stream(db, offload, page.job_id, header)
-    if not record_page(db, offload, PageRef(InboxKind.TRANSFER_LOG, stream, page.page)):
+    stream = _stream(db, job, page.job_id, header)
+    if not record_page(db, job.offload, PageRef(InboxKind.TRANSFER_LOG, stream, page.page)):
         return "duplicate"
     if header is not None:
-        _apply_header(offload, page.job_id, header)
-    job = JobContext(
-        job_id=page.job_id,
-        is_index=page.job_id != offload.copy_job_id,
-        destinations=copy_destinations.for_job(offload, page.job_id),
+        _apply_header(job, page.job_id, header)
+    run = Run(
+        job=job,
+        is_index=page.job_id != job.copyd_job_id or job.planned_file_count == 0,
+        destinations=copy_destinations.for_run(job, page.job_id),
     )
-    files = [line for line in page.lines if isinstance(line.get("path"), str)]
-    touched = reconcile_lines(db, offload, job, files)
-    recompute_files(db, touched, offload.project.required_copies)
+    # What this job didn't touch is another job's, or skipped.
+    file_lines = [line for line in page.lines if "path" in line]
+    files = [line for line in file_lines if line.get("state") in {"done", "failed"}]
+    touched = reconcile_lines(db, run, files)
+    recompute_files(db, touched, job.offload.project.required_copies)
     if any("summary" in line for line in page.lines):
-        _finish(db, offload, job)
+        _finish(db, run)
         return "reconciled"
     return "stored"
 
 
-def _stream(db: Session, offload: Offload, job_id: str, header: dict[str, Any] | None) -> str:
+def _stream(db: Session, job: CopyJob, copyd_id: str, header: dict[str, Any] | None) -> str:
     """One stream per run of a job: wah-copyd's `retry` reruns the same job id, so the run's
     `finishedAt` tells two logs apart even when the retry beat `POST /retry` here."""
-    prefix = f"transfer_log:{digest(job_id)}"
+    prefix = f"transfer_log:{digest(copyd_id)}"
     if header is None:
-        return stream_for(db, offload, prefix, None)
+        return stream_for(db, job.offload, prefix, None)
     finished = header.get("finishedAt")
     run = finished if isinstance(finished, str) and finished else None
-    identity = run or f"attempt:{copy_destinations.attempt_number(offload)}"
-    return stream_for(db, offload, prefix, identity)
+    identity = run or f"attempt:{copy_destinations.try_number(job)}"
+    return stream_for(db, job.offload, prefix, identity)
 
 
-def _apply_header(offload: Offload, job_id: str, header: dict[str, Any]) -> None:
+def _apply_header(job: CopyJob, copyd_id: str, header: dict[str, Any]) -> None:
     if header.get("schema") != SCHEMA:
         raise AppError(
             422, "unknown_transfer_log", f"Expected {SCHEMA}, got {header.get('schema')}."
         )
-    if header.get("mode") == "offload" and offload.copy_job_id is None:
-        offload.copy_job_id = job_id  # the log beat the job.accepted event here
-    copy_destinations.attach(offload, job_id, list(header.get("destinations") or []))
+    if header.get("mode") == "offload" and job.copyd_job_id is None:
+        job.copyd_job_id = copyd_id  # the log beat the job.accepted event here
+    copy_destinations.attach(job, copyd_id, list(header.get("destinations") or []))
 
 
-def _finish(db: Session, offload: Offload, job: JobContext) -> None:
+def _finish(db: Session, run: Run) -> None:
     """Planned files the log never confirmed are missing (or failed, if the job failed)."""
-    now = utcnow()
-    for destination in job.destinations.values():
+    now, job = utcnow(), run.job
+    for destination in run.destinations.values():
         destination.transfer_log_received_at = now
-    job_ok = all(d.state is DestinationState.COMPLETED for d in job.destinations.values())
+    job_ok = all(d.state is DestinationState.COMPLETED for d in run.destinations.values())
     if not job_ok:
-        restore_verified(db, offload, UNTOUCHED)
-    for media in _unconfirmed(db, offload, job):
-        _settle_unconfirmed(db, offload, media, job_ok)
-    recompute_assets(db, offload)
-    if not job.is_index and (offload.status in SETTLES):
-        if offload.status in RETRYABLE:
-            transition(offload, OffloadStatus.QUEUED)  # wah-copyd reran it before POST /retry
-        if job_ok:
-            auto_clear(db, offload, CLEARED_BY_SUCCESS)
-            resolve_retried(db, offload)
-        settle_offload(db, offload)
-    recompute_card(db, offload)
-
-
-def _unconfirmed(db: Session, offload: Offload, job: JobContext) -> list[AssetFile]:
-    waiting = CopyStatus.PENDING_INDEX if job.is_index else CopyStatus.EXPECTED
-    state = PlanState.IN_PLACE if job.is_index else PlanState.PLANNED
-    return list(
-        db.scalars(
-            select(AssetFile).where(
-                AssetFile.offload_id == offload.id,
-                AssetFile.attempt == offload.attempt,
-                AssetFile.plan_state == state,
-                AssetFile.copy_status == waiting,
-            )
+        untouched = (AssetFile.copy_job_id == job.id) & (
+            AssetFile.copy_status == CopyStatus.EXPECTED
         )
+        restore_verified(db, job.offload, untouched)
+        _flag_failed_destinations(db, run)
+    for media in _unconfirmed(db, run):
+        _settle_unconfirmed(db, job, media, job_ok)
+    recompute_assets(db, job.offload)
+    copies_nothing = job.planned_file_count == 0
+    if (copies_nothing or not run.is_index) and job.status in SETTLES:
+        if job.status in RETRYABLE | EARLY:
+            transition(job, OffloadStatus.QUEUED)  # wah-copyd reran it before POST /retry
+        if job_ok:
+            auto_clear(db, job, CLEARED_BY_SUCCESS)
+            resolve_retried(db, job)
+        settle_job(db, job)
+    recompute_card(db, job.offload)
+
+
+def _flag_failed_destinations(db: Session, run: Run) -> None:
+    """Raised here too: the log can arrive before `job.completed`."""
+    for destination in run.destinations.values():
+        if destination.state is not DestinationState.COMPLETED:
+            message = f"{destination.label}: the copy failed"
+            spec = IssueSpec(IssueKind.TRANSFER_FAILED, Severity.ERROR, message, destination)
+            raise_issue(db, run.job, spec)
+
+
+def _unconfirmed(db: Session, run: Run) -> list[AssetFile]:
+    waiting = CopyStatus.PENDING_INDEX if run.is_index else CopyStatus.EXPECTED
+    mine = select(AssetFile).where(
+        AssetFile.copy_job_id == run.job.id, AssetFile.copy_status == waiting
     )
+    return list(db.scalars(mine))
 
 
-def _settle_unconfirmed(db: Session, offload: Offload, media: AssetFile, job_ok: bool) -> None:
+def _settle_unconfirmed(db: Session, job: CopyJob, media: AssetFile, job_ok: bool) -> None:
     if not job_ok:
         media.copy_status = CopyStatus.FAILED  # the transfer_failed issue covers it
         return
     media.copy_status = CopyStatus.MISSING
     severity = Severity.WARNING if media.role is FileRole.SYSTEM else Severity.ERROR
     message = f"{media.card_relative_path} is in the manifest but wasn't copied"
-    raise_issue(db, offload, IssueSpec(IssueKind.MISSING_FILE, severity, message, media=media))
+    raise_issue(db, job, IssueSpec(IssueKind.MISSING_FILE, severity, message, media=media))

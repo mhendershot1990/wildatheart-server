@@ -11,6 +11,7 @@ from tests.offload_helpers import (
     add_path_template,
     commit,
     copy_row,
+    job_body,
     make_setup,
     override_ocf,
     plan_lines,
@@ -26,9 +27,9 @@ DRIVE = [
     ("Docs/notes.pdf", 7),
     (".DS_Store", 1),
 ]
-# A whole drive by hand: no workflow, camera or day, everything into one folder.
+# A whole drive by hand: no camera or day, everything into one folder.
 BY_HAND = {
-    "workflow": None,
+    "jobs": [job_body(None)],
     "camera_uuid": None,
     "shoot_day_uuid": None,
     "roll_name": DROP,
@@ -56,7 +57,7 @@ def _by_hand(client: TestClient, setup: Setup, **extra: object) -> dict:
 
 def test_a_drive_keeps_its_shape_in_the_project_folder(client: TestClient, setup: Setup) -> None:
     offload = register(client, setup, DRIVE, **BY_HAND, volume_name="Drive One!")["offload"]
-    assert (offload["workflow"], offload["roll_name"]) == (None, "Drive_One")
+    assert (offload["jobs"][0]["label"], offload["roll_name"]) == ("By hand", "Drive_One")
     plan = plan_lines(client, setup, offload["uuid"])
     clip = plan["Interviews/Ana/clip01.mov"]
     assert (clip["target"], clip["target_folder"]) == ("Interviews/Ana/clip01.mov", "")
@@ -140,13 +141,13 @@ def test_patch_choices_and_roll_rules(client: TestClient, setup: Setup) -> None:
     taken = client.patch(url, json={"roll_name": "A001"}, headers=setup.assistant)
     assert taken.json()["error"]["code"] == "roll_name_taken"
     body = {
-        "workflow": None,
+        "jobs": BY_HAND["jobs"],
         "tags": BY_HAND["tags"],
         "copy_rows": BY_HAND["copy_rows"],
         "exclude": ["Docs"],
     }
     patched = client.patch(url, json=body, headers=setup.assistant).json()
-    assert (patched["workflow"], patched["exclude"]) == (None, ["Docs"])
+    assert ([j["workflow"] for j in patched["jobs"]], patched["exclude"]) == ([None], ["Docs"])
     assert patched["copy_rows"][0]["path_template"] == "whole"
     assert commit(client, setup, offload["uuid"], DRIVE).status_code == 200
 

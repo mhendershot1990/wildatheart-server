@@ -3,14 +3,16 @@
 import datetime as dt
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from wah_server.models.config_bodies.workflows import CopyRow, CopyRows
 from wah_server.models.enums import (
     DestinationState,
+    ExtraChecksum,
     OffloadStatus,
     PlanAction,
     PlanState,
+    VerifyMode,
 )
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
@@ -46,7 +48,32 @@ Excluded = Annotated[
         "file is skipped whole; the files stay registered as not_planned.",
     ),
 ]
-Workflow = Annotated[str | None, Field(description="A saved workflow. Never required.")]
+
+
+class CopyJobRequest(Strict):
+    """One copy job: what a workflow takes, or what is picked by hand."""
+
+    workflow: str | None = Field(
+        default=None, description="A saved workflow. Null: the files placed by hand."
+    )
+    destinations: list[DestinationRequest] = Field(min_length=1, max_length=8)
+    verify_mode: VerifyMode | None = Field(
+        default=None, description="Default: the workflow's, else verified_with_source."
+    )
+    extra_checksums: list[ExtraChecksum] | None = Field(
+        default=None, description="Made as well as xxh64. Default: the workflow's."
+    )
+
+
+def _one_job_each(jobs: list[CopyJobRequest]) -> list[CopyJobRequest]:
+    if len({job.workflow for job in jobs}) < len(jobs):
+        raise ValueError("a workflow has one job; so do the files placed by hand")
+    return jobs
+
+
+Jobs = Annotated[
+    list[CopyJobRequest], Field(min_length=1, max_length=20), AfterValidator(_one_job_each)
+]
 
 
 class OffloadStart(Strict):
@@ -60,15 +87,14 @@ class OffloadStart(Strict):
     exclude: Excluded
     tags: Tags = Field(default_factory=dict)
     copy_rows: CopyRows = Field(
-        default_factory=list, description="Picked by hand; they go before the workflow's."
+        default_factory=list, description="Picked by hand; they go before a workflow's."
     )
-    workflow: Workflow = None
+    jobs: Jobs
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
     source_root: AbsolutePath
     volume_name: str | None = Field(default=None, max_length=255)
     volume_uuid: str | None = Field(default=None, max_length=64)
-    destinations: list[DestinationRequest] = Field(min_length=1, max_length=8)
     file_count: int = Field(ge=0)
     bytes: int = Field(ge=0)
     reoffload: bool = False
@@ -80,12 +106,24 @@ class OffloadUpdate(Strict):
     roll_name: Annotated[str | None, NotNull] = Field(default=None, pattern=ROLL_NAME)
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
-    workflow: Workflow = None
+    jobs: Annotated[Jobs | None, NotNull] = None
     copy_rows: Annotated[CopyRows | None, NotNull] = None
     exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
         default=None, max_length=MAX_EXCLUDED
     )
     tags: Annotated[Tags | None, NotNull] = None
+
+
+class JobsAdded(Strict):
+    """More copy jobs for files of a registered offload that no job has taken yet."""
+
+    # May be empty, to only skip what is left.
+    jobs: Annotated[list[CopyJobRequest], Field(max_length=20), AfterValidator(_one_job_each)]
+    exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
+        default=None, max_length=MAX_EXCLUDED
+    )
+    tags: Annotated[Tags | None, NotNull] = None
+    copy_rows: Annotated[CopyRows | None, NotNull] = None
 
 
 class ManifestEntry(BaseModel):
@@ -115,7 +153,33 @@ class DestinationOut(BaseModel):
     absolute_destination_path: str
     attempt: int
     state: DestinationState | None
-    copy_destination_id: str | None
+    copyd_destination_id: str | None
+
+
+class CopydOptions(BaseModel):
+    """Passed on to wah-copyd's `startJob` as they are."""
+
+    verifyMode: str  # noqa: N815 — wah-copyd's name
+    hashAlgos: list[str]  # noqa: N815
+
+
+class CopyJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    uuid: str = Field(description="Send it to wah-copyd as `externalRef`.")
+    offload_uuid: str
+    workflow: str | None = Field(validation_alias="workflow_uuid", description="Null: by hand.")
+    label: str
+    status: OffloadStatus
+    verify_mode: VerifyMode
+    extra_checksums: list[ExtraChecksum]
+    copyd_options: CopydOptions
+    planned_file_count: int
+    planned_bytes: int
+    copyd_job_id: str | None
+    started_at: dt.datetime | None
+    completed_at: dt.datetime | None
+    destinations: list[DestinationOut]
 
 
 class OffloadOut(BaseModel):
@@ -128,7 +192,6 @@ class OffloadOut(BaseModel):
     camera_uuid: str | None
     shoot_day_uuid: str | None
     status: OffloadStatus
-    workflow: str | None = Field(validation_alias="workflow_uuid")
     copy_rows: list[CopyRow]
     exclude: list[str] = Field(validation_alias="excluded_paths")
     tags: dict[str, FileTag]
@@ -138,11 +201,9 @@ class OffloadOut(BaseModel):
     expected_bytes: int
     planned_file_count: int
     planned_bytes: int
-    copy_job_id: str | None
-    started_at: dt.datetime | None
-    completed_at: dt.datetime | None
+    waiting_file_count: int = Field(description="Files no copy job has taken yet.")
     created_at: dt.datetime
-    destinations: list[DestinationOut]
+    jobs: list[CopyJobOut]
 
 
 class CommitOut(BaseModel):

@@ -23,10 +23,12 @@ class Copyd:
     offload: dict
     headers: dict[str, str] = field(default_factory=dict)
     job: str = JOB
+    number: int = 0  # which of the offload's copy jobs
 
     def __post_init__(self) -> None:
+        self.copy_job = self.offload["jobs"][self.number]
         self.headers = self.headers or self.setup.assistant
-        self.ids = {d["label"]: f"D-{i}" for i, d in enumerate(self.offload["destinations"])}
+        self.ids = {d["label"]: f"D-{i}" for i, d in enumerate(self.copy_job["destinations"])}
 
     def destinations(self, status: str = "pending", **overrides: str) -> list[dict]:
         return [
@@ -35,7 +37,7 @@ class Copyd:
                 "rootPath": d["absolute_destination_path"],
                 "status": overrides.get(d["label"], status),
             }
-            for d in self.offload["destinations"]
+            for d in self.copy_job["destinations"]
         ]
 
     def event(
@@ -46,7 +48,7 @@ class Copyd:
             "type": kind,
             "occurred_at": (datetime.now(UTC) - timedelta(minutes=minutes_ago)).isoformat(),
             "source": "wah-copyd/0.1.0",
-            "payload": {"jobId": self.job, "externalRef": self.offload["uuid"], **payload},
+            "payload": {"jobId": self.job, "externalRef": self.copy_job["uuid"], **payload},
         }
         response = self.client.post("/hooks/transfer/events", json=body, headers=self.headers)
         assert response.status_code == 200, response.text
@@ -60,7 +62,7 @@ class Copyd:
         assert self.event("job.state", state="running") == "processed"
 
     def plan(self) -> dict[str, dict]:
-        url = f"/api/v1/offloads/{self.offload['uuid']}/plan"
+        url = f"/api/v1/copy-jobs/{self.copy_job['uuid']}/plan"
         lines = self.client.get(url, headers=self.headers).json()["lines"]
         return {line["path"]: line for line in lines}
 
@@ -97,6 +99,8 @@ class Copyd:
 
     def _file_line(self, path: str, target: str, size: int, failed: tuple[str, ...]) -> dict:
         verified = {"state": "verified", "xxh64": digest(path)}
+        if self.copy_job["copyd_options"]["verifyMode"] == "none":
+            verified = {"state": "written"}
         dests = {
             self.ids[label]: {"state": "failed"} if label in failed else verified
             for label in self.ids
@@ -112,7 +116,7 @@ class Copyd:
         }
 
     def upload_log(self, lines: list[dict], per_page: int = 3) -> list[str]:
-        url = f"/api/v1/offloads/{self.offload['uuid']}/transfer-log"
+        url = f"/api/v1/copy-jobs/{self.copy_job['uuid']}/transfer-log"
         results = []
         for number, start in enumerate(range(0, len(lines), per_page), start=1):
             body = {"job_id": self.job, "page": number, "lines": lines[start : start + per_page]}

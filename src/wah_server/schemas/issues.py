@@ -39,7 +39,7 @@ class TransferEventOut(BaseModel):
     event_type: str
     occurred_at: dt.datetime
     received_at: dt.datetime
-    copy_job_id: str | None
+    copyd_job_id: str | None
     processed_at: dt.datetime | None
     process_error: str | None
     payload_json: dict[str, Any]

@@ -17,12 +17,14 @@ from wah_server.db.types import utcnow
 from wah_server.models import (
     AssetFile,
     AssetStatus,
+    CopyJob,
     CopyStatus,
     Offload,
     PlanState,
 )
+from wah_server.services.attempt_undo import REMEMBERED
 from wah_server.services.card_assets import apply_decision, assets_by_name, put_clip, put_loose
-from wah_server.services.plan_model import Plan, PlannedFile
+from wah_server.services.plan_model import TAKEN, Plan, PlannedFile
 from wah_server.services.staged_manifest import ManifestLine
 from wah_server.services.verified_copies import follow_sources, forget_copies, update_files
 
@@ -31,20 +33,14 @@ COPY_STATUS = {
     PlanState.PLANNED: CopyStatus.EXPECTED,
     PlanState.NOT_PLANNED: CopyStatus.NOT_PLANNED,
     PlanState.IN_PLACE: CopyStatus.PENDING_INDEX,
+    PlanState.WAITING: CopyStatus.WAITING,
 }
 CLIP_STATUS = {
     PlanState.PLANNED: AssetStatus.REGISTERED,
     PlanState.NOT_PLANNED: AssetStatus.NOT_PLANNED,
     PlanState.IN_PLACE: AssetStatus.REGISTERED,
+    PlanState.WAITING: AssetStatus.REGISTERED,
 }
-
-
-@dataclass(frozen=True)
-class Written:
-    clips: int
-    by_state: Counter[PlanState]
-    planned_files: int
-    planned_bytes: int
 
 
 @dataclass(frozen=True)
@@ -57,12 +53,20 @@ class _Known:
     copy_status: CopyStatus | None
     checksum_algo: str | None
     checksum: str | None
+    attempt: int
+    before_attempt: dict[str, Any] | None
+    now: dict[str, Any]  # its plan and result, by column
 
 
 def write_plan(
-    db: Session, offload: Offload, plan: Plan, manifest: dict[str, ManifestLine]
-) -> Written:
-    """Create or update the assets and card files the plan describes."""
+    db: Session,
+    offload: Offload,
+    plan: Plan,
+    manifest: dict[str, ManifestLine],
+    takes: dict[str | None, CopyJob],
+) -> Counter[PlanState]:
+    """Create or update the assets and card files the plan describes; `takes` has the copy job
+    per workflow. Returns how many files are in each state."""
     known = assets_by_name(db, offload)
     rows: list[dict[str, Any]] = []
     for planned in plan.clips:
@@ -70,24 +74,21 @@ def write_plan(
         apply_decision(clip, planned.decision)
         clip.status = CLIP_STATUS[planned.decision.state]
         db.flush()
-        rows += [_file_row(offload, manifest[f.path], f, clip.id) for f in planned.files()]
+        rows += [_file_row(offload, manifest[f.path], f, clip.id, takes) for f in planned.files()]
     if plan.loose:
         loose = put_loose(db, offload)
         loose.asset_type = plan.loose[0].asset_type
-        rows += [_file_row(offload, manifest[f.path], f, loose.id) for f in plan.loose]
+        rows += [_file_row(offload, manifest[f.path], f, loose.id, takes) for f in plan.loose]
     _upsert_files(db, offload, rows)
-    states = Counter(row["plan_state"] for row in rows)
-    planned = [r for r in rows if r["plan_state"] is PlanState.PLANNED]
-    return Written(
-        clips=sum(planned.group.is_clip for planned in plan.clips),
-        by_state=states,
-        planned_files=len(planned),
-        planned_bytes=sum(r["size_bytes"] for r in planned),
-    )
+    return Counter(row["plan_state"] for row in rows)
 
 
 def _file_row(
-    offload: Offload, line: ManifestLine, file: PlannedFile, asset_id: int
+    offload: Offload,
+    line: ManifestLine,
+    file: PlannedFile,
+    asset_id: int,
+    takes: dict[str | None, CopyJob],
 ) -> dict[str, Any]:
     name = line.path.rsplit("/", 1)[-1]
     decision = file.decision
@@ -103,6 +104,7 @@ def _file_row(
         "role": file.role,
         "asset_type_id": file.asset_type.id if file.asset_type else None,
         "plan_state": decision.state,
+        "copy_job_id": takes[decision.workflow].id if decision.state in TAKEN else None,
         "path_template_id": decision.path_template.id if decision.path_template else None,
         "size_bytes": line.size_bytes,
         "source_mtime": line.mtime,
@@ -119,7 +121,7 @@ def _upsert_files(db: Session, offload: Offload, rows: list[dict[str, Any]]) -> 
         if r["card_relative_path"] in existing
     ]
     if reused:
-        forget_copies(db, [r["_id"] for r in reused if r["checksum"] is None])
+        forget_copies(db, [r["_id"] for r in reused if r.pop("_changed")])
         # Clear the old places first: two files may be swapping theirs.
         update_files(db, [{"_id": r["_id"], "relative_path": None} for r in reused])
         update_files(db, reused)
@@ -138,13 +140,20 @@ def _existing(db: Session, offload: Offload) -> dict[str, _Known]:
         AssetFile.copy_status,
         AssetFile.checksum_algo,
         AssetFile.checksum,
+        AssetFile.before_attempt,
     )
+    remembered = [getattr(AssetFile, name) for name in REMEMBERED]
     on_card = AssetFile.card_relative_path.is_not(None)
-    rows = db.execute(select(*columns).where(AssetFile.offload_id == offload.id, on_card))
-    return {
-        str(path): _Known(file_id, size, mtime, status, algo, checksum)
-        for path, file_id, size, mtime, status, algo, checksum in rows
-    }
+    rows = db.execute(
+        select(*columns, *remembered).where(AssetFile.offload_id == offload.id, on_card)
+    )
+    return {str(path): _known(*values) for path, *values in rows}
+
+
+def _known(*values: Any) -> _Known:
+    *details, before = values[:7]
+    now: dict[str, Any] = dict(zip(REMEMBERED, values[7:], strict=True))
+    return _Known(*details, attempt=now["attempt"], before_attempt=before, now=now)
 
 
 def _reused(old: _Known, new: dict[str, Any]) -> dict[str, Any]:
@@ -153,12 +162,21 @@ def _reused(old: _Known, new: dict[str, Any]) -> dict[str, Any]:
     row = {
         **new,
         "_id": old.id,
+        "_changed": not same,
         "checksum": old.checksum if same else None,
         "checksum_algo": old.checksum_algo if same else None,
+        "before_attempt": _before(old, new["attempt"], same=same),
     }
     if same and old.copy_status is CopyStatus.INDEXED and new["plan_state"] is PlanState.IN_PLACE:
         row["copy_status"] = CopyStatus.INDEXED
     return row
+
+
+def _before(old: _Known, attempt: int, *, same: bool) -> dict[str, Any] | None:
+    """What to go back to if this attempt is withdrawn; nothing if the file changed since."""
+    if old.attempt == attempt:
+        return old.before_attempt
+    return old.now if same else None
 
 
 def _batches(rows: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:

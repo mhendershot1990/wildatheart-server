@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, object_session
 from wah_server.models import (
     Asset,
     CardStatus,
+    CopyJob,
     Issue,
     Offload,
     Project,
@@ -55,10 +56,12 @@ def card_changed(db: Session, offload: Offload, was_secured: bool) -> None:
 def issue_changed(db: Session, issue: Issue) -> None:
     """issue.created for an open issue, issue.resolved once it has a resolution."""
     offload = db.get_one(Offload, issue.offload_id)
+    job = db.get_one(CopyJob, issue.copy_job_id)
     data: dict[str, Any] = {
         "uuid": issue.uuid,
         "project": offload.project_uuid,
         "offload": offload.uuid,
+        "copy_job": job.uuid,
         "kind": issue.kind.value,
         "severity": issue.severity.value,
     }
@@ -113,6 +116,7 @@ def _offload(offload: Offload) -> dict[str, Any]:
         "roll": offload.name,
         "roll_uuid": offload.uuid,
         "status": offload.status.value,
+        "copy_jobs": {job.uuid: job.status.value for job in offload.jobs},
     }
 
 

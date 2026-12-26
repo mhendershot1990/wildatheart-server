@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from wah_server.models.config_bodies.workflows import CopyRows
 from wah_server.models.enums import PlanAction, PlanSource, PlanState
-from wah_server.schemas.offloads import MAX_EXCLUDED, ManifestEntry, Workflow
+from wah_server.schemas.offloads import MAX_EXCLUDED, ManifestEntry
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.tags import Tags
@@ -17,12 +17,15 @@ Source = Literal["roll", "camera", "shoot_day", "lang", "project_field", "other"
 
 
 class PlanPreviewRequest(Strict):
-    """Either `lines` (a card's manifest, up to 20,000 files) or a registering `offload`
-    whose manifest pages are uploaded. Values sent here override the offload's own."""
+    """Either `lines` (a card's manifest, up to 20,000 files) or an `offload` whose manifest
+    pages are uploaded; a registered one is previewed for the files no job has taken yet.
+    Values sent here override the offload's own."""
 
     offload: str | None = None
     lines: list[ManifestEntry] | None = Field(default=None, max_length=PREVIEW_LINES)
-    workflow: Workflow = None
+    workflows: list[str] | None = Field(
+        default=None, max_length=20, description="Replaces the offload's."
+    )
     copy_rows: CopyRows | None = Field(default=None, description="Replaces the offload's.")
     roll_name: str | None = Field(default=None, pattern=ROLL_NAME)
     camera_uuid: str | None = None
@@ -63,6 +66,28 @@ class PlanTag(BaseModel):
     bytes: int
 
 
+class PlanJob(BaseModel):
+    """What one copy job would copy or leave in place."""
+
+    workflow: str | None  # null: placed by hand
+    file_count: int
+    bytes: int
+
+
+class Waiting(BaseModel):
+    """Files no copy job takes: tag and place them, skip them, or do it in a later job."""
+
+    asset_type: str | None  # null: untagged
+    paths: list[str]  # files, or whole folders
+
+
+class Clash(BaseModel):
+    """Files several workflows want: set `workflow` on their tags to pick one."""
+
+    workflows: list[str]
+    paths: list[str]
+
+
 class Unplaced(BaseModel):
     """Tagged files without a path: pick one, leave them in place or skip them."""
 
@@ -74,6 +99,7 @@ class PlanFolder(BaseModel):
     action: PlanAction
     asset_type: str | None  # null: untagged
     path_template: str | None
+    workflow: str | None  # null: by hand, or no job
     source: PlanSource | None  # what gave the asset type; null: untagged
     target_folder: str | None  # null: not copied, or a value it needs is missing
     file_count: int
@@ -87,10 +113,13 @@ class PlanPreview(BaseModel):
     file_count: int
     bytes: int
     files_by_plan_state: dict[PlanState, int]
+    jobs: list[PlanJob]
     folders: list[PlanFolder]
     tags: list[PlanTag]  # tagged paths that cover something, by path
-    untagged: list[str]  # files, or whole folders, that need a tag or have to be skipped
+    untagged: list[str]  # files, or whole folders, a job takes but nothing tags
+    waiting: list[Waiting]  # doesn't stop the other files
+    clashes: list[Clash]
     unplaced: list[Unplaced]
     missing_variables: list[MissingVariable]
     conflicts: list[str]  # targets another file of the plan or project has too (max 20)
-    ready: bool  # none of the four above: the commit would succeed
+    ready: bool  # some job has files, and only `waiting` is not empty

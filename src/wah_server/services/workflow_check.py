@@ -76,7 +76,7 @@ def _check(
 ) -> WorkflowCheck:
     body = cast(WorkflowBody, workflow.data)
     grouping = group_files(paths, load_file_types(db))
-    plan = build_plan(db, project, replace(card, workflow=body), grouping)
+    plan = build_plan(db, project, replace(card, workflows={workflow.uuid: body}), grouping)
     return WorkflowCheck(
         _files(plan, body), sorted(plan.missing), [u.asset_type for u in describe_unplaced(plan)]
     )

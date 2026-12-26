@@ -1,4 +1,4 @@
-"""Registering an offload: the card, its camera and day, its destinations (dev-docs/03 §2)."""
+"""Registering an offload: the card, its camera and day, its copy jobs (dev-docs/03 §2)."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,29 +8,27 @@ from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
     Offload,
-    OffloadDestination,
     Project,
     Workstation,
 )
-from wah_server.schemas.offloads import DestinationRequest, OffloadStart
+from wah_server.schemas.offloads import OffloadStart
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
+from wah_server.services.copy_job_setup import add_requested
+from wah_server.services.copy_job_status import recompute_offload
 from wah_server.services.offload_reopen import reopen
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.roll_names import derived_roll_name
 from wah_server.services.shoot_columns import camera_columns, day_columns, put_on_card
-from wah_server.services.workflows import usable_workflow
-from wah_server.services.workstation_mounts import require_mount
 
 
 def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offload:
-    """Register the card (or reopen it for a new attempt), with its destinations."""
+    """Register the card (or reopen it for a new attempt), with its copy jobs."""
     project = get_by_uuid(db, Project, data.project)
     ensure_active(project)
     station = _workstation(db, principal.actor)
-    workflow = usable_workflow(db, project, data.workflow)
     name = data.roll_name or derived_roll_name(
         db, project, data.volume_name, data.volume_uuid, data.source_root
     )
@@ -38,15 +36,15 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     offload = _card(db, project, station, name, data)
     offload.workstation_id = station.id
     offload.started_by_user_id = principal.actor.user_id
-    offload.workflow = workflow
     _apply_request(offload, data)
     db.flush()
     _assign(db, offload, data)
-    _add_destinations(db, offload, station, data.destinations)
+    jobs = add_requested(db, offload, data.jobs)
+    recompute_offload(offload)
     after = {
         "roll": offload.name,
         "attempt": offload.attempt,
-        "workflow": workflow.key if workflow else None,
+        "copy_jobs": [job.label for job in jobs],
         "files": data.file_count,
         "bytes": data.bytes,
         "tags": len(data.tags),
@@ -76,17 +74,6 @@ def _assign(db: Session, offload: Offload, data: OffloadStart) -> None:
     put_on_card(db, offload, camera_columns(camera) | day_columns(day))
 
 
-def _add_destinations(
-    db: Session, offload: Offload, station: Workstation, requests: list[DestinationRequest]
-) -> None:
-    nas_mount = ""
-    if any(r.kind == "nas" for r in requests):
-        nas_mount = require_mount(db, station.id, offload.project.storage_root)
-    for request in requests:
-        db.add(_destination(offload, nas_mount, request))
-    db.flush()
-
-
 def _workstation(db: Session, actor: Actor) -> Workstation:
     if actor.workstation_id is None:
         raise AppError(422, "workstation_required", "Send X-WAH-Workstation with offloads.")
@@ -112,7 +99,6 @@ def _card(
         volume_uuid=data.volume_uuid,
         source_root=data.source_root,
         attempt=1,
-        past_copy_job_ids=[],
     )
     db.add(offload)
     return offload
@@ -133,27 +119,3 @@ def _ensure_card_not_elsewhere(db: Session, project: Project, volume_uuid: str, 
             f"This card was already registered as roll {other.name}.",
             {"roll": other.uuid, "roll_name": other.name},
         )
-
-
-def _destination(
-    offload: Offload, nas_mount: str, request: DestinationRequest
-) -> OffloadDestination:
-    """NAS: the project folder on its storage root. Shuttle: `<volume>/<project code>`."""
-    project = offload.project
-    storage_root_id = None
-    if request.kind == "nas":
-        storage_root_id = project.storage_root_id
-        relative = project.root_path
-        absolute = f"{nas_mount.rstrip('/')}/{project.root_path}"
-    else:
-        volume = (request.volume_path or "").rstrip("/")
-        relative = f"shuttle:{volume.rsplit('/', 1)[-1]}/{project.code}"
-        absolute = f"{volume}/{project.code}"
-    return OffloadDestination(
-        offload=offload,
-        offload_attempt=offload.attempt,
-        storage_root_id=storage_root_id,
-        label=request.label,
-        destination_path=relative,
-        absolute_destination_path=absolute,
-    )

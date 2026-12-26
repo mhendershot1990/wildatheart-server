@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import bindparam, delete, func, select, update
+from sqlalchemy import ColumnElement, bindparam, delete, func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from wah_server.models import AssetFile, CopyStatus, Offload, OffloadDestination, PlanState
@@ -16,22 +16,21 @@ from wah_server.models import AssetFile, CopyStatus, Offload, OffloadDestination
 CHUNK = 500  # SQLite caps the number of bound parameters
 BATCH = 1000
 
-UNTOUCHED = {CopyStatus.EXPECTED}
-# After a withdrawn attempt, also what it had chosen not to copy.
-UNTOUCHED_OR_SKIPPED = {CopyStatus.EXPECTED, CopyStatus.NOT_PLANNED}
-
 
 @dataclass
 class _Safe:
-    labels: set[str] = field(default_factory=set)
+    places: set[str] = field(default_factory=set)
     target: str = ""
 
 
 def copy_counts(db: Session, file_ids: list[int]) -> dict[int, int]:
-    """Distinct destinations holding a copy that matches the source, per card file."""
+    """Distinct places holding a copy that matches the source, per card file. The same folder
+    under two labels is one place."""
     source = aliased(AssetFile)
     stmt = (
-        select(AssetFile.source_file_id, func.count(func.distinct(OffloadDestination.label)))
+        select(
+            AssetFile.source_file_id, func.count(func.distinct(OffloadDestination.destination_path))
+        )
         .join(OffloadDestination, AssetFile.offload_destination_id == OffloadDestination.id)
         .join(source, AssetFile.source_file_id == source.id)
         .where(AssetFile.checksum == source.checksum)
@@ -45,19 +44,23 @@ def copy_counts(db: Session, file_ids: list[int]) -> dict[int, int]:
     return counts
 
 
-def restore_verified(db: Session, offload: Offload, statuses: set[CopyStatus]) -> None:
-    """Give card files in these statuses back the copies (and place) they already had."""
-    safe = _already_safe(db, offload, statuses)
+def restore_verified(
+    db: Session, offload: Offload, which: ColumnElement[bool], *, secured_only: bool = False
+) -> None:
+    """Give these card files back the verified copies (and place) they already had."""
+    needed = offload.project.required_copies
+    safe = _already_safe(db, offload, which)
+    if secured_only:
+        safe = {file_id: found for file_id, found in safe.items() if len(found.places) >= needed}
     if not safe:
         return
-    needed = offload.project.required_copies
-    places = _free_places(db, offload.project_id, safe)
+    places = free_places(db, offload.project_id, {i: found.target for i, found in safe.items()})
     rows = [
         {
             "_id": file_id,
             "relative_path": places.get(file_id),
             "plan_state": PlanState.PLANNED,
-            "copy_status": CopyStatus.SECURED if len(found.labels) >= needed else CopyStatus.COPIED,
+            "copy_status": CopyStatus.SECURED if len(found.places) >= needed else CopyStatus.COPIED,
         }
         for file_id, found in safe.items()
     ]
@@ -86,7 +89,7 @@ def follow_sources(db: Session, offload: Offload) -> None:
     )
 
 
-def _already_safe(db: Session, offload: Offload, statuses: set[CopyStatus]) -> dict[int, _Safe]:
+def _already_safe(db: Session, offload: Offload, which: ColumnElement[bool]) -> dict[int, _Safe]:
     copy = aliased(AssetFile)
     rows = db.execute(
         select(AssetFile.id, copy.path, OffloadDestination)
@@ -94,21 +97,21 @@ def _already_safe(db: Session, offload: Offload, statuses: set[CopyStatus]) -> d
         .join(OffloadDestination, copy.offload_destination_id == OffloadDestination.id)
         .where(
             AssetFile.offload_id == offload.id,
-            AssetFile.copy_status.in_(statuses),
+            which,
             copy.checksum == AssetFile.checksum,
         )
         .order_by(copy.id)
     )
     safe: dict[int, _Safe] = defaultdict(_Safe)
     for file_id, path, destination in rows:
-        safe[file_id].labels.add(destination.label)
+        safe[file_id].places.add(destination.destination_path)
         safe[file_id].target = (path or "").removeprefix(f"{destination.destination_path}/")
     return safe
 
 
-def _free_places(db: Session, project_id: int, safe: dict[int, _Safe]) -> dict[int, str]:
+def free_places(db: Session, project_id: int, wanted: dict[int, str]) -> dict[int, str]:
     """Where each file goes back to, unless another file has been given its place since."""
-    owner = {found.target: file_id for file_id, found in safe.items()}
+    owner = {target: file_id for file_id, target in wanted.items()}
     targets = list(owner)
     for start in range(0, len(targets), CHUNK):
         rows = db.execute(
@@ -118,7 +121,7 @@ def _free_places(db: Session, project_id: int, safe: dict[int, _Safe]) -> dict[i
             )
         )
         for file_id, path in rows:
-            if path and file_id not in safe:
+            if path and file_id not in wanted:
                 del owner[path]
     return {file_id: target for target, file_id in owner.items()}
 

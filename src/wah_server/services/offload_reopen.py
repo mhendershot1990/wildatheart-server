@@ -7,45 +7,36 @@ anything was copied, the offload goes back to how the last finished attempt left
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
-    AssetFile,
     IssueKind,
     Offload,
-    OffloadDestination,
     OffloadStatus,
     Workstation,
 )
-from wah_server.services import event_feed
+from wah_server.services.attempt_undo import put_files_back
+from wah_server.services.copy_job_setup import drop_jobs
+from wah_server.services.copy_job_status import SETTLED, recompute_offload
 from wah_server.services.issues import auto_clear
-from wah_server.services.offload_status import transition
 from wah_server.services.staged_manifest import discard_manifest
 
 S = OffloadStatus
-SETTLED = {S.COMPLETED, S.COMPLETED_WITH_WARNINGS, S.FAILED, S.CANCELED}
 # Being set up on one workstation; another can take over once it has gone quiet this long.
 SETTING_UP = {S.REGISTERING, S.PENDING}
 HELD_FOR = timedelta(minutes=30)
 COPYING_NOW = {S.QUEUED, S.COPYING, S.SUSPENDED, S.RECONCILING}
-TIMES = ("committed_at", "started_at", "completed_at", "last_event_at")
+WITHDRAWN = 0  # the attempt number of jobs that never counted
 KEPT = (
     "attempt",
-    "past_copy_job_ids",
     "workstation_id",
     "started_by_user_id",
     "source_root",
     "is_reoffload",
     "expected_file_count",
     "expected_bytes",
-    "planned_file_count",
-    "planned_bytes",
-    "copy_job_id",
-    "copyd_version",
-    "workflow_id",
     "copy_rows",
     "excluded_paths",
     "tags",
@@ -64,54 +55,41 @@ def reopen(db: Session, offload: Offload, station: Workstation, *, confirmed: bo
     _ensure_not_held(db, offload, station)
     _ensure_reopenable(offload, confirmed=confirmed)
     if offload.status is S.REGISTERING:
-        _drop_destinations(db, offload)
+        drop_jobs(db, offload)
     else:
         if offload.status not in SETTLED:
             withdraw(db, offload)
         offload.previous_attempt = _remember(offload) if offload.status in SETTLED else None
-        forget_copy_job(offload)
-        transition(offload, S.REGISTERING)
+        for job in offload.jobs:
+            if job.status not in SETTLED:
+                job.status = S.CANCELED
         offload.attempt += 1
-        offload.planned_file_count = offload.planned_bytes = 0
-        for name in TIMES:
-            setattr(offload, name, None)
+        offload.committed_at = None
         auto_clear(db, offload, CLEARED)
+        recompute_offload(offload)
     discard_manifest(db, offload)
 
 
 def withdraw(db: Session, offload: Offload) -> bool:
     """Undo an attempt that never copied anything; False if there is nothing to go back to."""
     kept = offload.previous_attempt
-    ran = offload.started_at is not None or any(d.state for d in offload.destinations)
+    jobs = offload.jobs
+    ran = any(job.started_at or any(d.state for d in job.destinations) for job in jobs)
     if kept is None or ran:
         return False
     auto_clear(db, offload, CLEARED)
-    _drop_destinations(db, offload)
-    db.execute(
-        update(AssetFile)
-        .where(AssetFile.offload_id == offload.id, AssetFile.attempt == offload.attempt)
-        .values(attempt=kept["attempt"])
-    )
-    past = [*kept["past_copy_job_ids"], *([offload.copy_job_id] if offload.copy_job_id else [])]
+    put_files_back(db, offload, kept["attempt"])
+    for job in jobs:
+        job.attempt = WITHDRAWN
+        job.status = S.CANCELED
     for name in KEPT:
         setattr(offload, name, kept[name])
-    for name in TIMES:
-        setattr(offload, name, datetime.fromisoformat(kept[name]) if kept[name] else None)
-    offload.past_copy_job_ids = past
-    offload.status = OffloadStatus(kept["status"])  # not a step forward: the old result again
+    committed = kept["committed_at"]
+    offload.committed_at = datetime.fromisoformat(committed) if committed else None
     offload.previous_attempt = None
     db.flush()
-    event_feed.offload_changed(offload)
+    recompute_offload(offload)  # the old jobs' result again
     return True
-
-
-def forget_copy_job(offload: Offload, job_id: str | None = None) -> None:
-    """Ignore whatever this wah-copyd job (default: the current one) still sends."""
-    job_id = job_id or offload.copy_job_id
-    if job_id and job_id not in offload.past_copy_job_ids:
-        offload.past_copy_job_ids = [*offload.past_copy_job_ids, job_id]
-    if job_id == offload.copy_job_id:
-        offload.copy_job_id = None
 
 
 def _ensure_not_held(db: Session, offload: Offload, station: Workstation) -> None:
@@ -131,7 +109,7 @@ def _ensure_not_held(db: Session, offload: Offload, station: Workstation) -> Non
 
 
 def _ensure_reopenable(offload: Offload, *, confirmed: bool) -> None:
-    if offload.status in COPYING_NOW:
+    if any(job.status in COPYING_NOW for job in offload.jobs):
         raise AppError(
             409,
             "offload_in_progress",
@@ -149,20 +127,8 @@ def _ensure_reopenable(offload: Offload, *, confirmed: bool) -> None:
 
 
 def _remember(offload: Offload) -> dict[str, Any]:
-    times = {name: getattr(offload, name) for name in TIMES}
+    committed = offload.committed_at
     return {
         **{name: getattr(offload, name) for name in KEPT},
-        **{name: value.isoformat() if value else None for name, value in times.items()},
-        "status": offload.status.value,
+        "committed_at": committed.isoformat() if committed else None,
     }
-
-
-def _drop_destinations(db: Session, offload: Offload) -> None:
-    db.flush()
-    db.execute(
-        delete(OffloadDestination).where(
-            OffloadDestination.offload_id == offload.id,
-            OffloadDestination.offload_attempt == offload.attempt,
-        )
-    )
-    db.expire(offload, ["all_destinations"])

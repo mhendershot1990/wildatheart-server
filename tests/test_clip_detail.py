@@ -7,7 +7,7 @@ from sqlalchemy import select
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import AssetFile, Offload, OffloadDestination
+from wah_server.models import AssetFile, CopyJob, Offload, OffloadDestination, VerifyMode
 
 H = dict[str, str]
 JOBS = "/api/v1/resolve-jobs"
@@ -42,13 +42,13 @@ def verify_copy(label: str) -> None:
         media = db.scalars(select(AssetFile).where(AssetFile.card_relative_path.is_not(None))).one()
         media.checksum_algo, media.checksum = "xxh64", "abc"
         destination = OffloadDestination(
-            offload_id=db.scalars(select(Offload)).one().id,
-            offload_attempt=1,
-            label=label,
-            destination_path="x",
-            absolute_destination_path="/x",
+            label=label, destination_path="x", absolute_destination_path="/x"
         )
-        db.add(destination)
+        offload = db.scalars(select(Offload)).one()
+        verified = VerifyMode.VERIFIED
+        db.add(
+            CopyJob(offload=offload, attempt=1, verify_mode=verified, destinations=[destination])
+        )
         db.flush()
         db.add(
             AssetFile(

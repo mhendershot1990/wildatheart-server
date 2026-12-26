@@ -8,17 +8,17 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor, Principal
 from wah_server.errors import AppError
-from wah_server.models import AssetFile, Offload
+from wah_server.models import AssetFile, CopyJob, Offload
 from wah_server.schemas.offloads import OffloadUpdate
 from wah_server.schemas.rolls import RollUpdate
 from wah_server.services import audit, rolls
-from wah_server.services.offload_commit import read_copy_rows, read_tags
-from wah_server.services.plan_tags import ensure_usable, stored
+from wah_server.services.copy_job_setup import add_requested, drop_jobs
+from wah_server.services.offload_commit import apply_choices, read_copy_rows, read_tags
+from wah_server.services.plan_tags import ensure_usable
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.staged_manifest import get_registering
-from wah_server.services.workflows import usable_workflow
 
-AUDITED = ["name", "camera_uuid", "shoot_day_uuid", "workflow_uuid", "copy_rows"]
+AUDITED = ["name", "camera_uuid", "shoot_day_uuid", "copy_rows"]
 ROLL_KEYS = ("camera_uuid", "shoot_day_uuid")
 
 
@@ -28,11 +28,19 @@ def _counts(offload: Offload) -> dict[str, Any]:
         **audit.snapshot(offload, AUDITED),
         "exclude": len(offload.excluded_paths),
         "tags": offload.tags,
+        "copy_jobs": [
+            {"label": j.label, "verify_mode": j.verify_mode, "destinations": _labels(j)}
+            for j in offload.jobs
+        ],
     }
 
 
+def _labels(job: CopyJob) -> list[str]:
+    return [destination.label for destination in job.destinations]
+
+
 def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUpdate) -> Offload:
-    """Rename its roll, set camera/day, change workflow, copy rows, exclusions or tags."""
+    """Rename its roll, set camera/day, change its jobs, copy rows, exclusions or tags."""
     offload = get_registering(db, uuid)
     ensure_active(offload.project)
     changes = data.model_dump(exclude_unset=True)
@@ -42,14 +50,10 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
     roll_changes = {k: changes[k] for k in ROLL_KEYS if k in changes}
     if roll_changes:
         rolls.update_roll(db, principal.actor, offload.uuid, RollUpdate(**roll_changes), None)
-    if "workflow" in changes:
-        offload.workflow = usable_workflow(db, offload.project, changes["workflow"])
-    if data.copy_rows is not None:
-        offload.copy_rows = [row.model_dump(mode="json") for row in data.copy_rows]
-    if "exclude" in changes:
-        offload.excluded_paths = changes["exclude"]
-    if data.tags is not None:
-        offload.tags = stored(data.tags)
+    if data.jobs is not None:
+        drop_jobs(db, offload)
+        add_requested(db, offload, data.jobs)
+    apply_choices(offload, data)
     ensure_usable(db, offload.project, read_tags(offload), read_copy_rows(offload))
     db.flush()
     after = _counts(offload)

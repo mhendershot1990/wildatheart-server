@@ -33,7 +33,7 @@ def _metadata(
     lines = [{"schema": "wah-metadata/1", **header}, *records]
     if final:
         lines.append({"summary": {"extracted": len(records)}})
-    url = f"/api/v1/offloads/{copyd.offload['uuid']}/clip-metadata"
+    url = f"/api/v1/copy-jobs/{copyd.copy_job['uuid']}/clip-metadata"
     return copyd.client.post(url, json={"page": page, "lines": lines}, headers=copyd.headers).json()
 
 
@@ -121,7 +121,7 @@ def test_probe_after_a_retry_is_its_own_stream(copyd: Copyd) -> None:
     assert _metadata(copyd, [again], final=False, probedAt=later)["result"] == "stored"
     assert _clips(copyd)["T001"]["audio_channels"] == 4
     # Page 2 carries no header: it continues the newest stream, not the first probe's.
-    url = f"/api/v1/offloads/{copyd.offload['uuid']}/clip-metadata"
+    url = f"/api/v1/copy-jobs/{copyd.copy_job['uuid']}/clip-metadata"
     body = {"page": 2, "lines": [{"summary": {"extracted": 1}}]}
     assert copyd.client.post(url, json=body, headers=copyd.headers).json()["result"] == "completed"
     resent = copyd.client.post(url, json=body, headers=copyd.headers).json()
@@ -132,7 +132,7 @@ def test_metadata_pages_are_idempotent(copyd: Copyd) -> None:
     assert _metadata(copyd, [WAV_RECORD], final=False)["result"] == "stored"
     assert _metadata(copyd, [WAV_RECORD], final=False)["result"] == "duplicate"
     bad = copyd.client.post(
-        f"/api/v1/offloads/{copyd.offload['uuid']}/clip-metadata",
+        f"/api/v1/copy-jobs/{copyd.copy_job['uuid']}/clip-metadata",
         json={"page": 9, "lines": [{"schema": "something-else/1"}]},
         headers=copyd.headers,
     )

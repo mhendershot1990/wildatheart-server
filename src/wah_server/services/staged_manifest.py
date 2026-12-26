@@ -22,6 +22,14 @@ class ManifestLine:
     mtime: str | None
 
 
+@dataclass(frozen=True)
+class SourceFiles:
+    """The files of a card or drive, and which of them to plan."""
+
+    lines: dict[str, ManifestLine]
+    waiting: set[str] | None = None  # null: all of them
+
+
 def add_manifest_page(db: Session, uuid: str, page: ManifestPage) -> int:
     """Stage one page of manifest lines; a page sent twice is ignored. Returns lines staged."""
     offload = get_registering(db, uuid)

@@ -10,6 +10,7 @@ from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, Ver
 from wah_server.db.types import str_enum
 from wah_server.models.assets import AssetType
 from wah_server.models.config_kinds import PathTemplate, RenderPreset
+from wah_server.models.copy_jobs import OffloadDestination
 from wah_server.models.enums import (
     AssetStatus,
     CopyStatus,
@@ -18,7 +19,7 @@ from wah_server.models.enums import (
     MetadataStatus,
     PlanState,
 )
-from wah_server.models.offloads import Offload, OffloadDestination
+from wah_server.models.offloads import Offload
 from wah_server.models.projects import Project
 from wah_server.models.shoot import ShootMixin
 from wah_server.models.storage import StorageRoot
@@ -206,6 +207,13 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     path_template_id: Mapped[int | None] = mapped_column(
         ForeignKey("config.id", ondelete="RESTRICT")
     )
+    # The copy job that takes it (null: skipped, or waiting for one).
+    copy_job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("copy_jobs.id", ondelete="SET NULL"), index=True
+    )
+
+    # What the last attempt's plan and result were, to put back if this one is withdrawn.
+    before_attempt: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
 
     # A copy, or a tool's file: the storage root (null: a shuttle drive) and the path on it.
     source_file_id: Mapped[int | None] = mapped_column(

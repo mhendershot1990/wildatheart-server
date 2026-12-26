@@ -1,8 +1,8 @@
-"""Offload registration and plan endpoints (dev-docs/04 Offloads)."""
+"""Offload registration endpoints (dev-docs/04 Offloads)."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from wah_server.api.deps import require
 from wah_server.auth.principal import Principal
@@ -10,27 +10,27 @@ from wah_server.db.engine import transaction
 from wah_server.models import Offload
 from wah_server.schemas.offloads import (
     CommitOut,
+    JobsAdded,
     ManifestCommit,
     ManifestPage,
     OffloadOut,
     OffloadStart,
     OffloadUpdate,
-    PlanPage,
 )
-from wah_server.schemas.transfers import TransferLogPage, TransferLogResult
 from wah_server.services import (
+    offload_actions,
     offload_commit,
     offload_edit,
+    offload_jobs,
     offload_register,
     staged_manifest,
-    transfer_log,
 )
 from wah_server.services.common import get_by_uuid
+from wah_server.services.offload_commit import Committed
 
 router = APIRouter(tags=["offloads"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
 Writer = Annotated[Principal, Depends(require("offloads.write"))]
-Reporter = Annotated[Principal, Depends(require("transfer.report"))]
 
 
 @router.post("/offloads", response_model=OffloadOut, status_code=201)
@@ -60,23 +60,26 @@ def add_manifest_page(uuid: str, body: ManifestPage, _: Writer) -> dict[str, int
 @router.post("/offloads/{uuid}/manifest/commit", response_model=CommitOut)
 def commit_manifest(uuid: str, body: ManifestCommit, principal: Writer) -> CommitOut:
     with transaction(write=True) as db:
-        done = offload_commit.commit_manifest(db, principal, uuid, body)
-        return CommitOut(
-            offload=OffloadOut.model_validate(done.offload),
-            card_format=done.card_format,
-            clip_count=done.clip_count,
-            files_by_plan_state=dict(done.by_state),
-            plan_pages=done.plan_pages,
-        )
+        return _committed(offload_commit.commit_manifest(db, principal, uuid, body))
 
 
-@router.get("/offloads/{uuid}/plan", response_model=PlanPage)
-def get_plan_page(uuid: str, _: Reader, page: Annotated[int, Query(ge=1)] = 1) -> PlanPage:
-    with transaction(write=False) as db:
-        return offload_commit.plan_page(db, uuid, page)
-
-
-@router.post("/offloads/{uuid}/transfer-log", response_model=TransferLogResult)
-def add_transfer_log_page(uuid: str, body: TransferLogPage, _: Reporter) -> TransferLogResult:
+@router.post("/offloads/{uuid}/copy-jobs", response_model=CommitOut)
+def add_copy_jobs(uuid: str, body: JobsAdded, principal: Writer) -> CommitOut:
     with transaction(write=True) as db:
-        return TransferLogResult(result=transfer_log.add_page(db, uuid, body))
+        return _committed(offload_jobs.add_jobs(db, principal, uuid, body))
+
+
+@router.post("/offloads/{uuid}/cancel", response_model=OffloadOut)
+def cancel_offload(uuid: str, principal: Writer) -> OffloadOut:
+    with transaction(write=True) as db:
+        return OffloadOut.model_validate(offload_actions.cancel_offload(db, principal.actor, uuid))
+
+
+def _committed(done: Committed) -> CommitOut:
+    return CommitOut(
+        offload=OffloadOut.model_validate(done.offload),
+        card_format=done.card_format,
+        clip_count=done.clip_count,
+        files_by_plan_state=dict(done.by_state),
+        plan_pages=done.plan_pages,
+    )

@@ -134,7 +134,7 @@ class WorkflowBody(Body):
     filter: Filter = None
     steps: Steps
     destinations: Destinations = Field(default_factory=list)
-    verify_mode: VerifyMode = VerifyMode.STANDARD
+    verify_mode: VerifyMode = VerifyMode.VERIFIED_WITH_SOURCE
     extra_checksums: list[ExtraChecksum] = Field(
         default_factory=list, description="Made as well as xxh64."
     )

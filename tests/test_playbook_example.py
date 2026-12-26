@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.offload_helpers import Setup, make_setup, plan_lines, register
+from tests.offload_helpers import Setup, job_body, make_setup, plan_lines, register
 from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
 from wah_server.schemas.pipeline import PipelineConfig
@@ -115,8 +115,8 @@ def test_episode_skeleton(client: TestClient, setup: Setup) -> None:
 def _targets(client: TestClient, setup: Setup, key: str, files: list[tuple[str, int]]) -> dict:
     """Each file's tag and path when a card or drive is offloaded with one of the workflows."""
     listed = client.get("/api/v1/workflows", headers=setup.assistant).json()
-    workflow = next(w["uuid"] for w in listed if w["key"] == key)
-    offload = register(client, setup, files, workflow=workflow)["offload"]
+    workflow = next(w for w in listed if w["key"] == key)
+    offload = register(client, setup, files, jobs=[job_body(workflow)])["offload"]
     lines = plan_lines(client, setup, offload["uuid"])
     return {path: (line["asset_type"], line["target"]) for path, line in lines.items()}
 

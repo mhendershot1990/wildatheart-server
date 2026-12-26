@@ -13,6 +13,7 @@ from tests.offload_helpers import (
     add_workflow,
     commit,
     copy_row,
+    job_body,
     make_setup,
     plan_lines,
     register,
@@ -24,6 +25,7 @@ from wah_server.db.types import utcnow
 from wah_server.models import Asset, AssetFile, Offload
 
 H = dict[str, str]
+NAS = [{"label": "NAS", "kind": "nas"}]
 NEW_CLIP = ("SOUND/T002.WAV", 700)
 
 
@@ -122,10 +124,11 @@ def test_withdrawing_brings_the_old_workflow_back(
 ) -> None:
     tags, copies = (step["rows"] for step in setup.workflow["steps"])
     other = add_workflow(client, setup.producer, "other", tags, copies)
-    second = again(client, setup, workflow=other["uuid"], copy_rows=[copy_row("ocf", "ocf")])
-    assert second.offload["workflow"] == other["uuid"]
+    second = again(client, setup, jobs=[job_body(other)], copy_rows=[copy_row("ocf", "ocf")])
+    assert second.copy_job["workflow"] == other["uuid"]
     withdrawn = cancel(second)
-    assert (withdrawn["workflow"], withdrawn["copy_rows"]) == (setup.workflow["uuid"], [])
+    assert [job["workflow"] for job in withdrawn["jobs"]] == [setup.workflow["uuid"]]
+    assert withdrawn["copy_rows"] == []
 
 
 def test_starting_over_twice_still_leads_back(
@@ -133,12 +136,12 @@ def test_starting_over_twice_still_leads_back(
 ) -> None:
     before = first.state()
     again(client, setup)
-    third = again(client, setup, destinations=[{"label": "NAS", "kind": "nas"}])
-    assert [d["label"] for d in third.offload["destinations"]] == ["NAS"]
+    third = again(client, setup, jobs=[job_body(setup.workflow, destinations=NAS)])
+    assert [d["label"] for d in third.copy_job["destinations"]] == ["NAS"]
     assert cancel(third)["status"] == "completed"
     assert third.state() == before
     fourth = again(client, setup)
-    assert len(fourth.offload["destinations"]) == 2
+    assert len(fourth.copy_job["destinations"]) == 2
     finish(fourth)
     assert fourth.roll()["status"] == "secured"
 
@@ -158,7 +161,7 @@ def test_cancelling_mid_copy_keeps_verified_copies_but_not_a_new_file(
     third.accept_and_run()
     cancel(third)
     assert third.roll()["status"] == "registered", "the new clip is only on the card"
-    assert file_statuses()[NEW_CLIP[0]] == "expected"
+    assert file_statuses()[NEW_CLIP[0]] == "waiting"
 
 
 def test_a_failed_attempt_keeps_earlier_copies(
@@ -182,7 +185,7 @@ def test_a_file_that_changed_on_the_card_loses_its_old_copies(
     assert commit(client, setup, offload["uuid"], card).status_code == 200
     second = Copyd(client, setup, offload, job="JOB-2")
     cancel(second)
-    assert file_statuses()["SOUND/T001.WAV"] == "expected"
+    assert file_statuses()["SOUND/T001.WAV"] == "waiting"
     assert second.roll()["status"] == "registered"
 
 
@@ -202,8 +205,8 @@ def test_late_news_from_the_old_job_is_ignored(
 def test_only_this_attempts_destinations_are_listed(
     client: TestClient, setup: Setup, first: Copyd
 ) -> None:
-    second = again(client, setup, destinations=[{"label": "NAS", "kind": "nas"}])
-    [nas] = second.offload["destinations"]
+    second = again(client, setup, jobs=[job_body(setup.workflow, destinations=NAS)])
+    [nas] = second.copy_job["destinations"]
     assert (nas["label"], nas["attempt"], nas["state"]) == ("NAS", 1, None)
     finish(second)
     assert second.roll()["status"] == "secured", "the shuttle copy of attempt 1 still counts"

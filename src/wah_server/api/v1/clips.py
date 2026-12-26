@@ -1,4 +1,4 @@
-"""Clip, clip-metadata and offload listing endpoints (dev-docs/04 Clips, Offloads)."""
+"""Clip and offload listing endpoints (dev-docs/04 Clips, Offloads)."""
 
 from typing import Annotated
 
@@ -20,8 +20,6 @@ from wah_server.schemas.clips import (
     ClipUpdate,
     MediaFileOut,
     MediaFilePage,
-    MetadataPage,
-    MetadataResult,
 )
 from wah_server.schemas.common import Page
 from wah_server.schemas.offloads import OffloadOut
@@ -33,7 +31,6 @@ from wah_server.services.media_queries import ClipFilters
 router = APIRouter(tags=["clips"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
 Editor = Annotated[Principal, Depends(require("clips.edit"))]
-Reporter = Annotated[Principal, Depends(require("transfer.report"))]
 Version = Annotated[int | None, Depends(if_match)]
 Paging = Annotated[PageRequest, Depends(page_request)]
 
@@ -63,12 +60,6 @@ def list_files(
         return MediaFilePage(
             items=[MediaFileOut.model_validate(f) for f in rows], next_cursor=next_cursor
         )
-
-
-@router.post("/offloads/{uuid}/clip-metadata", response_model=MetadataResult)
-def add_metadata_page(uuid: str, body: MetadataPage, _: Reporter) -> MetadataResult:
-    with transaction(write=True) as db:
-        return clip_metadata.add_page(db, uuid, body)
 
 
 @router.get("/projects/{uuid}/clips", response_model=Page[ClipOut])

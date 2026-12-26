@@ -27,10 +27,13 @@ class PlanInputs:
     camera: Camera | None
     day: ProjectDay | None
     user: str | None  # who asks for the plan
-    workflow: WorkflowBody | None = None
+    workflows: Mapping[str, WorkflowBody] = field(default_factory=dict)  # by uuid
     copy_rows: tuple[CopyRow, ...] = ()  # the user's own
     excluded: frozenset[str] = frozenset()
     tags: Mapping[str, FileTag] = field(default_factory=dict)
+
+
+TAKEN = {PlanState.PLANNED, PlanState.IN_PLACE}  # by a copy job
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,8 @@ class Decision:
     asset_type: AssetType | None  # None: untagged, which only skipped files may be
     source: PlanSource | None
     shot: ShotWith
+    workflow: str | None = None  # whose job takes it; null: by hand, or no job
+    clash: tuple[str, ...] = ()  # the workflows that all want it
     tag_row: TagRow | None = None  # the workflow's row that tagged or skipped it
     copy_row: CopyRow | None = None
     path_template: PathTemplate | None = None

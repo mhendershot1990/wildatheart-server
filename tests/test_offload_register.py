@@ -38,7 +38,7 @@ def test_a_camera_card_is_copied_whole(client: TestClient, setup: Setup) -> None
     assert committed["files_by_plan_state"] == {"planned": 5, "not_planned": 1}  # .DS_Store
     assert offload["status"] == "pending"
     assert offload["planned_file_count"] == 5
-    nas, shuttle = offload["destinations"]
+    nas, shuttle = offload["jobs"][0]["destinations"]
     assert nas["absolute_destination_path"] == "/Volumes/WAH-RAID/Projects/WAH-7"
     assert shuttle["absolute_destination_path"] == "/Volumes/SHUTTLE1/WAH-7"
     assert shuttle["destination_path"] == "shuttle:SHUTTLE1/WAH-7"

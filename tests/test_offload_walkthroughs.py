@@ -133,13 +133,10 @@ def test_file_failed_events_raise_issues_live(copyd: Copyd) -> None:
 
 
 def test_unmatched_events_are_stored_for_replay(copyd: Copyd) -> None:
-    assert (
-        copyd.event("job.state", externalRef="not-an-offload", state="running")
-        == "stored_unmatched"
-    )
+    assert copyd.event("job.state", externalRef="not-a-job", state="running") == "stored_unmatched"
     with transaction(write=False) as db:
         row = db.scalars(select(InboxItem).where(InboxItem.kind == InboxKind.EVENT)).one()
-    assert row.process_error == "no_matching_offload"
+    assert row.process_error == "no_matching_copy_job"
     assert row.processed_at is None
 
 

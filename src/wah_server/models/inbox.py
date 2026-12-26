@@ -44,6 +44,6 @@ class InboxItem(IdMixin, Base):
         ForeignKey("workstations.id", ondelete="RESTRICT")
     )
     copyd_version: Mapped[str | None] = mapped_column(String(64))
-    copy_job_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    copyd_job_id: Mapped[str | None] = mapped_column(String(64), index=True)
     processed_at: Mapped[datetime | None]
     process_error: Mapped[str | None] = mapped_column(String(1000))

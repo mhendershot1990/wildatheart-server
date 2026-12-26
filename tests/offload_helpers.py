@@ -85,19 +85,28 @@ def set_steps(client: TestClient, setup: Setup, tags: list[dict], copies: list[d
     assert response.status_code == 200, response.text
 
 
+DESTINATIONS = [
+    {"label": "NAS", "kind": "nas"},
+    {"label": "Shuttle 1", "kind": "shuttle", "volume_path": "/Volumes/SHUTTLE1"},
+]
+
+
+def job_body(workflow: dict | None, **extra: object) -> dict:
+    """One copy job of a workflow, or by hand."""
+    uuid = workflow["uuid"] if workflow else None
+    return {"workflow": uuid, "destinations": DESTINATIONS, **extra}
+
+
 def start_body(setup: Setup, card: list[tuple[str, int]], **extra: object) -> dict:
+    """One copy job, of the setup's workflow, unless `jobs` says otherwise."""
     return {
         "project": setup.project["uuid"],
-        "workflow": setup.workflow["uuid"],
+        "jobs": [job_body(setup.workflow)],
         "roll_name": "A001",
         "camera_uuid": setup.camera["uuid"],
         "shoot_day_uuid": setup.day["uuid"],
         "source_root": "/Volumes/A001",
         "volume_uuid": "VOL-A001",
-        "destinations": [
-            {"label": "NAS", "kind": "nas"},
-            {"label": "Shuttle 1", "kind": "shuttle", "volume_path": "/Volumes/SHUTTLE1"},
-        ],
         "file_count": len(card),
         "bytes": sum(size for _, size in card),
         **extra,
@@ -140,8 +149,15 @@ def register(
 
 
 def plan_lines(client: TestClient, setup: Setup, uuid: str) -> dict[str, dict]:
-    page = client.get(f"/api/v1/offloads/{uuid}/plan", headers=setup.assistant).json()
-    return {line["path"]: line for line in page["lines"]}
+    """Every file's line in the plan of the copy job that takes it, or a skip line."""
+    offload = client.get(f"/api/v1/offloads/{uuid}", headers=setup.assistant).json()
+    found: dict[str, dict] = {}
+    for job in offload["jobs"]:
+        page = client.get(f"/api/v1/copy-jobs/{job['uuid']}/plan", headers=setup.assistant).json()
+        for line in page["lines"]:
+            if line["path"] not in found or line["action"] != "skip":
+                found[line["path"]] = line
+    return found
 
 
 def add_path_template(

@@ -108,7 +108,7 @@ def test_an_offload_reports_status_and_secures_the_roll(client: TestClient, setu
         copyd.event("job.completed", state="completed", destinations=done)
         copyd.upload_log(copyd.log_lines())
     offload = [e.data["status"] for e in got if e.type == "offload.updated"]
-    assert offload[0] == "pending"
+    assert offload[:2] == ["registering", "pending"]
     assert offload[-1] == "completed"
     assert "copying" in offload
     secured = [e for e in got if e.type == "roll.secured"]

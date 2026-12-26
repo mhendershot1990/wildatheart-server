@@ -70,10 +70,11 @@ class FieldType(StrEnum):
 
 
 class VerifyMode(StrEnum):
-    """How wah-copyd checks a copy."""
+    """How wah-copyd checks a copy. Only a verified one counts towards safe to format."""
 
-    STANDARD = "standard"
-    PARANOID = "paranoid"
+    NONE = "none"  # file sizes only
+    VERIFIED = "verified"  # reads every copy back
+    VERIFIED_WITH_SOURCE = "verified_with_source"  # and the source again
 
 
 class ExtraChecksum(StrEnum):
@@ -92,6 +93,7 @@ class PlanAction(StrEnum):
     COPY = "copy"
     SKIP = "skip"
     IN_PLACE = "in_place"
+    WAIT = "wait"  # for a copy job
 
 
 class PlanSource(StrEnum):
@@ -113,6 +115,7 @@ class PlanState(StrEnum):
     PLANNED = "planned"
     NOT_PLANNED = "not_planned"
     IN_PLACE = "in_place"
+    WAITING = "waiting"  # no copy job takes it yet
 
 
 class FileRole(StrEnum):
@@ -148,6 +151,7 @@ class CopyStatus(StrEnum):
     UNEXPECTED = "unexpected"
     NOT_PLANNED = "not_planned"
     PENDING_INDEX = "pending_index"
+    WAITING = "waiting"  # for a copy job
     INDEXED = "indexed"
 
 
@@ -181,7 +185,7 @@ class MetadataSource(StrEnum):
 
 
 class OffloadStatus(StrEnum):
-    """dev-docs/02 Offload lifecycle."""
+    """A copy job's, and an offload's, which adds up its jobs' (dev-docs/02 lifecycles)."""
 
     REGISTERING = "registering"  # manifest pages arriving, not committed yet
     PENDING = "pending"
