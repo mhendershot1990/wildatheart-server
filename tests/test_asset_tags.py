@@ -51,13 +51,13 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
     ):
         body = {"key": key, "label": key.title()}
         assert client.post("/api/v1/asset-types", json=body, headers=setup.producer).is_success
-        add_profile(client, setup, key, template, key)
+        add_path_template(client, setup, key, template, key)
     return setup
 
 
-def add_profile(client: TestClient, setup: Setup, key: str, template: str, kind: str) -> None:
-    body = {"key": key, "label": key, "asset_type": kind, "folder_template": template}
-    url = f"/api/v1/projects/{setup.project['uuid']}/path-profiles"
+def add_path_template(client: TestClient, setup: Setup, key: str, template: str, kind: str) -> None:
+    body = {"key": key, "label": key, "asset_type": kind, "folder": template}
+    url = f"/api/v1/projects/{setup.project['uuid']}/path-templates"
     response = client.post(url, json=body, headers=setup.producer)
     assert response.status_code == 201, response.text
 
@@ -158,14 +158,14 @@ def test_the_longest_path_wins_per_detail(client: TestClient, setup: Setup) -> N
 
 
 def test_a_type_with_two_folders_asks_which(client: TestClient, setup: Setup) -> None:
-    add_profile(client, setup, "logos", "03_LOGOS", "graphics")
+    add_path_template(client, setup, "logos", "03_LOGOS", "graphics")
     card = [("Art/a.png", 1)]
     tags = {"Art": {"asset_type": "graphics"}}
     result = preview(client, setup, card, layout="sort", tags=tags)
     assert result["ready"] is False
     [needed] = result["folders_needed"]
     assert (needed["asset_type"], needed["paths"]) == ("graphics", ["Art"])
-    assert sorted(needed["profiles"]) == ["graphics", "logos"]
+    assert sorted(needed["path_templates"]) == ["graphics", "logos"]
     offload = start_and_upload(client, setup, card, **SORT, tags=tags)
     refused = commit(client, setup, offload["uuid"], card).json()["error"]
     assert refused["code"] == "folder_needed"

@@ -13,7 +13,7 @@ from wah_server.errors import AppError
 from wah_server.models import OffloadLayout, Project
 from wah_server.schemas.tags import FileTag
 from wah_server.services.asset_types import get_active_type
-from wah_server.services.path_profiles import offload_profiles
+from wah_server.services.path_templates import offload_path_templates
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import unknown_entries, with_folders
 
@@ -82,9 +82,9 @@ def ensure_usable(
         DAYS.in_project(db, project, uuid)
     for uuid in {t.camera_uuid for t in tags.values()}:
         CAMERAS.in_project(db, project, uuid)
-    profiles = offload_profiles(db, project)
+    path_templates = offload_path_templates(db, project)
     for path, tag in tags.items():
-        problem = _problem(tag, layout, tag.folder is None or tag.folder in profiles)
+        problem = _problem(tag, layout, tag.folder is None or tag.folder in path_templates)
         if problem:
             raise AppError(422, "invalid_tag", f"{path}: {problem}", {"path": path})
 

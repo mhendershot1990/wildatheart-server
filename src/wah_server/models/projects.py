@@ -12,8 +12,6 @@ from wah_server.models.enums import ProjectStatus
 from wah_server.models.shoot import Camera, ProjectDay
 from wah_server.models.storage import StorageRoot
 
-DEFAULT_DESTINATION_TEMPLATE = "Footage/D{day:02}/{camera}/{roll}"
-
 
 class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     __tablename__ = "projects"
@@ -36,9 +34,6 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     root_path: Mapped[str] = mapped_column(String(500))
     default_fps: Mapped[str | None] = mapped_column(String(20))  # rational, e.g. 24000/1001
     required_copies: Mapped[int] = mapped_column(default=2)
-    destination_template: Mapped[str] = mapped_column(
-        String(500), default=DEFAULT_DESTINATION_TEMPLATE
-    )
     # Pick-lists of ProjectDay and Camera entries (services/shoot_metadata.py).
     project_days: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     cameras: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
@@ -56,6 +51,12 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     @property
     def storage_root_key(self) -> str:
         return self.storage_root.key
+
+    def relative(self, root_key: str, path: str) -> str:
+        """A path in the project folder without that folder; any other path unchanged."""
+        if root_key != self.storage_root_key:
+            return path
+        return "" if path == self.root_path else path.removeprefix(f"{self.root_path}/")
 
     def find_day(self, number: int | None, unit: str | None) -> ProjectDay | None:
         """The pick-list's day with this number and unit."""

@@ -14,7 +14,7 @@ from wah_server.models import (
     AssetStatus,
     AssetType,
     FileRole,
-    PathProfile,
+    PathTemplate,
     Project,
     StorageRoot,
 )
@@ -24,12 +24,12 @@ from wah_server.services import audit
 @dataclass(frozen=True)
 class NewOutput:
     project: Project
-    asset_type: AssetType | None  # null only for a folder-only profile, which is refused
+    asset_type: AssetType | None  # null only for a folder-only path template, which is refused
     storage_root: StorageRoot
     relative_path: str
     root_relative_path: str
     folder: str
-    profile: PathProfile | None = None
+    path_template: PathTemplate | None = None
     version: int | None = None
     tool: str | None = None
 
@@ -40,7 +40,7 @@ def reserve_output(db: Session, actor: Actor, new: NewOutput) -> Asset:
     after = {
         "relative_path": new.relative_path,
         "version_number": new.version,
-        "profile": new.profile.key if new.profile else None,
+        "path_template": new.path_template.key if new.path_template else None,
     }
     audit.record(db, actor, "asset.reserve", asset, audit.Change(after=after))
     return asset
@@ -49,7 +49,7 @@ def reserve_output(db: Session, actor: Actor, new: NewOutput) -> Asset:
 def add_output(db: Session, actor: Actor, new: NewOutput, status: AssetStatus) -> Asset:
     """A tool's asset with its file, `reserved` or already `written`; 409 if the path is taken."""
     if new.asset_type is None:
-        raise AppError(422, "folder_only_profile", "That profile names folders only, not files.")
+        raise AppError(422, "not_for_files", "That path template names folders only, not files.")
     _ensure_path_free(db, new.project, new.relative_path)
     filename = new.relative_path.rpartition("/")[2]
     stem, dot, extension = filename.rpartition(".")
@@ -60,7 +60,7 @@ def add_output(db: Session, actor: Actor, new: NewOutput, status: AssetStatus) -
         name=stem or filename,
         status=status,
         version_number=new.version,
-        path_profile=new.profile,
+        path_template=new.path_template,
         folder=new.folder,
         tool=new.tool,
         created_by_user_id=actor.user_id,

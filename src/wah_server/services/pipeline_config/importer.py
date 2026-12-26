@@ -14,7 +14,7 @@ from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
 from wah_server.models import FieldType
 from wah_server.schemas.pipeline import PipelineConfig, ProjectFieldConfig
-from wah_server.services import audit, project_code
+from wah_server.services import audit, project_code, project_root
 from wah_server.services.pipeline_config import catalog, paths, resolve
 from wah_server.services.pipeline_config.keyed import Section, archive_missing, sync
 
@@ -58,7 +58,7 @@ def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: 
     changes = _keyed(run, catalog.asset_type_section(db, actor), config.asset_types)
     changes += _keyed(run, catalog.storage_root_section(db, actor), config.storage_roots)
     changes += _fields(run, config.project_fields)
-    changes += _profiles(run, config)
+    changes += _path_templates(run, config)
     changes += _keyed(run, paths.template_section(db, actor), config.offload_templates)
     changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
     changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
@@ -92,16 +92,23 @@ def _fields(run: _Run, items: list[ProjectFieldConfig]) -> list[str]:
     return changes
 
 
-def _profiles(run: _Run, config: PipelineConfig) -> list[str]:
-    section = paths.profile_section(run.db, run.actor)
-    paths.check_profile_types(section, config.path_profiles)
-    return _keyed(run, section, config.path_profiles)
+def _path_templates(run: _Run, config: PipelineConfig) -> list[str]:
+    section = paths.path_template_section(run.db, run.actor)
+    paths.check_path_template_types(section, config.path_templates)
+    return _keyed(run, section, config.path_templates)
 
 
 def _settings(run: _Run, config: PipelineConfig) -> list[str]:
-    wanted = config.settings.project_code_template if config.settings else None
-    current = project_code.code_template(run.db)
-    if wanted is None or wanted == current:
+    if config.settings is None:
         return []
-    project_code.set_code_template(run.db, run.actor, wanted, None)
-    return [f"update app_setting project_code_template: {current!r} → {wanted!r}"]
+    changes: list[str] = []
+    code, now = config.settings.project_code_template, project_code.code_template(run.db)
+    if code is not None and code != now:
+        project_code.set_code_template(run.db, run.actor, code, None)
+        changes.append(f"update app_setting project_code_template: {now!r} → {code!r}")
+    folder = config.settings.project_folder
+    now = project_root.describe_project_folder(run.db).path_template
+    if folder is not None and folder != now:
+        project_root.set_project_folder(run.db, run.actor, folder, None)
+        changes.append(f"update app_setting project_folder: {now!r} → {folder!r}")
+    return changes

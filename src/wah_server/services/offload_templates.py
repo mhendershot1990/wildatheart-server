@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import OffloadTemplate, PathProfile, Project
+from wah_server.models import OffloadTemplate, PathTemplate, Project
 from wah_server.models.config_bodies.offload_templates import OffloadRule
 from wah_server.schemas.offload_templates import TemplateCreate, TemplateUpdate
 from wah_server.services import audit, config_store
@@ -102,10 +102,12 @@ def archive_template(
 
 
 def _check_rules(db: Session, rules: list[OffloadRule]) -> None:
-    """The asset types and path profiles the rules name must exist."""
+    """The asset types and path templates the rules name must exist."""
     for rule in rules:
         if rule.asset_type is not None:
             get_active_type(db, rule.asset_type)
-        if rule.folder is not None and not config_store.key_exists(db, PathProfile, rule.folder):
-            detail = {"profile": rule.folder}
-            raise AppError(404, "unknown_profile", f"No path profile '{rule.folder}'.", detail)
+        if rule.folder is not None and not config_store.key_exists(db, PathTemplate, rule.folder):
+            detail = {"path_template": rule.folder}
+            raise AppError(
+                404, "unknown_path_template", f"No path template '{rule.folder}'.", detail
+            )

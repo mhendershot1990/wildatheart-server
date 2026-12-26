@@ -72,7 +72,7 @@ def report_item(uuid: str, item: str, body: ItemReport, principal: Worker) -> Jo
 
 @router.post("/resolve-jobs/{uuid}/outputs", response_model=OutputOut, status_code=201)
 def request_output(uuid: str, body: OutputRequest, principal: Worker) -> OutputOut:
-    """Where to write one render; the path and version come from the preset's profile."""
+    """Where to write one render; the path and version come from the preset's path template."""
     with transaction(write=True) as db:
         return resolve_worker.request_output(db, principal, uuid, body)
 

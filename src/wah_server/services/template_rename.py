@@ -6,13 +6,13 @@ mention it are rewritten so they keep filling. Jobs already sent keep the steps 
 
 import json
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from wah_server.models import Config, JobRecipe, PathProfile, Project, ResolveProject
+from wah_server.models import Config, JobRecipe, PathTemplate, ResolveProject
 from wah_server.services import config_store
 
-HOLD_TEMPLATES: tuple[type[Config], ...] = (PathProfile, ResolveProject, JobRecipe)
+HOLD_TEMPLATES: tuple[type[Config], ...] = (PathTemplate, ResolveProject, JobRecipe)
 
 
 def rename_variable(db: Session, old: str, new: str, *, dotted: bool) -> None:
@@ -23,9 +23,3 @@ def rename_variable(db: Session, old: str, new: str, *, dotted: bool) -> None:
             for row in db.scalars(select(model)):
                 body = json.dumps(row.body).replace(before, after)
                 config_store.change(db, row, json.loads(body))
-        template = Project.destination_template
-        db.execute(
-            update(Project)
-            .where(func.instr(template, before) > 0)
-            .values(destination_template=func.replace(template, before, after))
-        )

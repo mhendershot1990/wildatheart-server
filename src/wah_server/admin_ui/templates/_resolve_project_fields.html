@@ -17,7 +17,7 @@
   </fieldset>
   <fieldset>
     <legend>Blackmagic Cloud project</legend>
-    <label>Media path profile <input name="cloud_media_profile" value="{{ values.cloud_media_profile }}" placeholder="ocf"></label>
+    <label>Media path template <input name="cloud_media_template" value="{{ values.cloud_media_template }}" placeholder="ocf"></label>
     <label>Sync mode
       <select name="cloud_sync_mode">
         {% for mode in ["none", "proxy_only", "proxy_and_orig"] %}<option value="{{ mode }}" {% if values.cloud_sync_mode == mode %}selected{% endif %}>{{ mode }}</option>{% endfor %}

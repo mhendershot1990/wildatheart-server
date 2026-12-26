@@ -5,7 +5,7 @@
 #   wah-server pipeline import examples/pipeline/wah-playbook-v1.yaml
 #
 # Everything here is plain data. The server knows nothing about programs, categories or
-# these folder names; it only knows storage roots, project fields, path profiles and
+# these folder names; it only knows storage roots, project fields, path templates and
 # offload templates. Importing is idempotent (by key) and never deletes anything.
 #
 # Project folder:   <Category>/<Program>/<Year>/<YYYY-MM-DD>_<PROGRAM>_<Short-Title>
@@ -26,7 +26,7 @@ storage_roots:
     description: Proxies, shared with remote editors. Outside the project folders.
   - key: archive
     label: Archive share
-    description: Finished projects. Not written by any profile yet.
+    description: Finished projects. Not written by any path template yet.
 
 asset_types:
   - key: ocf
@@ -103,94 +103,95 @@ project_fields:
     sort_order: 3
     pattern: "[A-Za-z0-9]+(-[A-Za-z0-9]+)*"
 
-path_profiles:
+path_templates:
   # The project folder. Filled in once when a project is created, then stored.
   - key: project_root
     label: Project folder
-    folder_template: "{program.category}/{program}/{publish_date.year}/{publish_date}_{program}_{short_title}"
+    type: folder
+    folder: "{program.category}/{program}/{publish_date.year}/{publish_date}_{program}_{short_title}"
     storage_root: primary
-    scope: root
 
   # 01_ORIGINALS: what was recorded, by shoot day or session ({session}: the shoot day's
   # label, else its number as 01, 02 …).
   - key: ocf
     label: Original video
+    type: copy
     asset_type: ocf
-    folder_template: "01_ORIGINALS/VIDEO/{session}/{roll}"
-    app: launcher
+    folder: "{project_path}/01_ORIGINALS/VIDEO/{session}/{roll}"
     create_on_project_start: true
   - key: audio_original
     label: Original audio
+    type: copy
     asset_type: audio_original
-    folder_template: "01_ORIGINALS/AUDIO/{session}/{roll}"
-    app: launcher
+    folder: "{project_path}/01_ORIGINALS/AUDIO/{session}/{roll}"
     create_on_project_start: true
   - key: program_feed
     label: Program feed
+    type: copy
     asset_type: program_feed
-    folder_template: "01_ORIGINALS/VIDEO/{session}/PROGRAM FEED"
-    app: launcher
+    folder: "{project_path}/01_ORIGINALS/VIDEO/{session}/PROGRAM FEED"
 
   # 02_OTHER ASSETS
   - key: other_audio
     label: Other audio
-    folder_template: "02_OTHER ASSETS/AUDIO"
+    type: folder
+    folder: "{project_path}/02_OTHER ASSETS/AUDIO"
     create_on_project_start: true
   - key: documents
     label: Documents
+    type: copy
     asset_type: documents
-    folder_template: "02_OTHER ASSETS/DOCUMENTS"
+    folder: "{project_path}/02_OTHER ASSETS/DOCUMENTS"
     create_on_project_start: true
   - key: graphics
     label: Graphics
+    type: copy
     asset_type: graphics
-    folder_template: "02_OTHER ASSETS/GRAPHICS"
+    folder: "{project_path}/02_OTHER ASSETS/GRAPHICS"
     create_on_project_start: true
   - key: other_video
     label: Other video
-    folder_template: "02_OTHER ASSETS/VIDEO"
+    type: folder
+    folder: "{project_path}/02_OTHER ASSETS/VIDEO"
     create_on_project_start: true
 
   # 03_DELIVERABLES
   - key: archived_project
     label: Archived project file
+    type: render
     asset_type: archived_project
-    folder_template: "03_DELIVERABLES/ARCHIVED PROJECT FILE"
-    filename_template: "{program}_{short_title}_v{version}.{ext}"
-    version_padding: 2
-    app: resolve
+    folder: "{project_path}/03_DELIVERABLES/ARCHIVED PROJECT FILE"
+    file_name: "{program}_{short_title}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: final
     label: Final
+    type: render
     asset_type: final
-    folder_template: "03_DELIVERABLES/FINAL"
-    filename_template: "{program}_{short_title}_v{version}.{ext}"
-    version_padding: 2
-    app: resolve
+    folder: "{project_path}/03_DELIVERABLES/FINAL"
+    file_name: "{program}_{short_title}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: subtitles
     label: Subtitles
+    type: render
     asset_type: subtitles
-    folder_template: "03_DELIVERABLES/FINAL/SUBTITLES/{lang}"
-    filename_template: "{program}_{short_title}_{lang}_v{version}.{ext}"
-    version_padding: 2
+    folder: "{project_path}/03_DELIVERABLES/FINAL/SUBTITLES/{lang}"
+    file_name: "{program}_{short_title}_{lang}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: review
     label: Review
+    type: render
     asset_type: review
-    folder_template: "03_DELIVERABLES/REVIEW"
-    filename_template: "{program}_{short_title}_REVIEW_v{version}.{ext}"
-    version_padding: 2
-    app: resolve
+    folder: "{project_path}/03_DELIVERABLES/REVIEW"
+    file_name: "{program}_{short_title}_REVIEW_v{version:02}.{ext}"
     create_on_project_start: true
 
   # Proxies: on LucidLink, mirroring the project's folder, one format per project.
   - key: proxy
     label: Proxies
+    type: render
     asset_type: proxy
-    folder_template: "PROXIES/{project_path}/{session}/{roll}"
+    folder: "PROXIES/{project_path}/{session}/{roll}"
     storage_root: lucid
-    scope: root
     create_on_project_start: true
 
 # One per kind of offload; the user picks one at the start. Rules are checked in order and
@@ -226,7 +227,7 @@ render_presets:
     # TODO (studio): the preset's name as saved in Resolve's render settings.
     resolve_preset_name: WAH Proxy
     asset_type: proxy
-    path_profile: proxy
+    path_template: proxy
     link_as_proxy: true
 
 job_recipes:
@@ -244,13 +245,14 @@ job_recipes:
         mode: timecode
         audio_sources: all
       - type: build_timeline
-        name: "{session}_{date}"
+        name: "{session}_{day_date}"
         bin: "Timelines/{session}"
       - type: render
         preset: proxy_lucidlink
         per: clip
 
-# A suggestion, left off so codes stay typed freely: uncomment to have New project suggest
-# codes like CAP-2026-001 (the next number per program and year; the code stays editable).
-# settings:
-#   project_code_template: "{program}-{year}-{seq:03}"
+settings:
+  project_folder: project_root
+  # A suggestion, left off so codes stay typed freely: uncomment to have New project suggest
+  # codes like CAP-2026-001 (the next number per program and year; the code stays editable).
+  # project_code_template: "{program}-{year}-{seq:03}"

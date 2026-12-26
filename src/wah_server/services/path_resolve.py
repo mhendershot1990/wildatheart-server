@@ -1,39 +1,34 @@
-"""Turning a path profile + variables into a path, allocating {version} (dev-docs/03 Resolving)."""
+"""Turning a path template + variables into a path, allocating {version} (dev-docs/03 Resolving)."""
 
 from dataclasses import dataclass
-from datetime import UTC
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Principal
-from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
     Asset,
-    PathProfile,
-    ProfileScope,
+    PathTemplate,
     Project,
     StorageRoot,
-    User,
 )
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.assets import ResolveRequest
 from wah_server.services.common import get_by_uuid
 from wah_server.services.output_files import NewOutput, reserve_output
-from wah_server.services.path_profiles import effective_profile
+from wah_server.services.path_templates import effective_path_template
 from wah_server.services.project_guard import ensure_active
-from wah_server.services.project_variables import check_used, project_values
+from wah_server.services.project_variables import check_used, project_values, today, username
 from wah_server.services.workstation_mounts import require_mount
-from wah_server.templates import Padded, fill, template_fields
+from wah_server.templates import fill, template_fields
 
 
 @dataclass(frozen=True)
 class Resolved:
-    profile: str
+    path_template: str
     storage_root: str
-    scope: ProfileScope
     relative_path: str
     folder: str
     root_relative_path: str
@@ -45,64 +40,56 @@ class Resolved:
 def resolve_path(
     db: Session, principal: Principal, project_uuid: str, request: ResolveRequest
 ) -> Resolved:
-    """Fill a project's profile; when it uses {version}, reserve the next one as an asset."""
+    """Fill a project's path template; when it uses {version}, reserve the next one as an asset."""
     project = get_by_uuid(db, Project, project_uuid)
     ensure_active(project)
-    profile = effective_profile(db, project, request.profile)
-    values = _variables(db, principal, project, profile, request.variables)
-    folder = _filled_path(profile.folder_template, values)
-    relative, version = _file_in(db, profile, project, folder, values)
+    path_template = effective_path_template(db, project, request.path_template)
+    values = _variables(db, principal, project, path_template, request.variables)
+    whole_folder = _filled_path(path_template.folder, values)
+    folder = project.relative(path_template.storage_root_key, whole_folder)
+    name, version = _file_name(db, path_template, project, folder, values)
+    on_root = whole_folder if name is None else f"{whole_folder}/{name}"
+    relative = project.relative(path_template.storage_root_key, on_root)
     asset_uuid: str | None = None
-    on_root = root_relative(profile, project, relative)
     if version is not None:
         new = NewOutput(
             project=project,
-            asset_type=profile.asset_type,
-            storage_root=profile.storage_root,
+            asset_type=path_template.asset_type,
+            storage_root=path_template.storage_root,
             relative_path=relative,
             root_relative_path=on_root,
             folder=folder,
-            profile=profile,
+            path_template=path_template,
             version=version,
             tool=request.tool,
         )
         asset_uuid = reserve_output(db, principal.actor, new).uuid
     return Resolved(
-        profile=profile.key,
-        storage_root=profile.storage_root.key,
-        scope=profile.scope,
+        path_template=path_template.key,
+        storage_root=path_template.storage_root.key,
         relative_path=relative,
         folder=folder,
         root_relative_path=on_root,
-        absolute_path=_absolute(db, principal, profile.storage_root, on_root),
+        absolute_path=_absolute(db, principal, path_template.storage_root, on_root),
         version_number=version,
         asset_uuid=asset_uuid,
     )
-
-
-def root_relative(profile: PathProfile, project: Project, relative: str) -> str:
-    """A profile path from the top of its storage root (project scope adds the folder)."""
-    if profile.scope is ProfileScope.ROOT:
-        return relative
-    return f"{project.root_path}/{relative}"
 
 
 def _variables(
     db: Session,
     principal: Principal,
     project: Project,
-    profile: PathProfile,
+    path_template: PathTemplate,
     supplied: dict[str, str | int],
 ) -> dict[str, Any]:
     """Caller variables plus the ones only the server fills in (project, date, user …)."""
-    used = template_fields(profile.folder_template) | template_fields(
-        profile.filename_template or ""
-    )
+    used = template_fields(path_template.folder) | template_fields(path_template.file_name or "")
     server = project_values(db, project)
-    server["date"] = utcnow().astimezone(UTC).date().isoformat()
-    if profile.asset_type_key is not None:
-        server["asset_type"] = profile.asset_type_key
-    server["user"] = _username(db, principal)
+    server["date"] = today()
+    if path_template.asset_type_key is not None:
+        server["asset_type"] = path_template.asset_type_key
+    server["user"] = username(db, principal)
     missing = sorted(used - server.keys() - {"version"} - set(supplied))
     if missing:
         raise AppError(
@@ -114,12 +101,6 @@ def _variables(
     except UnsafePathError as error:
         raise AppError(422, "invalid_variable", str(error)) from error
     return values
-
-
-def _username(db: Session, principal: Principal) -> str:
-    if principal.actor.user_id is None:
-        return principal.actor.label.replace(":", "_")
-    return db.get_one(User, principal.actor.user_id).username
 
 
 def _filled_path(template: str, values: dict[str, Any]) -> str:
@@ -136,26 +117,25 @@ def _filled_name(template: str, values: dict[str, Any]) -> str:
     return name
 
 
-def _file_in(
-    db: Session, profile: PathProfile, project: Project, folder: str, values: dict[str, Any]
-) -> tuple[str, int | None]:
-    """The path with its file name and next version, for profiles that have them."""
-    if profile.filename_template is None:
-        return folder, None
+def _file_name(
+    db: Session, path_template: PathTemplate, project: Project, folder: str, values: dict[str, Any]
+) -> tuple[str | None, int | None]:
+    """The file name and its next version, for path templates that have them."""
+    if path_template.file_name is None:
+        return None, None
     version = None
-    if "version" in template_fields(profile.filename_template):
-        version = _next_version(db, profile, project, folder)
-        values["version"] = Padded(version, profile.version_padding)
-    return f"{folder}/{_filled_name(profile.filename_template, values)}", version
+    if "version" in template_fields(path_template.file_name):
+        version = values["version"] = _next_version(db, path_template, project, folder)
+    return _filled_name(path_template.file_name, values), version
 
 
-def _next_version(db: Session, profile: PathProfile, project: Project, folder: str) -> int:
+def _next_version(db: Session, path_template: PathTemplate, project: Project, folder: str) -> int:
     # Runs inside the write transaction (BEGIN IMMEDIATE), so two callers can't both see
     # the same maximum; the unique path constraint is the backstop.
     current = db.scalar(
         select(func.max(Asset.version_number)).where(
             Asset.project_id == project.id,
-            Asset.path_profile_id == profile.id,
+            Asset.path_template_id == path_template.id,
             Asset.folder == folder,
         )
     )

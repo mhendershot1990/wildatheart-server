@@ -1,9 +1,9 @@
   <label>Folder template
-    <input name="folder_template" value="{{ values.folder_template }}" placeholder="Editorial/Exports/{timeline}" required>
+    <input name="folder" value="{{ values.folder }}" placeholder="Editorial/Exports/{timeline}" required>
     <span class="hint">Folders, separated by <code>/</code>. Words in <code>{braces}</code> are <a href="#tokens">tokens</a>: replaced by real values when a file is made.</span>
   </label>
   <label>File name template
-    <input name="filename_template" value="{{ values.filename_template }}" placeholder="{project_code}_{timeline}_v{version}.{ext}">
+    <input name="file_name" value="{{ values.file_name }}" placeholder="{project_code}_{timeline}_v{version}.{ext}">
     <span class="hint">Leave empty to keep each file's own name. Needs an asset type.</span>
   </label>
   <label>Version digits

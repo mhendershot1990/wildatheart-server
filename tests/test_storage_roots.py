@@ -19,7 +19,7 @@ PROXY = {
     "key": "proxy_cache",
     "label": "Proxy cache",
     "asset_type": "proxy",
-    "folder_template": "Proxies/{project_code}/{roll}",
+    "folder": "Proxies/{project_code}/{roll}",
     "storage_root": "cache",
     "scope": "root",
 }
@@ -65,8 +65,8 @@ def test_roots_are_added_edited_and_archived(client: TestClient, producer: H) ->
     assert client.post(f"{url}/archive", headers=producer).json()["archived_at"] is not None
     listed = client.get("/api/v1/storage-roots", headers=producer).json()
     assert [r["key"] for r in listed] == ["primary"], "archived roots are hidden by default"
-    profile = client.post("/api/v1/path-profiles", json=PROXY, headers=producer)
-    assert profile.json()["error"]["code"] == "storage_root_archived"
+    path_template = client.post("/api/v1/path-templates", json=PROXY, headers=producer)
+    assert path_template.json()["error"]["code"] == "storage_root_archived"
 
 
 def test_a_new_workstation_registers_its_mounts(
@@ -109,16 +109,20 @@ def test_mounts_need_an_admin(client: TestClient, producer: H, station: dict) ->
     assert client.put(url, json={"mount_path": "/x"}, headers=producer).status_code == 403
 
 
-def _resolve(client: TestClient, headers: H, project: dict, profile: str, **variables: object):
+def _resolve(
+    client: TestClient, headers: H, project: dict, path_template: str, **variables: object
+):
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
-    return client.post(url, json={"profile": profile, "variables": variables}, headers=headers)
+    return client.post(
+        url, json={"path_template": path_template, "variables": variables}, headers=headers
+    )
 
 
 def test_root_scoped_profile_resolves_on_its_root(
     client: TestClient, admin_headers: H, producer: H, station: dict
 ) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=producer)
-    assert client.post("/api/v1/path-profiles", json=PROXY, headers=producer).status_code == 201
+    assert client.post("/api/v1/path-templates", json=PROXY, headers=producer).status_code == 201
     project = client.post("/api/v1/projects", json={"code": "P1", "name": "P"}, headers=producer)
     on_station = {**producer, "X-WAH-Workstation": station["uuid"]}
 
@@ -154,8 +158,8 @@ def test_project_scoped_profile_includes_the_project_folder(
 
 def test_reserved_assets_remember_their_root(client: TestClient, producer: H) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=producer)
-    versioned = {**PROXY, "key": "proxy_v", "filename_template": "{roll}_v{version}.mov"}
-    client.post("/api/v1/path-profiles", json=versioned, headers=producer)
+    versioned = {**PROXY, "key": "proxy_v", "file_name": "{roll}_v{version}.mov"}
+    client.post("/api/v1/path-templates", json=versioned, headers=producer)
     project = client.post("/api/v1/projects", json={"code": "P3", "name": "P"}, headers=producer)
     body = _resolve(client, producer, project.json(), "proxy_v", roll="A1").json()
     asset = client.get(f"/api/v1/assets/{body['asset_uuid']}", headers=producer).json()
@@ -164,10 +168,10 @@ def test_reserved_assets_remember_their_root(client: TestClient, producer: H) ->
 
 
 def test_ocf_profile_must_stay_in_the_project_folder(client: TestClient, producer: H) -> None:
-    profiles = client.get("/api/v1/path-profiles", headers=producer).json()
-    ocf = next(p for p in profiles if p["key"] == "ocf")
+    path_templates = client.get("/api/v1/path-templates", headers=producer).json()
+    ocf = next(p for p in path_templates if p["key"] == "ocf")
     patched = client.patch(
-        f"/api/v1/path-profiles/{ocf['uuid']}", json={"scope": "root"}, headers=producer
+        f"/api/v1/path-templates/{ocf['uuid']}", json={"scope": "root"}, headers=producer
     )
     assert patched.json()["error"]["code"] == "invalid_scope"
 
@@ -194,7 +198,7 @@ def test_rules_cannot_send_cards_outside_the_project_folder(
     client: TestClient, setup: Setup
 ) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=setup.producer)
-    client.post("/api/v1/path-profiles", json=PROXY, headers=setup.producer)
+    client.post("/api/v1/path-templates", json=PROXY, headers=setup.producer)
     set_rules(client, setup, [copy_rule("**/*.wav", "proxy", folder="proxy_cache")])
     started = client.post(
         "/api/v1/offloads", json=start_body(setup, RED_CARD), headers=setup.assistant
@@ -205,4 +209,4 @@ def test_rules_cannot_send_cards_outside_the_project_folder(
     totals = {"pages": 1, "file_count": len(RED_CARD), "bytes": sum(s for _, s in RED_CARD)}
     committed = client.post(f"{base}/manifest/commit", json=totals, headers=setup.assistant)
     assert committed.status_code == 422
-    assert committed.json()["error"]["code"] == "profile_not_offloadable"
+    assert committed.json()["error"]["code"] == "path_not_offloadable"

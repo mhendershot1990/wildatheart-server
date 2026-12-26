@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
 from wah_server.models.assets import AssetType
-from wah_server.models.config_kinds import PathProfile, RenderPreset
+from wah_server.models.config_kinds import PathTemplate, RenderPreset
 from wah_server.models.enums import (
     AssetStatus,
     CopyStatus,
@@ -42,7 +42,7 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
             sqlite_where=text(f"grouping_rule != '{LOOSE}'"),
         ),
         Index("ix_assets_project_type", "project_id", "asset_type_id"),
-        Index("ix_assets_profile_folder", "project_id", "path_profile_id", "folder"),
+        Index("ix_assets_template_folder", "project_id", "path_template_id", "folder"),
     )
 
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
@@ -92,7 +92,7 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     linked_in_resolve_at: Mapped[datetime | None]
 
     # A tool's output: how its path was chosen, and by whom.
-    path_profile_id: Mapped[int | None] = mapped_column(
+    path_template_id: Mapped[int | None] = mapped_column(
         ForeignKey("config.id", ondelete="RESTRICT")
     )
     folder: Mapped[str | None] = mapped_column(String(1000))  # for version allocation
@@ -112,8 +112,8 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     project: Mapped[Project] = relationship(lazy="joined")
     asset_type: Mapped[AssetType | None] = relationship(lazy="joined")
     offload: Mapped[Offload | None] = relationship(lazy="joined")
-    path_profile: Mapped[PathProfile | None] = relationship(
-        lazy="joined", foreign_keys=[path_profile_id]
+    path_template: Mapped[PathTemplate | None] = relationship(
+        lazy="joined", foreign_keys=[path_template_id]
     )
     render_preset: Mapped[RenderPreset | None] = relationship(foreign_keys=[render_preset_id])
     source: Mapped[Asset | None] = relationship(
@@ -135,8 +135,8 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
         return self.asset_type.key if self.asset_type else None
 
     @property
-    def path_profile_key(self) -> str | None:
-        return self.path_profile.key if self.path_profile else None
+    def path_template_key(self) -> str | None:
+        return self.path_template.key if self.path_template else None
 
     @property
     def offload_uuid(self) -> str | None:
@@ -203,7 +203,7 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     extra_checksums: Mapped[dict[str, str] | None] = mapped_column(JSON)
     plan_state: Mapped[PlanState | None] = mapped_column(str_enum(PlanState))
     copy_status: Mapped[CopyStatus | None] = mapped_column(str_enum(CopyStatus))
-    path_profile_id: Mapped[int | None] = mapped_column(
+    path_template_id: Mapped[int | None] = mapped_column(
         ForeignKey("config.id", ondelete="RESTRICT")
     )
 

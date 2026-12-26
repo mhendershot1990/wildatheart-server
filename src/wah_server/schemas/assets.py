@@ -1,20 +1,19 @@
-"""Request/response models for asset types, path profiles and assets."""
+"""Request/response models for asset types, path templates and assets."""
 
 import datetime as dt
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from wah_server.models.config_bodies import PathProfileBody
-from wah_server.models.config_bodies.base import KEY, PROFILE_KEY, Label
-from wah_server.models.config_bodies.paths import FilenameTemplate, FolderTemplate
+from wah_server.models.config_bodies import PathTemplateBody
+from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Label
+from wah_server.models.config_bodies.paths import FileNameTemplate, FolderTemplate
 from wah_server.models.enums import (
     AssetStatus,
     CopyStatus,
     FileRole,
+    PathType,
     PlanState,
-    ProfileApp,
-    ProfileScope,
 )
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
@@ -47,39 +46,36 @@ class AssetTypeOut(BaseModel):
     version: int
 
 
-class _ProfileKey(Strict):
-    key: str = Field(pattern=PROFILE_KEY)
+class _PathTemplateKey(Strict):
+    key: str = Field(pattern=PATH_TEMPLATE_KEY)
 
 
-class PathProfileCreate(PathProfileBody, _ProfileKey):
-    """A new profile; the key comes first in exported files."""
+class PathTemplateCreate(PathTemplateBody, _PathTemplateKey):
+    """A new path template; the key comes first in exported files."""
 
 
-class PathProfileUpdate(Strict):
+class PathTemplateUpdate(Strict):
+    """The type and asset type are permanent: presets and settings rely on them."""
+
     label: Annotated[Label | None, NotNull] = None
-    folder_template: Annotated[FolderTemplate | None, NotNull] = None
-    filename_template: FilenameTemplate | None = None
-    version_padding: Annotated[int | None, NotNull] = Field(default=None, ge=1, le=6)
-    app: Annotated[ProfileApp | None, NotNull] = None
+    folder: Annotated[FolderTemplate | None, NotNull] = None
+    file_name: FileNameTemplate | None = None
     storage_root: Annotated[str | None, NotNull] = Field(default=None, pattern=ROOT_KEY)
-    scope: Annotated[ProfileScope | None, NotNull] = None
     create_on_project_start: Annotated[bool | None, NotNull] = None
 
 
-class PathProfileOut(BaseModel):
+class PathTemplateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     uuid: str
     project_uuid: str | None
     key: str
     label: str
+    type: PathType
     asset_type_key: str | None
-    folder_template: str
-    filename_template: str | None
-    version_padding: int
-    app: ProfileApp
     storage_root_key: str
-    scope: ProfileScope
+    folder: str
+    file_name: str | None
     create_on_project_start: bool
     archived_at: dt.datetime | None
     version: int
@@ -89,7 +85,7 @@ VariableValue = Annotated[str, Field(min_length=1, max_length=200)] | int
 
 
 class ResolveRequest(Strict):
-    profile: str = Field(pattern=PROFILE_KEY)
+    path_template: str = Field(pattern=PATH_TEMPLATE_KEY)
     variables: dict[Annotated[str, Field(pattern=VARIABLE_NAME)], VariableValue] = Field(
         default_factory=dict
     )
@@ -97,11 +93,10 @@ class ResolveRequest(Strict):
 
 
 class ResolveOut(BaseModel):
-    profile: str
+    path_template: str
     storage_root: str = Field(description="Key of the storage root the path is on.")
-    scope: ProfileScope
     relative_path: str = Field(
-        description="Relative to the project folder (scope `project`) or the root (`root`)."
+        description="Relative to the project folder, or to the top of the root when outside it."
     )
     folder: str
     root_relative_path: str = Field(description="Relative to the top of the storage root.")
@@ -165,7 +160,7 @@ class AssetOut(BaseModel):
     frame_count: int | None
 
     # A tool's file; null for card assets, whose files are in the detail.
-    path_profile_key: str | None
+    path_template_key: str | None
     relative_path: str | None = None
     storage_root_key: str | None = None
     root_relative_path: str | None = None

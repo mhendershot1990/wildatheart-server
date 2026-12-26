@@ -132,8 +132,8 @@ def plan_lines(client: TestClient, setup: Setup, uuid: str) -> dict[str, dict]:
 
 
 def override_ocf(client: TestClient, setup: Setup, template: str) -> None:
-    """Give the project its own ocf profile with this folder template."""
-    ocf = {"key": "ocf", "label": "Originals", "asset_type": "ocf", "folder_template": template}
-    url = f"/api/v1/projects/{setup.project['uuid']}/path-profiles"
+    """Give the project its own ocf path template with this folder template."""
+    ocf = {"key": "ocf", "label": "Originals", "asset_type": "ocf", "folder": template}
+    url = f"/api/v1/projects/{setup.project['uuid']}/path-templates"
     response = client.post(url, json=ocf, headers=setup.producer)
     assert response.status_code == 201, response.text

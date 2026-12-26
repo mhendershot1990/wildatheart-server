@@ -1,7 +1,7 @@
 """Renaming a project before it has files (dev-docs/03 Project folder).
 
 Until anything is offloaded or written into a project, its code can change and its folder
-follows the project_root template as the code, name or fields change, so a typo made in New
+follows its path template as the code, name or fields change, so a typo made in New
 project can still be fixed. If the server mounts the root and already made the folder, the
 folder is renamed on disk. Once the project has files, its code and folder are fixed.
 """

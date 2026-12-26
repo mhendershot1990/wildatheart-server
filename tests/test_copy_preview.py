@@ -45,14 +45,14 @@ def test_session_and_camera_are_listed_with_their_choices(client: TestClient, se
     assert set(missing) == {"camera", "session", "roll"}
     session = missing["session"]
     assert session["source"] == "shoot_day"
-    assert session["profiles"] == ["ocf"]
+    assert session["path_templates"] == ["ocf"]
     assert session["options"] == [{"value": setup.day["uuid"], "label": "Day 3"}]
     assert missing["camera"]["options"] == [{"value": setup.camera["uuid"], "label": "A"}]
     assert missing["roll"] == {
         "name": "roll",
         "label": "Roll name",
         "source": "roll",
-        "profiles": ["ocf"],
+        "path_templates": ["ocf"],
         "field": None,
         "options": None,
         "paths": [],
@@ -95,7 +95,7 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
     assert by_type["ocf", "automatic"] == {
         "action": "copy",
         "asset_type": "ocf",
-        "profile": "ocf",
+        "path_template": "ocf",
         "source": "automatic",
         "target_folder": "01_ORIGINALS/A/03/A001",
         "file_count": 2,

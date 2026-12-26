@@ -12,7 +12,7 @@ from wah_server.paths import UnsafePathError
 from wah_server.schemas.resolve_projects import ResolveProjectCreate, ResolveProjectUpdate
 from wah_server.services import audit, config_store
 from wah_server.services.common import ensure_version, get_by_uuid
-from wah_server.services.path_profiles import effective_profile
+from wah_server.services.path_templates import effective_path_template
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_variables import project_values
 from wah_server.templates import fill
@@ -117,10 +117,10 @@ def archive_reference(
 
 
 def _check(db: Session, reference: ResolveProject) -> None:
-    """The name fills in from the project's variables; the media profile exists."""
+    """The name fills in from the project's variables; the media path template exists."""
     resolve_project_name(db, reference)
-    if reference.kind is ResolveProjectKind.CLOUD and reference.cloud_media_profile:
-        effective_profile(db, reference.project, reference.cloud_media_profile)
+    if reference.kind is ResolveProjectKind.CLOUD and reference.cloud_media_template:
+        effective_path_template(db, reference.project, reference.cloud_media_template)
 
 
 def _clear_main(db: Session, project: Project) -> None:

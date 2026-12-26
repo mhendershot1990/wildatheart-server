@@ -24,7 +24,7 @@ from wah_server.models import (
     OffloadLayout,
     ResolveJobItem,
 )
-from wah_server.models.assets import OCF_SIDECAR
+from wah_server.models.assets import OCF, OCF_SIDECAR
 from wah_server.models.media import LOOSE
 from wah_server.services import audit
 from wah_server.services.asset_types import get_active_type
@@ -35,7 +35,6 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_assets
 from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_status import recompute_card
-from wah_server.services.path_profiles import OCF
 from wah_server.services.shoot_columns import shoot_columns
 from wah_server.services.verified_copies import follow_sources
 

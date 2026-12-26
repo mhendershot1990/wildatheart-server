@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import Field, model_validator
 
-from wah_server.models.config_bodies.base import KEY, PROFILE_KEY
+from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.users import Strict
@@ -24,8 +24,8 @@ class FileTag(Strict):
     camera_uuid: str | None = None
     folder: str | None = Field(
         default=None,
-        pattern=PROFILE_KEY,
-        description="Path profile to copy into, when the asset type has none or several. "
+        pattern=PATH_TEMPLATE_KEY,
+        description="Path template to copy into, when the asset type has none or several. "
         "Not with layout as_is.",
     )
     roll: str | None = Field(default=None, pattern=ROLL_NAME)

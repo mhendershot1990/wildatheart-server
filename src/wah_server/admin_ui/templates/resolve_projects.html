@@ -2,7 +2,7 @@
 {% block title %}Resolve projects{% endblock %}
 {% block content %}
 <h1>Resolve projects</h1>
-<p class="hint">Where each project's Resolve work happens: a local (Disk or PostgreSQL) project or a Blackmagic Cloud project. Jobs go to the project's main one unless the sender picks another. A cloud project's media path comes from a path profile, resolved on each worker from its own mounts; Resolve only honours it on a machine's first load, so the server remembers each worker's first load.</p>
+<p class="hint">Where each project's Resolve work happens: a local (Disk or PostgreSQL) project or a Blackmagic Cloud project. Jobs go to the project's main one unless the sender picks another. A cloud project's media path comes from a path template, resolved on each worker from its own mounts; Resolve only honours it on a machine's first load, so the server remembers each worker's first load.</p>
 <table>
   <thead><tr><th>Project</th><th>Key</th><th>Label</th><th>Kind</th><th>Resolve name</th><th>Main</th><th>Status</th><th></th></tr></thead>
   <tbody>

@@ -72,7 +72,7 @@ def differences(row: Any, desired: dict[str, Any], names: list[str]) -> dict[str
 
 
 def describe(row: Any, diff: dict[str, Any]) -> str:
-    """`: folder_template 'A' → 'B'`, appended to `update path_profile ocf`."""
+    """`: folder 'A' → 'B'`, appended to `update path_template ocf`."""
     parts = [f"{n} {getattr(row, READ_AS.get(n, n))!r} → {v!r}" for n, v in diff.items()]
     return f": {'; '.join(parts)}"
 

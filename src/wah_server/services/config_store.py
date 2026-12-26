@@ -1,7 +1,7 @@
 """Finding and saving config rows (dev-docs/02 config).
 
 The row itself checks its body (models/config.py); this turns a refusal into a 422. Loading
-is plain `select(PathProfile)`, `get_by_uuid(db, PathProfile, uuid)` or the helpers here.
+is plain `select(PathTemplate)`, `get_by_uuid(db, PathTemplate, uuid)` or the helpers here.
 """
 
 from collections.abc import Callable, Mapping

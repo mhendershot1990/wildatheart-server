@@ -52,19 +52,12 @@ class CardFormat(StrEnum):
     GENERIC = "generic"
 
 
-class ProfileApp(StrEnum):
-    """Which tools offer a path profile (dev-docs/02 config)."""
+class PathType(StrEnum):
+    """What a path template is for (dev-docs/02 config)."""
 
-    LAUNCHER = "launcher"
-    RESOLVE = "resolve"
-    ANY = "any"
-
-
-class ProfileScope(StrEnum):
-    """Where a path profile's folder lives on its storage root (dev-docs/02 config)."""
-
-    PROJECT = "project"  # under the project folder
-    ROOT = "root"  # directly under the storage root, e.g. a shared proxy cache
+    COPY = "copy"  # copied files, which keep their own names
+    RENDER = "render"  # files a tool makes, which may get a file name
+    FOLDER = "folder"  # a folder only: no files are registered through it
 
 
 class FieldType(StrEnum):

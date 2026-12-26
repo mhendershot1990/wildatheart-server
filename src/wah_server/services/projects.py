@@ -12,7 +12,6 @@ from wah_server.models import CardStatus, Offload, Project, ProjectStatus, Stora
 from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
-from wah_server.services.path_profiles import effective_ocf_template, sync_project_ocf
 from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_refile import follows_template, refile, rename_code
@@ -27,7 +26,6 @@ AUDITED_FIELDS = [
     "root_path",
     "default_fps",
     "required_copies",
-    "destination_template",
     "fields",
     "archived_at",
 ]
@@ -69,8 +67,7 @@ def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
     """Create a project record and name its folder. The folders are made by the launcher."""
     _ensure_code_free(db, data.code)
     project = Project(
-        **data.model_dump(exclude={"root_path", "fields", "destination_template"}),
-        destination_template=data.destination_template or effective_ocf_template(db),
+        **data.model_dump(exclude={"root_path", "fields"}),
         created_by=actor.user_id,
     )
     apply_values(db, project, dict(data.fields), creating=True)
@@ -80,7 +77,6 @@ def create_project(db: Session, actor: Actor, data: ProjectCreate) -> Project:
     db.flush()
     after = audit.snapshot(project, AUDITED_FIELDS)
     audit.record(db, actor, "project.create", project, audit.Change(after=after))
-    sync_project_ocf(db, actor, project)
     return project
 
 
@@ -104,8 +100,6 @@ def update_project(
     # Raising required_copies will need recompute_* once files exist (phase 3).
     change = audit.diff(before, audit.snapshot(project, AUDITED_FIELDS))
     audit.record(db, actor, "project.update", project, change)
-    if "destination_template" in (change.after or {}):
-        sync_project_ocf(db, actor, project)
     return project
 
 

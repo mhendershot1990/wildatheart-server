@@ -61,6 +61,6 @@ def archive_template(uuid: str, principal: Manager, version: Version) -> Templat
 
 
 @router.post("/projects/{uuid}/copy-plan/preview", response_model=PlanPreview)
-def preview_plan(uuid: str, body: PlanPreviewRequest, _: Offloader) -> PlanPreview:
+def preview_plan(uuid: str, body: PlanPreviewRequest, principal: Offloader) -> PlanPreview:
     with transaction(write=False) as db:
-        return copy_preview.preview_plan(db, uuid, body)
+        return copy_preview.preview_plan(db, principal, uuid, body)

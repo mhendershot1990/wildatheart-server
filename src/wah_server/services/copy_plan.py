@@ -17,19 +17,18 @@ from wah_server.models import (
     CardFormat,
     FileRole,
     OffloadLayout,
-    PathProfile,
+    PathTemplate,
     PlanAction,
     PlanSource,
     PlanState,
     Project,
     ProjectDay,
 )
-from wah_server.models.assets import CARD_EXTRAS, OCF_SIDECAR
+from wah_server.models.assets import CARD_EXTRAS, OCF, OCF_SIDECAR
 from wah_server.models.config_bodies.offload_templates import OffloadRule
 from wah_server.schemas.tags import FileTag
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.clip_grouping import ClipGroup, Grouping, container, is_camera_clip
-from wah_server.services.path_profiles import OCF
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import Exclusions
 from wah_server.services.plan_folders import Missing, ShotWith
@@ -57,6 +56,7 @@ class PlanInputs:
     roll_name: str | None
     camera: Camera | None
     day: ProjectDay | None
+    user: str | None  # who asks for the plan
     layout: OffloadLayout = OffloadLayout.RULES
     as_is_folder: str | None = None
     rules: tuple[OffloadRule, ...] = ()
@@ -76,7 +76,7 @@ class Decision:
     source: PlanSource | None
     shot: ShotWith
     rule: OffloadRule | None = None
-    profile: PathProfile | None = None
+    path_template: PathTemplate | None = None
     folder: str | None = None  # target folder for planned files ("" = the project root itself)
     dropped: str = ""  # the source folder left out of the target path
     tag_path: str | None = None  # the longest tagged path covering it
@@ -150,7 +150,7 @@ class _Decider:
         self.rules = RuleLookup(inputs.rules, grouping, is_card=self.is_card)
         self.tags = TagLookup(inputs.tags)
         self.excluded = Exclusions(inputs.excluded)
-        self.places = Places(db, project)
+        self.places = Places(db, project, inputs.user)
         self.types: dict[str, AssetType] = {}
         self.card = CardDetails(
             inputs.roll_name,
@@ -225,13 +225,13 @@ class _Decider:
         if self.inputs.layout is OffloadLayout.AS_IS:
             return replace(decision, folder=self.inputs.as_is_folder or "")
         where = cover.entry or box
-        profile = self.places.profile(decision.asset_type, decision.rule, cover, where)
-        if profile is None:
+        path_template = self.places.path_template(decision.asset_type, decision.rule, cover, where)
+        if path_template is None:
             return decision
         needs = None if self.is_card and cover.entry is None else where
-        folder = self.places.folders.resolve(profile, decision.shot, needs)
+        folder = self.places.folders.resolve(path_template, decision.shot, needs)
         dropped = "" if self.is_card else self._dropped(decision.rule, cover, box)
-        return replace(decision, profile=profile, folder=folder, dropped=dropped)
+        return replace(decision, path_template=path_template, folder=folder, dropped=dropped)
 
     def _dropped(self, rule: OffloadRule | None, cover: Covering, box: str) -> str:
         """The source folder left out: the asset's own, or the one whose subfolders are kept."""

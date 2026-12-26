@@ -1,6 +1,6 @@
 """Do the folders on the share match the project folder template's fixed levels?
 
-The project_root template usually starts with levels picked from a list, e.g.
+The path template for new projects usually starts with levels picked from a list, e.g.
 `{program.category}/{program}/…`. Every active option gives one expected folder per level
 (`01_EVENTS`, `01_EVENTS/WAHR`). This lists the folders really there on a drive this server
 mounts and flags the differences: expected but missing, spelled differently, or not used
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from wah_server.models import FieldType, ProjectField
 from wah_server.paths import UnsafePathError
 from wah_server.services import project_fields
-from wah_server.services.project_root import project_root_profile
+from wah_server.services.project_root import project_folder_template
 from wah_server.templates import fill, template_fields
 
 MAX_COMBINATIONS = 2000
@@ -46,7 +46,7 @@ class FixedLevels:
 
 def fixed_levels(db: Session) -> FixedLevels:
     """The leading list-field levels of the project folder template, filled per option."""
-    template = project_root_profile(db).folder_template
+    template = project_folder_template(db).folder
     choices = {f.key: f for f in project_fields.list_fields(db) if f.field_type is FieldType.CHOICE}
     segments: list[str] = []
     for segment in template.split("/"):

@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from wah_server.models.config_bodies import JobRecipeBody
-from wah_server.models.config_bodies.base import KEY, PROFILE_KEY, Label
+from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Label
 from wah_server.models.config_bodies.resolve import RenderPresetFields, Steps
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.users import Strict
@@ -48,7 +48,7 @@ class PresetUpdate(Strict):
         default=None, min_length=1, max_length=200
     )
     asset_type: Annotated[str | None, NotNull] = Field(default=None, pattern=KEY)
-    path_profile: Annotated[str | None, NotNull] = Field(default=None, pattern=PROFILE_KEY)
+    path_template: Annotated[str | None, NotNull] = Field(default=None, pattern=PATH_TEMPLATE_KEY)
     link_as_proxy: Annotated[bool | None, NotNull] = None
 
 
@@ -60,7 +60,7 @@ class PresetOut(BaseModel):
     label: str
     resolve_preset_name: str
     asset_type_key: str
-    path_profile: str
+    path_template: str
     link_as_proxy: bool
     preset_file_name: str | None
     preset_file_sha256: str | None

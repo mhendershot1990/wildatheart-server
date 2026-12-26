@@ -15,8 +15,7 @@ from wah_server.models import (
 )
 from wah_server.schemas.resolve_jobs import JobDetail, JobItemOut, JobOut, ResolveProjectRef
 from wah_server.services.cloud_loads import first_load
-from wah_server.services.path_profiles import effective_profile
-from wah_server.services.path_resolve import root_relative
+from wah_server.services.path_templates import effective_path_template
 from wah_server.services.project_variables import project_values
 from wah_server.services.resolve_clips import ClipInfo, describe
 from wah_server.services.resolve_projects import resolve_project_name
@@ -122,17 +121,16 @@ def project_ref(
 def cloud_media_path(
     db: Session, reference: ResolveProject, workstation_id: int | None
 ) -> str | None:
-    """The cloud media profile's fixed folder (the part every day and roll share), on the
+    """The cloud media path template's fixed folder (the part every day and roll share), on the
     workstation's own mount of its root."""
-    if workstation_id is None or reference.cloud_media_profile is None:
+    if workstation_id is None or reference.cloud_media_template is None:
         return None
-    profile = effective_profile(db, reference.project, reference.cloud_media_profile)
-    mount = mount_path(db, workstation_id, profile.storage_root)
+    path_template = effective_path_template(db, reference.project, reference.cloud_media_template)
+    mount = mount_path(db, workstation_id, path_template.storage_root)
     if mount is None:
         return None
-    folder = fixed_part(profile.folder_template, project_values(db, reference.project))
-    on_root = root_relative(profile, reference.project, folder).rstrip("/")
-    return f"{mount.rstrip('/')}/{on_root}"
+    folder = fixed_part(path_template.folder, project_values(db, reference.project))
+    return f"{mount.rstrip('/')}/{folder}"
 
 
 def project_folder(db: Session, project: Project, workstation_id: int | None) -> str | None:

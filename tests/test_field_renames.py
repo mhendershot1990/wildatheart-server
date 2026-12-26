@@ -7,8 +7,8 @@ from sqlalchemy import update
 from tests.conftest import login, make_user
 from tests.test_project_fields import add_field, add_option
 from wah_server.db.engine import transaction
-from wah_server.models import PathProfile, Role
-from wah_server.services.project_root import project_root_profile
+from wah_server.models import PathTemplate, Role
+from wah_server.services.project_root import project_folder_template
 
 H = dict[str, str]
 FIELDS = "/api/v1/project-fields"
@@ -43,17 +43,17 @@ def _patch(client: TestClient, headers: H, url: str, body: dict) -> dict:
 
 def _set_root_template(template: str) -> None:
     with transaction(write=True) as db:
-        profile = project_root_profile(db)
+        path_template = project_folder_template(db)
         db.execute(
-            update(PathProfile)
-            .where(PathProfile.id == profile.id)
-            .values(body={**profile.body, "folder_template": template})
+            update(PathTemplate)
+            .where(PathTemplate.id == path_template.id)
+            .values(body={**path_template.body, "folder": template})
         )
 
 
 def _root_template() -> str:
     with transaction(write=False) as db:
-        return project_root_profile(db).folder_template
+        return project_folder_template(db).folder
 
 
 def test_codes_change_until_used_then_lock(client: TestClient, producer: H) -> None:

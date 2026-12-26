@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 KEY = r"^[a-z0-9_]{2,32}$"
-PROFILE_KEY = r"^[a-z0-9_]{2,64}$"
+PATH_TEMPLATE_KEY = r"^[a-z0-9_]{2,64}$"
 Label = Annotated[str, Field(min_length=1, max_length=100)]
 
 

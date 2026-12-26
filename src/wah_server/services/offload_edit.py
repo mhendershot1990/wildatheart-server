@@ -12,7 +12,7 @@ from wah_server.models import AssetFile, Offload, OffloadLayout
 from wah_server.schemas.offloads import OffloadUpdate
 from wah_server.schemas.rolls import RollUpdate
 from wah_server.services import audit, rolls
-from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.offload_commit import read_tags
 from wah_server.services.offload_templates import usable_template
 from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
@@ -55,7 +55,7 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
     if data.tags is not None:
         offload.tags = stored(data.tags)
     ensure_folder_fits_layout(offload)
-    ensure_usable(db, offload.project, offload.layout, offload_inputs(offload).tags)
+    ensure_usable(db, offload.project, offload.layout, read_tags(offload))
     db.flush()
     after = _counts(offload)
     audit.record(db, principal.actor, "offload.update", offload, audit.diff(before, after))

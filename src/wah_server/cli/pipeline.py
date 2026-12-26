@@ -14,7 +14,7 @@ def add_commands(sub: Any) -> None:
     commands = sub.add_parser("pipeline", help="export or import the pipeline config (YAML)")
     pipeline_sub = commands.add_subparsers(dest="pipeline_command", required=True)
     pipeline_sub.add_parser(
-        "export", help="print asset types, roots, fields, global profiles and rules"
+        "export", help="print asset types, roots, fields, global path templates and rules"
     ).set_defaults(run=export)
     p = pipeline_sub.add_parser("import", help="apply a config file (idempotent, never deletes)")
     p.add_argument("file", type=Path)

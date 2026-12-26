@@ -59,7 +59,7 @@ PRESET = {
     "label": "Proxy",
     "resolve_preset_name": "WAH Proxy",
     "asset_type": "proxy",
-    "path_profile": "proxy",
+    "path_template": "proxy",
     "link_as_proxy": True,
 }
 

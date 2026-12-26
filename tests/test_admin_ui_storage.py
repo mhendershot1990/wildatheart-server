@@ -94,12 +94,12 @@ def test_project_fields_and_options_pages(admin: TestClient) -> None:
 
 
 def test_folder_only_skeleton_profile_from_the_page(admin: TestClient) -> None:
-    page = "/admin/path-profiles"
+    page = "/admin/path-templates"
     form = {
         "key": "docs",
         "label": "Documents",
         "asset_type": "",
-        "folder_template": "02_OTHER ASSETS/DOCUMENTS",
+        "folder": "02_OTHER ASSETS/DOCUMENTS",
         "version_padding": "2",
         "app": "any",
         "storage_root": "primary",
@@ -109,5 +109,5 @@ def test_folder_only_skeleton_profile_from_the_page(admin: TestClient) -> None:
     added = post_form(admin, page, page, form)
     assert "Added docs." in added.text
     assert "made with every new project" in added.text
-    named = post_form(admin, page, page, {**form, "key": "named", "filename_template": "{ext}"})
+    named = post_form(admin, page, page, {**form, "key": "named", "file_name": "{ext}"})
     assert named.status_code == 422, "file names need an asset type"

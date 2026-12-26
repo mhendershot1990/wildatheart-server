@@ -48,7 +48,7 @@ class MissingVariable(BaseModel):
     name: str  # the template variable, e.g. `session`, `program.category`
     label: str
     source: Source
-    profiles: list[str]  # path profiles that need it
+    path_templates: list[str]  # path templates that need it
     paths: list[str]  # the tagged or source folders it is for; empty: the whole card
     field: str | None = None  # the project field's key, for source project_field
     options: list[VariableOption] | None = None  # null: free text, or edit the record
@@ -67,14 +67,14 @@ class FolderNeeded(BaseModel):
     """An asset type with no folder of its own, or several: set `folder` on the tags."""
 
     asset_type: str
-    profiles: list[str]  # to choose from
+    path_templates: list[str]  # to choose from
     paths: list[str]  # the tagged or source folders it is for
 
 
 class PlanFolder(BaseModel):
     action: PlanAction
     asset_type: str | None  # null: untagged
-    profile: str | None
+    path_template: str | None
     source: PlanSource | None  # what gave the asset type; null: untagged
     target_folder: str | None  # null: not copied, or a value it needs is missing
     file_count: int

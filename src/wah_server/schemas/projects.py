@@ -14,13 +14,9 @@ from wah_server.paths import normalize_relative_path
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.project_fields import FieldValue
 from wah_server.schemas.users import Strict
-from wah_server.templates import validate_folder_template
 
 RelativePath = Annotated[
     str, Field(min_length=1, max_length=500), AfterValidator(normalize_relative_path)
-]
-DestinationTemplate = Annotated[
-    str, Field(min_length=1, max_length=500), AfterValidator(validate_folder_template)
 ]
 PROJECT_CODE = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
 FPS = r"^[1-9][0-9]{0,5}(/[1-9][0-9]{0,5})?$"  # rational: 25, 24000/1001
@@ -36,13 +32,10 @@ class ProjectCreate(Strict):
     root_path: RelativePath | None = Field(
         default=None,
         description="Admins only: the folder relative to its storage root. Default: the "
-        "project_root profile's template, filled in once and stored.",
+        "path template chosen for project folders, filled in once and stored.",
     )
     default_fps: str | None = Field(default=None, pattern=FPS)
     required_copies: int = Field(default=2, ge=1, le=10)
-    destination_template: DestinationTemplate | None = Field(
-        default=None, description="Deprecated: default the global ocf profile's template."
-    )
     fields: dict[str, FieldValue] = Field(
         default_factory=dict, description="Custom project field values by key."
     )
@@ -80,13 +73,12 @@ class ProjectUpdate(Strict):
     root_path: Annotated[RelativePath | None, NotNull] = Field(
         default=None,
         description="Admins only, until the project has files. Without it, the folder follows "
-        "the project_root template while the project has no files.",
+        "its path template while the project has no files.",
     )
     name: Annotated[str | None, NotNull] = Field(default=None, min_length=1, max_length=200)
     client: str | None = Field(default=None, max_length=200)
     default_fps: str | None = Field(default=None, pattern=FPS)
     required_copies: Annotated[int | None, NotNull] = Field(default=None, ge=1, le=10)
-    destination_template: Annotated[DestinationTemplate | None, NotNull] = None
     fields: Annotated[dict[str, FieldValue | None] | None, NotNull] = Field(
         default=None, description="Field values to set; null clears one. Files never move."
     )
@@ -105,7 +97,6 @@ class ProjectOut(BaseModel):
     has_files: bool = Field(description="Once true, the code and folder are fixed.")
     default_fps: str | None
     required_copies: int
-    destination_template: str
     fields: dict[str, str]
     archived_at: dt.datetime | None
     created_at: dt.datetime
@@ -172,7 +163,7 @@ class CameraOut(BaseModel):
 
 
 class SkeletonFolderOut(BaseModel):
-    profile: str
+    path_template: str
     storage_root: str
     root_relative_path: str = Field(description="Relative to the top of the storage root.")
     absolute_path: str | None = Field(

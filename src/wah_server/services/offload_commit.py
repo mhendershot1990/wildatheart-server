@@ -30,6 +30,7 @@ from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_requirements import refuse_incomplete
 from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
+from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import (
     ManifestLine,
     count_pages,
@@ -56,7 +57,7 @@ def commit_manifest(
     manifest = read_manifest(db, offload)
     _check_totals(db, offload, manifest, data)
     ensure_known(offload.excluded_paths, manifest)
-    inputs = offload_inputs(offload)
+    inputs = offload_inputs(offload, username(db, principal))
     ensure_known_paths(inputs.tags, manifest)
     ensure_usable(db, offload.project, offload.layout, inputs.tags)
     grouping = group_files(manifest, load_file_types(db), mixed=inputs.mixed)
@@ -84,18 +85,24 @@ def commit_manifest(
     )
 
 
-def offload_inputs(offload: Offload) -> PlanInputs:
+def offload_inputs(offload: Offload, user: str) -> PlanInputs:
     """What the offload says about the plan."""
     return PlanInputs(
         roll_name=offload.name,
         camera=offload.camera,
         day=offload.day,
+        user=user,
         layout=offload.layout,
         as_is_folder=offload.as_is_folder,
         rules=tuple(offload.template.rules) if offload.template else (),
         excluded=frozenset(offload.excluded_paths),
-        tags={path: FileTag.model_validate(tag) for path, tag in offload.tags.items()},
+        tags=read_tags(offload),
     )
+
+
+def read_tags(offload: Offload) -> dict[str, FileTag]:
+    """The user's tags saved with the offload."""
+    return {path: FileTag.model_validate(tag) for path, tag in offload.tags.items()}
 
 
 def plan_page(db: Session, uuid: str, page: int) -> PlanPage:

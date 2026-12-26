@@ -5,14 +5,15 @@ attribute of the chosen option and `{program.<group_key>}` (e.g. `{program.categ
 code of its group; a date field also gives `.year`, `.month`, `.day`.
 """
 
-from datetime import date
+from datetime import UTC, date
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from wah_server.auth.principal import Principal
 from wah_server.db.types import utcnow
-from wah_server.models import FieldType, Project, ProjectDay, ProjectField
+from wah_server.models import FieldType, Project, ProjectDay, ProjectField, User
 from wah_server.services.common import get_by_uuid
 from wah_server.templates import BUILTIN_FIELDS, check_value
 
@@ -22,7 +23,7 @@ MULTI_SEGMENT = frozenset({"project_path"})
 
 
 def field_names(db: Session) -> frozenset[str]:
-    """Every variable the custom fields provide (archived ones too: old profiles use them)."""
+    """Every variable the custom fields provide (archived ones too: old path templates use them)."""
     names: set[str] = set()
     for field in db.scalars(select(ProjectField)):
         names.add(field.key)
@@ -56,6 +57,18 @@ def project_values(db: Session, project: Project) -> dict[str, Any]:
     for key, value in (project.fields or {}).items():
         values.update(_field_values(fields[key], value))
     return values
+
+
+def today() -> str:
+    """{date}: the day a path is made (UTC)."""
+    return utcnow().astimezone(UTC).date().isoformat()
+
+
+def username(db: Session, principal: Principal) -> str:
+    """{user}: whoever asks for the path; an API key by its label."""
+    if principal.actor.user_id is None:
+        return principal.actor.label.replace(":", "_")
+    return db.get_one(User, principal.actor.user_id).username
 
 
 def day_values(day: ProjectDay | None) -> dict[str, Any]:

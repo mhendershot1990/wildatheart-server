@@ -17,8 +17,8 @@ EXPORT = {
     "key": "edit_export",
     "label": "Edit exports",
     "asset_type": "edit",
-    "folder_template": "Editorial/Exports/{timeline}",
-    "filename_template": "{project_code}_{timeline}_v{version}.{ext}",
+    "folder": "Editorial/Exports/{timeline}",
+    "file_name": "{project_code}_{timeline}_v{version}.{ext}",
     "app": "resolve",
 }
 
@@ -41,13 +41,17 @@ def project(client: TestClient, producer: H) -> dict:
     created = client.post(
         "/api/v1/projects", json={"code": "WAH-9", "name": "Nine"}, headers=producer
     )
-    assert client.post("/api/v1/path-profiles", json=EXPORT, headers=producer).status_code == 201
+    assert client.post("/api/v1/path-templates", json=EXPORT, headers=producer).status_code == 201
     return created.json()
 
 
 def _resolve(client: TestClient, headers: H, project: dict, **body: object) -> dict:
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
-    payload = {"profile": "edit_export", "variables": {"timeline": "Cut1", "ext": "mov"}, **body}
+    payload = {
+        "path_template": "edit_export",
+        "variables": {"timeline": "Cut1", "ext": "mov"},
+        **body,
+    }
     return client.post(url, json=payload, headers=headers).json()
 
 
@@ -65,7 +69,7 @@ def test_versions_are_allocated_and_reserved(client: TestClient, editor: H, proj
     asset = client.get(f"/api/v1/assets/{first['asset_uuid']}", headers=editor).json()
     assert asset["status"] == "reserved"
     assert asset["asset_type_key"] == "edit"
-    assert asset["path_profile_key"] == "edit_export"
+    assert asset["path_template_key"] == "edit_export"
 
 
 def test_resolve_errors(client: TestClient, editor: H, project: dict) -> None:
@@ -74,15 +78,19 @@ def test_resolve_errors(client: TestClient, editor: H, project: dict) -> None:
     assert missing["error"]["details"]["missing"] == ["timeline"]
     sneaky = _resolve(client, editor, project, variables={"timeline": "../../etc", "ext": "mov"})
     assert sneaky["error"]["code"] == "invalid_variable"
-    unknown = _resolve(client, editor, project, profile="nope")
-    assert unknown["error"]["code"] == "unknown_profile"
+    unknown = _resolve(client, editor, project, path_template="nope")
+    assert unknown["error"]["code"] == "unknown_path_template"
 
 
 def test_profile_without_version_reserves_nothing(
     client: TestClient, editor: H, project: dict
 ) -> None:
     result = _resolve(
-        client, editor, project, profile="ocf", variables={"day": 3, "camera": "A", "roll": "A001"}
+        client,
+        editor,
+        project,
+        path_template="ocf",
+        variables={"day": 3, "camera": "A", "roll": "A001"},
     )
     assert result["relative_path"] == "Footage/D03/A/A001"
     assert result["asset_uuid"] is None

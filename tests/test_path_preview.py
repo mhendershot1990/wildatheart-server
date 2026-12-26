@@ -1,4 +1,4 @@
-"""Path profile help: token list, sample preview, and the {name} → {title} migration."""
+"""Path template help: token list, sample preview, and the {name} → {title} migration."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,9 +7,14 @@ from tests.conftest import make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.db.engine import transaction
 from wah_server.models import Role
-from wah_server.services.path_preview import Preview, ProfileDraft, load_samples, preview_profile
+from wah_server.services.path_preview import (
+    Preview,
+    TemplateDraft,
+    load_samples,
+    preview_path_template,
+)
 
-PAGE = "/admin/path-profiles"
+PAGE = "/admin/path-templates"
 
 
 @pytest.fixture
@@ -22,15 +27,15 @@ def admin(client: TestClient) -> TestClient:
 def _preview(**changes: str) -> Preview:
     fields = {
         "key": "review",
-        "folder_template": "Review/{session}",
-        "filename_template": "{project_code}_v{version}.{ext}",
+        "folder": "Review/{session}",
+        "file_name": "{project_code}_v{version}.{ext}",
         "storage_root": "primary",
         "scope": "project",
         "app": "resolve",
         **changes,
     }
     with transaction(write=False) as db:
-        return preview_profile(ProfileDraft(**fields, version_padding=2), load_samples(db))
+        return preview_path_template(TemplateDraft(**fields, version_padding=2), load_samples(db))
 
 
 def test_preview_fills_the_whole_path(client: TestClient) -> None:
@@ -44,16 +49,16 @@ def test_preview_fills_the_whole_path(client: TestClient) -> None:
 
 
 def test_preview_explains_mistakes(client: TestClient) -> None:
-    result = _preview(folder_template="Review/{sesion}/{version}", filename_template="cut.mov")
+    result = _preview(folder="Review/{sesion}/{version}", file_name="cut.mov")
     assert any("Not a token: {sesion}" in p for p in result.problems)
     assert any("{version} can only go in the file name" in p for p in result.problems)
     assert any("same name" in w for w in result.warnings)
 
 
 def test_preview_warns_about_offload_tokens(client: TestClient) -> None:
-    result = _preview(app="launcher", folder_template="Stills/{clip}", filename_template="")
+    result = _preview(app="launcher", folder="Stills/{clip}", file_name="")
     assert result.warnings == ["Offloads don't know {clip}, so copying a card here will stop."]
-    assert _preview(key="ocf", folder_template="{clip}", filename_template="").problems
+    assert _preview(key="ocf", folder="{clip}", file_name="").problems
 
 
 def test_list_page_shows_tokens_and_examples(admin: TestClient) -> None:
@@ -61,7 +66,7 @@ def test_list_page_shows_tokens_and_examples(admin: TestClient) -> None:
     assert 'id="tokens"' in page
     assert "{project_path}" in page
     assert "{name}" not in page
-    assert "Projects/WAH-001/Footage/D01/A/A001" in page  # the seeded ocf profile's example
+    assert "Projects/WAH-001/Footage/D01/A/A001" in page  # the seeded ocf path template's example
 
 
 def test_preview_button_does_not_save(admin: TestClient) -> None:
@@ -70,7 +75,7 @@ def test_preview_button_does_not_save(admin: TestClient) -> None:
         "key": "stills",
         "label": "Stills",
         "asset_type": "",
-        "folder_template": "Stills/{camera}",
+        "folder": "Stills/{camera}",
         "version_padding": "3",
         "app": "any",
         "storage_root": "primary",
