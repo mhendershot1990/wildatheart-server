@@ -7,6 +7,7 @@ from tests.conftest import login, make_user
 from tests.offload_helpers import (
     RED_CARD,
     Setup,
+    add_path_template,
     commit,
     make_setup,
     override_ocf,
@@ -38,7 +39,7 @@ def _missing(preview: dict) -> dict[str, dict]:
 
 
 def test_session_and_camera_are_listed_with_their_choices(client: TestClient, setup: Setup) -> None:
-    override_ocf(client, setup, "01_ORIGINALS/{camera}/{session}/{roll}")
+    override_ocf(client, setup, "{project_path}/01_ORIGINALS/{camera}/{session}/{roll}")
     preview = _preview(client, setup, lines=LINES)
     assert preview["ready"] is False
     missing = _missing(preview)
@@ -65,7 +66,7 @@ def test_project_fields_are_listed(client: TestClient, setup: Setup) -> None:
     show = add_field(client, setup.producer, key="show", field_type="choice")
     add_option(client, setup.producer, show, "CAP", attributes={"category": "02_PODCASTS"})
     add_option(client, setup.producer, show, "MISC")
-    override_ocf(client, setup, "{show.category}/{show}/{roll}")
+    override_ocf(client, setup, "{project_path}/{show.category}/{show}/{roll}")
     missing = _missing(_preview(client, setup, lines=LINES, roll_name="A001"))
     assert set(missing) == {"show", "show.category"}
     category = missing["show.category"]
@@ -76,7 +77,7 @@ def test_project_fields_are_listed(client: TestClient, setup: Setup) -> None:
 
 
 def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
-    override_ocf(client, setup, "01_ORIGINALS/{camera}/{session}/{roll}")
+    override_ocf(client, setup, "{project_path}/01_ORIGINALS/{camera}/{session}/{roll}")
     preview = _preview(
         client,
         setup,
@@ -104,8 +105,16 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
     assert by_type["ocf_sidecar", "automatic"]["file_count"] == 1
 
 
+def test_two_ocf_folders_ask_which(client: TestClient, setup: Setup) -> None:
+    add_path_template(client, setup, "bcam", "{project_path}/BCam/{roll}", asset_type="ocf")
+    preview = _preview(client, setup, lines=LINES, roll_name="A001")
+    assert preview["ready"] is False
+    [needed] = preview["folders_needed"]
+    assert (needed["asset_type"], sorted(needed["path_templates"])) == ("ocf", ["bcam", "ocf"])
+
+
 def test_as_is_needs_tags_but_no_values(client: TestClient, setup: Setup) -> None:
-    override_ocf(client, setup, "01_ORIGINALS/{camera}/{session}/{roll}")
+    override_ocf(client, setup, "{project_path}/01_ORIGINALS/{camera}/{session}/{roll}")
     preview = _preview(client, setup, lines=LINES, layout="as_is", as_is_folder="Drives/One")
     assert (preview["ready"], preview["untagged"]) == (False, ["DCIM", "SOUND"])
     preview = _preview(
@@ -118,7 +127,7 @@ def test_as_is_needs_tags_but_no_values(client: TestClient, setup: Setup) -> Non
 
 
 def test_preview_of_a_registering_offload(client: TestClient, setup: Setup) -> None:
-    override_ocf(client, setup, "01_ORIGINALS/{session}/{roll}")
+    override_ocf(client, setup, "{project_path}/01_ORIGINALS/{session}/{roll}")
     offload = start_and_upload(client, setup, RED_CARD, shoot_day_uuid=None)
     preview = _preview(client, setup, offload=offload["uuid"])
     assert (preview["roll_name"], set(_missing(preview))) == ("A001", {"session"})
