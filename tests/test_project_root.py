@@ -1,4 +1,4 @@
-"""Naming project folders from the project_root path template, and the project skeleton."""
+"""Naming project folders from the chosen path template, and the project skeleton."""
 
 import json
 from pathlib import Path
@@ -12,6 +12,7 @@ from wah_server.config import get_settings
 from wah_server.models import Role
 
 H = dict[str, str]
+SETTING = "/api/v1/settings/project-folder"
 PLAYBOOK_ROOT = "{program.category}/{program}/{year}/{publish_date}_{program}_{short_title}"
 
 
@@ -21,12 +22,12 @@ def producer(client: TestClient) -> H:
     return login(client, "pat")
 
 
-def _profiles(client: TestClient, headers: H) -> dict[str, dict]:
+def _path_templates(client: TestClient, headers: H) -> dict[str, dict]:
     return {p["key"]: p for p in client.get("/api/v1/path-templates", headers=headers).json()}
 
 
 def _set_root_template(client: TestClient, headers: H, **patch: object) -> dict:
-    root = _profiles(client, headers)["project_root"]
+    root = _path_templates(client, headers)["project_root"]
     response = client.patch(f"/api/v1/path-templates/{root['uuid']}", json=patch, headers=headers)
     return response.json()
 
@@ -68,30 +69,26 @@ def test_project_folder_from_fields_is_stored_once(
     assert missing["error"]["details"]["missing"] == ["publish_date", "short_title"]
 
 
-def test_project_folder_template_rules(client: TestClient, producer: H) -> None:
-    assert _set_root_template(client, producer, folder="P/{roll}")["error"]["code"] == (
-        "invalid_template"
-    )
-    assert _set_root_template(client, producer, scope="project")["error"]["code"] == (
-        "invalid_scope"
-    )
-    root = _profiles(client, producer)["project_root"]
-    archived = client.post(f"/api/v1/path-templates/{root['uuid']}/archive", headers=producer)
-    assert archived.json()["error"]["code"] == "system_profile"
+def test_another_template_can_name_project_folders(client: TestClient, producer: H) -> None:
+    shows = {"key": "shows", "label": "Shows", "type": "folder", "folder": "Shows/{project_code}"}
+    assert client.post("/api/v1/path-templates", json=shows, headers=producer).status_code == 201
+    wrong = client.put(SETTING, json={"path_template": "ocf"}, headers=producer)
+    assert wrong.json()["error"]["code"] == "wrong_path_type"
+    saved = client.put(SETTING, json={"path_template": "shows"}, headers=producer)
+    assert saved.json()["path_template"] == "shows"
+    assert _create(client, producer, "WAH-2").json()["root_path"] == "Shows/WAH-2"
 
-    project = _create(client, producer, "WAH-2").json()
-    url = f"/api/v1/projects/{project['uuid']}/path-templates"
-    body = {"key": "project_root", "label": "x", "folder": "X", "scope": "root"}
-    assert client.post(url, json=body, headers=producer).json()["error"]["code"] == (
-        "reserved_profile"
-    )
-    assert "project_root" not in [p["key"] for p in client.get(url, headers=producer).json()]
-    resolve = client.post(
-        f"/api/v1/projects/{project['uuid']}/paths/resolve",
-        json={"path_template": "project_root"},
-        headers=producer,
-    )
-    assert resolve.json()["error"]["code"] == "unknown_path_template"
+    found = _path_templates(client, producer)
+    urls = {key: f"/api/v1/path-templates/{found[key]['uuid']}/archive" for key in found}
+    in_use = client.post(urls["shows"], headers=producer)
+    assert in_use.json()["error"]["code"] == "path_template_in_use"
+    assert client.post(urls["project_root"], headers=producer).status_code == 200
+
+
+def test_a_value_a_new_project_lacks_stops_its_creation(client: TestClient, producer: H) -> None:
+    assert _set_root_template(client, producer, folder="P/{roll}")["folder"] == "P/{roll}"
+    refused = _create(client, producer, "WAH-2").json()["error"]
+    assert (refused["code"], refused["details"]["missing"]) == ("missing_variables", ["roll"])
 
 
 def test_projects_land_on_the_project_folder_templates_root(
@@ -103,34 +100,31 @@ def test_projects_land_on_the_project_folder_templates_root(
     assert project["storage_root_key"] == "nas2"
 
 
-def test_destination_template_follows_the_global_ocf(client: TestClient, producer: H) -> None:
-    ocf = _profiles(client, producer)["ocf"]
-    patch = {"folder": "01_ORIGINALS/VIDEO/{session}/{camera}"}
-    client.patch(f"/api/v1/path-templates/{ocf['uuid']}", json=patch, headers=producer)
-    project = _create(client, producer, "WAH-4").json()
-    assert project["destination_template"] == patch["folder"]
-    url = f"/api/v1/projects/{project['uuid']}/path-templates"
-    effective = {p["key"]: p for p in client.get(url, headers=producer).json()}
-    assert effective["ocf"]["project_uuid"] is None, "no override was needed"
-
-
-def _skeleton_profiles(client: TestClient, headers: H) -> None:
+def _skeleton_templates(client: TestClient, headers: H) -> None:
     client.post("/api/v1/storage-roots", json={"key": "cache", "label": "C"}, headers=headers)
     path_templates = [
-        {"key": "video", "folder": "01_ORIGINALS/VIDEO/{session}", "asset_type": "ocf"},
-        {"key": "docs", "folder": "02_OTHER ASSETS/DOCUMENTS"},
-        {"key": "subs", "folder": "03_DELIVERABLES/FINAL/SUBTITLES/{lang}"},
+        {
+            "key": "video",
+            "folder": "{project_path}/01_ORIGINALS/VIDEO/{session}",
+            "type": "copy",
+            "asset_type": "ocf",
+        },
+        {"key": "docs", "folder": "{project_path}/02_OTHER ASSETS/DOCUMENTS"},
+        {"key": "subs", "folder": "{project_path}/03_DELIVERABLES/FINAL/SUBTITLES/{lang}"},
         {"key": "everything_late", "folder": "{timeline}"},
         {
             "key": "proxies",
             "folder": "PROXIES/{project_path}/{session}",
             "storage_root": "cache",
-            "scope": "root",
         },
-        {"key": "not_flagged", "folder": "ELSEWHERE", "create_on_project_start": False},
+        {
+            "key": "not_flagged",
+            "folder": "{project_path}/ELSEWHERE",
+            "create_on_project_start": False,
+        },
     ]
     for body in path_templates:
-        full = {"label": body["key"], "create_on_project_start": True, **body}
+        full = {"label": body["key"], "type": "folder", "create_on_project_start": True, **body}
         response = client.post("/api/v1/path-templates", json=full, headers=headers)
         assert response.status_code == 201, response.text
 
@@ -147,7 +141,7 @@ EXPECTED = [
 def test_skeleton_lists_the_fixed_folders(
     client: TestClient, producer: H, admin_headers: H
 ) -> None:
-    _skeleton_profiles(client, producer)
+    _skeleton_templates(client, producer)
     project = _create(client, producer, "SK").json()
     url = f"/api/v1/projects/{project['uuid']}/skeleton"
     folders = client.get(url, headers=producer).json()
@@ -167,7 +161,7 @@ def test_skeleton_lists_the_fixed_folders(
 def test_server_creates_the_skeleton_only_where_it_mounts(
     client: TestClient, producer: H, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _skeleton_profiles(client, producer)
+    _skeleton_templates(client, producer)
     project = _create(client, producer, "SK").json()
     url = f"/api/v1/projects/{project['uuid']}/skeleton"
     refused = client.post(url, headers=producer)

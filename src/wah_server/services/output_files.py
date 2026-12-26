@@ -33,6 +33,10 @@ class NewOutput:
     version: int | None = None
     tool: str | None = None
 
+    @property
+    def in_project(self) -> bool:
+        return self.relative_path != self.root_relative_path
+
 
 def reserve_output(db: Session, actor: Actor, new: NewOutput) -> Asset:
     """Hold a path for a file about to be written."""
@@ -50,7 +54,7 @@ def add_output(db: Session, actor: Actor, new: NewOutput, status: AssetStatus) -
     """A tool's asset with its file, `reserved` or already `written`; 409 if the path is taken."""
     if new.asset_type is None:
         raise AppError(422, "not_for_files", "That path template names folders only, not files.")
-    _ensure_path_free(db, new.project, new.relative_path)
+    _ensure_path_free(db, new)
     filename = new.relative_path.rpartition("/")[2]
     stem, dot, extension = filename.rpartition(".")
     now = utcnow()
@@ -76,7 +80,7 @@ def add_output(db: Session, actor: Actor, new: NewOutput, status: AssetStatus) -
         role=FileRole.ESSENCE,
         filename=filename,
         extension=extension.lower() if dot else "",
-        relative_path=new.relative_path,
+        relative_path=new.relative_path if new.in_project else None,
         storage_root=new.storage_root,
         path=new.root_relative_path,
     )
@@ -93,26 +97,28 @@ def output_file(asset: Asset) -> AssetFile:
     return asset.output
 
 
-def output_at(db: Session, project: Project, relative_path: str) -> Asset | None:
-    """The tool's asset already at this path, if any."""
+def output_at(db: Session, project: Project, root: StorageRoot, path: str) -> Asset | None:
+    """The project's tool asset already at this path on this storage root, if any."""
     return db.scalar(
         select(Asset)
         .join(AssetFile, AssetFile.asset_id == Asset.id)
         .where(
             AssetFile.project_id == project.id,
-            AssetFile.relative_path == relative_path,
+            AssetFile.storage_root_id == root.id,
+            AssetFile.path == path,
             AssetFile.offload_id.is_(None),
         )
     )
 
 
-def _ensure_path_free(db: Session, project: Project, relative_path: str) -> None:
-    existing = db.scalar(
-        select(AssetFile.id).where(
-            AssetFile.project_id == project.id, AssetFile.relative_path == relative_path
+def _ensure_path_free(db: Session, new: NewOutput) -> None:
+    taken = output_at(db, new.project, new.storage_root, new.root_relative_path) is not None
+    if not taken and new.in_project:  # an offload may plan a file there
+        planned = select(AssetFile.id).where(
+            AssetFile.project_id == new.project.id, AssetFile.relative_path == new.relative_path
         )
-    )
-    if existing is not None:
+        taken = db.scalar(planned) is not None
+    if taken:
         raise AppError(
-            409, "asset_path_taken", f"{relative_path} is already registered in this project."
+            409, "asset_path_taken", f"{new.relative_path} is already registered in this project."
         )

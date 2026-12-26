@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import login, make_user
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
 from wah_server.models import AssetStatus, CopyStatus
+from wah_server.services.project_variables import today
 
 H = dict[str, str]
 AUDIO = "audio_original"
@@ -52,6 +53,24 @@ def test_one_job_per_shoot_day(studio: Studio) -> None:
     render = jobs[0]["steps"][4]["options"]
     assert render["resolve_preset_name"] == "WAH Proxy" and render["link_as_proxy"] is True
     assert all(step["status"] == "pending" for step in jobs[0]["steps"])
+
+
+def test_timeline_dates(studio: Studio, client: TestClient) -> None:
+    """{date} is today; {day_date} (in the default name) needs a shoot day with a date."""
+    days = f"/api/v1/projects/{studio.project['uuid']}/shoot-days"
+    undated = client.post(days, json={"day_number": 3}, headers=studio.producer).json()
+    studio.days[3] = undated["uuid"]
+    add_roll(studio, "A003", 3, "A")
+    clip = add_clip(ClipSpec("A003", "A003C001"))
+    for key, timeline in (("dated", {"name": "{session}_{date}"}), ("by_day", {})):
+        steps = [{"type": "open_project"}, {"type": "import"}]
+        steps.append({"type": "build_timeline", **timeline})
+        recipe = {"key": key, "label": key, "steps": steps}
+        client.post("/api/v1/job-recipes", json=recipe, headers=studio.producer)
+    sent = studio.send(clips=[clip], recipe="dated")
+    assert sent["jobs"][0]["steps"][2]["options"]["name"] == f"03_{today()}"
+    refused = studio.send(clips=[clip], recipe="by_day")
+    assert refused["error"]["code"] == "missing_variables"
 
 
 def _roll(studio: Studio, name: str) -> str:

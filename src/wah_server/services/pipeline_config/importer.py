@@ -95,20 +95,27 @@ def _fields(run: _Run, items: list[ProjectFieldConfig]) -> list[str]:
 def _path_templates(run: _Run, config: PipelineConfig) -> list[str]:
     section = paths.path_template_section(run.db, run.actor)
     paths.check_path_template_types(section, config.path_templates)
-    return _keyed(run, section, config.path_templates)
+    sync(run.db, run.actor, section, [(p.key, p) for p in config.path_templates])
+    changes = _project_folder(run, config)
+    # Archive last: the one that named project folders may now be free to go.
+    if run.archive:
+        archive_missing(section, {p.key for p in config.path_templates})
+    return section.changes + changes
+
+
+def _project_folder(run: _Run, config: PipelineConfig) -> list[str]:
+    wanted = config.settings.project_folder if config.settings else None
+    current = project_root.describe_project_folder(run.db).path_template
+    if wanted is None or wanted == current:
+        return []
+    project_root.set_project_folder(run.db, run.actor, wanted, None)
+    return [f"update app_setting project_folder: {current!r} → {wanted!r}"]
 
 
 def _settings(run: _Run, config: PipelineConfig) -> list[str]:
-    if config.settings is None:
+    wanted = config.settings.project_code_template if config.settings else None
+    current = project_code.code_template(run.db)
+    if wanted is None or wanted == current:
         return []
-    changes: list[str] = []
-    code, now = config.settings.project_code_template, project_code.code_template(run.db)
-    if code is not None and code != now:
-        project_code.set_code_template(run.db, run.actor, code, None)
-        changes.append(f"update app_setting project_code_template: {now!r} → {code!r}")
-    folder = config.settings.project_folder
-    now = project_root.describe_project_folder(run.db).path_template
-    if folder is not None and folder != now:
-        project_root.set_project_folder(run.db, run.actor, folder, None)
-        changes.append(f"update app_setting project_folder: {now!r} → {folder!r}")
-    return changes
+    project_code.set_code_template(run.db, run.actor, wanted, None)
+    return [f"update app_setting project_code_template: {current!r} → {wanted!r}"]

@@ -148,13 +148,14 @@ def test_lease_expiry_requeues_then_fails(studio: Studio, worker: H) -> None:
 
 
 def _versioned_dailies(client: TestClient, studio: Studio) -> None:
-    """A preset whose path template names files `{clip}_v{version}`, and a recipe rendering it."""
+    """A preset naming its files `{clip}_v{version:03}`, and a recipe rendering it."""
     path_template = {
         "key": "dailies",
         "label": "Dailies",
+        "type": "render",
         "asset_type": "proxy",
-        "folder": "DAILIES/{session}",
-        "file_name": "{clip}_v{version}.{ext}",
+        "folder": "{project_path}/DAILIES/{session}",
+        "file_name": "{clip}_v{version:03}.{ext}",
     }
     preset = {"key": "dailies", "label": "D", "resolve_preset_name": "H264", "asset_type": "proxy"}
     steps = [{"type": "open_project"}, {"type": "import"}, {"type": "render", "preset": "dailies"}]

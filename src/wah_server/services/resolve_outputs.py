@@ -63,7 +63,7 @@ def reserve_render(
     return OutputOut(
         asset_uuid=asset.uuid,
         storage_root=file.storage_root_key or "",
-        relative_path=file.relative_path or "",
+        relative_path=file.relative_path or file.path or "",
         root_relative_path=file.path or "",
         absolute_path=absolute,
         version_number=asset.version_number,
@@ -187,13 +187,14 @@ def _asset(
     if resolved.asset_uuid is not None:
         return get_by_uuid(db, Asset, resolved.asset_uuid), resolved.absolute_path or ""
     where = _unversioned(render, resolved, ext)
-    asset = output_at(db, render.job.project, where.relative)
+    path_template = effective_path_template(db, render.job.project, resolved.path_template)
+    root = path_template.storage_root
+    asset = output_at(db, render.job.project, root, where.root_relative)
     if asset is None:
-        path_template = effective_path_template(db, render.job.project, resolved.path_template)
         new = NewOutput(
             project=render.job.project,
             asset_type=get_active_type(db, render.options["asset_type"]),
-            storage_root=path_template.storage_root,
+            storage_root=root,
             relative_path=where.relative,
             root_relative_path=where.root_relative,
             folder=resolved.folder,

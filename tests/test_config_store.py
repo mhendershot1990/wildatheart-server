@@ -8,18 +8,18 @@ from sqlalchemy import select
 
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import FileTypeList, PathTemplate
+from wah_server.models import FileTypeList, PathTemplate, PathType
 from wah_server.services import config_store
 
-GOOD = {"label": "Finals", "folder": "Finals"}
+GOOD = {"label": "Finals", "type": "folder", "folder": "Finals"}
 
 
 @pytest.mark.parametrize(
     "bad",
     [
-        {"label": "Finals"},
+        {"label": "Finals", "type": "folder"},
         {**GOOD, "folder": "/Volumes/X"},
-        {**GOOD, "scope": "planet"},
+        {**GOOD, "type": "planet"},
         {**GOOD, "folder_tmplate": "typo"},
     ],
 )
@@ -36,7 +36,7 @@ def test_an_invalid_change_keeps_the_saved_body() -> None:
     with transaction(write=True) as db:
         row = config_store.add(db, PathTemplate, "finals", GOOD)
         with pytest.raises(AppError):
-            config_store.change(db, row, {"version_padding": 99})
+            config_store.change(db, row, {"type": "copy"})
         with pytest.raises(ValidationError):
             row.body = {"nonsense": True}
         with pytest.raises(AttributeError):
@@ -44,7 +44,7 @@ def test_an_invalid_change_keeps_the_saved_body() -> None:
     with transaction(write=False) as db:
         saved = config_store.find(db, PathTemplate, "finals")
         assert saved is not None
-        assert (saved.folder, saved.version_padding, saved.version) == ("Finals", 3, 1)
+        assert (saved.folder, saved.type, saved.version) == ("Finals", PathType.FOLDER, 1)
 
 
 def test_kinds_share_the_table_but_not_their_keys() -> None:

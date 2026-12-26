@@ -19,9 +19,9 @@ PROXY = {
     "key": "proxy_cache",
     "label": "Proxy cache",
     "asset_type": "proxy",
+    "type": "render",
     "folder": "Proxies/{project_code}/{roll}",
     "storage_root": "cache",
-    "scope": "root",
 }
 
 
@@ -118,7 +118,7 @@ def _resolve(
     )
 
 
-def test_root_scoped_profile_resolves_on_its_root(
+def test_a_template_on_another_root_resolves_there(
     client: TestClient, admin_headers: H, producer: H, station: dict
 ) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=producer)
@@ -135,7 +135,6 @@ def test_root_scoped_profile_resolves_on_its_root(
     client.put(mounts, json={"mount_path": "/V/Lucid/"}, headers=admin_headers)
     body = _resolve(client, on_station, project.json(), "proxy_cache", roll="A001").json()
     assert body["storage_root"] == "cache"
-    assert body["scope"] == "root"
     assert body["relative_path"] == body["root_relative_path"] == "Proxies/P1/A001"
     assert body["absolute_path"] == "/V/Lucid/Proxies/P1/A001"
 
@@ -143,7 +142,7 @@ def test_root_scoped_profile_resolves_on_its_root(
     assert nowhere["absolute_path"] is None, "no workstation, no absolute path"
 
 
-def test_project_scoped_profile_includes_the_project_folder(
+def test_a_template_in_the_project_includes_its_folder(
     client: TestClient, producer: H, station: dict
 ) -> None:
     project = client.post("/api/v1/projects", json={"code": "P2", "name": "P"}, headers=producer)
@@ -158,22 +157,13 @@ def test_project_scoped_profile_includes_the_project_folder(
 
 def test_reserved_assets_remember_their_root(client: TestClient, producer: H) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=producer)
-    versioned = {**PROXY, "key": "proxy_v", "file_name": "{roll}_v{version}.mov"}
+    versioned = {**PROXY, "key": "proxy_v", "file_name": "{roll}_v{version:03}.mov"}
     client.post("/api/v1/path-templates", json=versioned, headers=producer)
     project = client.post("/api/v1/projects", json={"code": "P3", "name": "P"}, headers=producer)
     body = _resolve(client, producer, project.json(), "proxy_v", roll="A1").json()
     asset = client.get(f"/api/v1/assets/{body['asset_uuid']}", headers=producer).json()
     assert asset["storage_root_key"] == "cache"
     assert asset["root_relative_path"] == "Proxies/P3/A1/A1_v001.mov"
-
-
-def test_ocf_profile_must_stay_in_the_project_folder(client: TestClient, producer: H) -> None:
-    path_templates = client.get("/api/v1/path-templates", headers=producer).json()
-    ocf = next(p for p in path_templates if p["key"] == "ocf")
-    patched = client.patch(
-        f"/api/v1/path-templates/{ocf['uuid']}", json={"scope": "root"}, headers=producer
-    )
-    assert patched.json()["error"]["code"] == "invalid_scope"
 
 
 @pytest.fixture
@@ -198,7 +188,9 @@ def test_rules_cannot_send_cards_outside_the_project_folder(
     client: TestClient, setup: Setup
 ) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=setup.producer)
-    client.post("/api/v1/path-templates", json=PROXY, headers=setup.producer)
+    copied = {**PROXY, "type": "copy"}
+    created = client.post("/api/v1/path-templates", json=copied, headers=setup.producer)
+    assert created.status_code == 201, created.text
     set_rules(client, setup, [copy_rule("**/*.wav", "proxy", folder="proxy_cache")])
     started = client.post(
         "/api/v1/offloads", json=start_body(setup, RED_CARD), headers=setup.assistant

@@ -17,9 +17,9 @@ EXPORT = {
     "key": "edit_export",
     "label": "Edit exports",
     "asset_type": "edit",
-    "folder": "Editorial/Exports/{timeline}",
-    "file_name": "{project_code}_{timeline}_v{version}.{ext}",
-    "app": "resolve",
+    "type": "render",
+    "folder": "{project_path}/Editorial/Exports/{timeline}",
+    "file_name": "{project_code}_{timeline}_v{version:03}.{ext}",
 }
 
 
@@ -72,6 +72,33 @@ def test_versions_are_allocated_and_reserved(client: TestClient, editor: H, proj
     assert asset["path_template_key"] == "edit_export"
 
 
+def test_versions_count_up_on_another_root(client: TestClient, producer: H, project: dict) -> None:
+    root = {"key": "cache", "label": "Cache"}
+    assert client.post("/api/v1/storage-roots", json=root, headers=producer).status_code == 201
+    folder = {"folder": "Exports/{project_code}", "file_name": "{timeline}_v{version}.{ext}"}
+    shared = {**EXPORT, **folder, "key": "shared", "storage_root": "cache"}
+    assert client.post("/api/v1/path-templates", json=shared, headers=producer).status_code == 201
+    made = [_resolve(client, producer, project, path_template="shared") for _ in range(2)]
+    assert [m["relative_path"] for m in made] == [
+        "Exports/WAH-9/Cut1_v1.mov",
+        "Exports/WAH-9/Cut1_v2.mov",
+    ]
+
+
+def test_the_same_path_on_two_roots_is_two_files(
+    client: TestClient, producer: H, project: dict
+) -> None:
+    root = {"key": "cache", "label": "Cache"}
+    client.post("/api/v1/storage-roots", json=root, headers=producer)
+    folder = EXPORT["folder"].removeprefix("{project_path}/")
+    shared = {**EXPORT, "folder": folder, "key": "shared", "storage_root": "cache"}
+    client.post("/api/v1/path-templates", json=shared, headers=producer)
+    one = _resolve(client, producer, project)
+    two = _resolve(client, producer, project, path_template="shared")
+    assert one["relative_path"] == two["relative_path"]
+    assert one["asset_uuid"] != two["asset_uuid"]
+
+
 def test_resolve_errors(client: TestClient, editor: H, project: dict) -> None:
     missing = _resolve(client, editor, project, variables={"ext": "mov"})
     assert missing["error"]["code"] == "missing_variables"
@@ -82,7 +109,7 @@ def test_resolve_errors(client: TestClient, editor: H, project: dict) -> None:
     assert unknown["error"]["code"] == "unknown_path_template"
 
 
-def test_profile_without_version_reserves_nothing(
+def test_a_template_without_version_reserves_nothing(
     client: TestClient, editor: H, project: dict
 ) -> None:
     result = _resolve(

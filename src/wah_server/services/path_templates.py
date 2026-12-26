@@ -1,5 +1,6 @@
 """Path templates: where each kind of file is written (dev-docs/02 config, 03 Resolving)."""
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
@@ -15,7 +16,7 @@ from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_variables import allowed_names
 from wah_server.services.storage_roots import get_active_root
-from wah_server.templates import check_known
+from wah_server.templates import check_known, template_fields
 
 IN_PROJECT = "{project_path}"  # a folder starting with this is in the project folder
 AUDITED_FIELDS = [
@@ -78,6 +79,14 @@ def names_project_folders(db: Session, path_template: PathTemplate) -> bool:
     return path_template.project_id is None and path_template.key == chosen
 
 
+def ensure_names_projects(key: str, folder: str) -> None:
+    """422 if new project folders couldn't be named by this folder."""
+    if "project_path" in template_fields(folder):
+        raise AppError(
+            422, "invalid_template", f"'{key}' uses {{project_path}}, which a new project lacks."
+        )
+
+
 def create_path_template(
     db: Session, actor: Actor, data: PathTemplateCreate, project_uuid: str | None = None
 ) -> PathTemplate:
@@ -85,7 +94,7 @@ def create_path_template(
     project = get_by_uuid(db, Project, project_uuid) if project_uuid else None
     if project is not None:
         ensure_active(project)
-        _ensure_same_type(db, data)
+    _ensure_same_type(db, data)
     _ensure_key_free(db, project, data.key)
     _check_tokens(db, data.folder, data.file_name)
     if data.asset_type:
@@ -108,6 +117,8 @@ def update_path_template(
         ensure_active(path_template.project)
     changes = data.model_dump(exclude_unset=True)
     _check_tokens(db, data.folder, data.file_name)
+    if data.folder is not None and names_project_folders(db, path_template):
+        ensure_names_projects(path_template.key, data.folder)
     if "storage_root" in changes:
         get_active_root(db, changes["storage_root"])
     before = audit.snapshot(path_template, AUDITED_FIELDS)
@@ -150,12 +161,12 @@ def _check_tokens(db: Session, *templates: str | None) -> None:
 
 
 def _ensure_same_type(db: Session, data: PathTemplateCreate) -> None:
-    """What uses a studio path template must also be able to use a project's own version."""
-    studio = config_store.find(db, PathTemplate, data.key)
-    if studio is not None and studio.type is not data.type:
-        raise AppError(
-            422, "wrong_path_type", f"The studio's '{data.key}' has type {studio.type.value}."
-        )
+    """One key has one type, in the studio and in every project: presets and rules rely on it."""
+    for other in db.scalars(select(PathTemplate).where(PathTemplate.key == data.key)):
+        if other.type is not data.type:
+            raise AppError(
+                422, "wrong_path_type", f"'{data.key}' already exists with type {other.type.value}."
+            )
 
 
 def _ensure_key_free(db: Session, project: Project | None, key: str) -> None:

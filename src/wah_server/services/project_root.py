@@ -20,6 +20,7 @@ from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.project_fields import FieldValue
 from wah_server.services import config_store
 from wah_server.services.app_settings import PROJECT_FOLDER, get_row, get_setting, set_setting
+from wah_server.services.path_templates import ensure_names_projects
 from wah_server.services.project_code import suggest_code
 from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_variables import check_used, project_values
@@ -67,7 +68,7 @@ def set_project_folder(
     db: Session, actor: Actor, key: str, expected_version: int | None
 ) -> ProjectFolderSetting:
     """Choose the path template that names new project folders. Existing projects stay."""
-    _folder_template(db, key)
+    ensure_names_projects(key, _folder_template(db, key).folder)
     set_setting(db, actor, PROJECT_FOLDER, key, expected_version)
     return describe_project_folder(db)
 

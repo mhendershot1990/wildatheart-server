@@ -34,8 +34,9 @@ SMALL = {
         {
             "key": "graphics",
             "label": "Graphics",
+            "type": "copy",
             "asset_type": "graphics",
-            "folder": "{program.category}/GRAPHICS",
+            "folder": "{project_path}/{program.category}/GRAPHICS",
         }
     ],
     "offload_templates": [
@@ -81,20 +82,23 @@ def test_import_is_idempotent_and_dry_run_changes_nothing() -> None:
 def test_updates_restores_and_archive_missing() -> None:
     _import(SMALL)
     changed = copy.deepcopy(SMALL)
-    changed["path_templates"][0]["folder"] = "GFX"
+    changed["path_templates"][0]["folder"] = "{project_path}/GFX"
     changed["project_fields"][0]["options"][0]["attributes"] = {"category": "03_Y"}
     lines = _import(changed)
     assert lines == [
         "update project_field_option program.CAP: attributes {'category': '02_X'} → "
         "{'category': '03_Y'}",
-        "update path_template graphics: folder '{program.category}/GRAPHICS' → 'GFX'",
+        "update path_template graphics: folder '{project_path}/{program.category}/GRAPHICS' → "
+        "'{project_path}/GFX'",
     ]
     lean = {**changed, "asset_types": [], "offload_templates": []}
     assert _import(lean) == [], "leaving things out archives nothing by default"
     archived = _import(lean, archive=True)
     assert "archive asset_type graphics" in archived
     assert "archive offload_template old_drive" in archived
-    assert not any("ocf" in line or "primary" in line for line in archived), "built-ins stay"
+    assert "archive path_template ocf" in archived
+    kept = {"asset_type ocf", "storage_root primary", "path_template project_root"}
+    assert not {f"archive {name}" for name in kept} & set(archived)
     assert "restore asset_type graphics" in _import(changed)
 
 
