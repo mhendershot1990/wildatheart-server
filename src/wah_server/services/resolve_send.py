@@ -7,41 +7,37 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from wah_server.auth import permissions
 from wah_server.auth.principal import Principal
 from wah_server.errors import AppError
 from wah_server.models import (
-    AudioMatch,
-    AudioSources,
-    JobItemRole,
-    JobRecipe,
-    JobTarget,
+    PathType,
     Project,
     ProjectDay,
+    RenderPer,
     ResolveJob,
-    ResolveJobItem,
     ResolveProject,
-    StepType,
-    User,
-    Workstation,
+    Workflow,
 )
-from wah_server.schemas.resolve_jobs import JobSend, TargetIn
+from wah_server.models.config_bodies.resolve_steps import (
+    OpenProjectStep,
+    RenderStep,
+    ResolveStep,
+    SyncAudioStep,
+)
+from wah_server.schemas.resolve_jobs import JobSend
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
-from wah_server.services.job_recipes import get_active_recipe
+from wah_server.services.path_templates import effective_path_template
 from wah_server.services.project_guard import ensure_active
-from wah_server.services.resolve_audio import AudioRequest, DayAudio, is_audio, match_day
-from wah_server.services.resolve_audio import video_flags as flags_for
+from wah_server.services.resolve_audio import AudioRequest, match_day
 from wah_server.services.resolve_clips import ClipInfo, by_day, require_renderable, selected_clips
+from wah_server.services.resolve_items import choose, job_items
 from wah_server.services.resolve_projects import pick
-from wah_server.services.resolve_steps import StepContext, job_steps, recipe_option
-
-
-@dataclass(frozen=True)
-class Target:
-    kind: JobTarget
-    workstation: Workstation | None = None
-    user: User | None = None
+from wah_server.services.resolve_queue import next_position
+from wah_server.services.resolve_steps import StepContext, find_step, job_steps
+from wah_server.services.resolve_targets import Target, pick_target
+from wah_server.services.workflow_steps import ensure_known
+from wah_server.services.workflows import resolve_workflow
 
 
 @dataclass(frozen=True)
@@ -49,7 +45,8 @@ class Plan:
     """What every job of one send shares."""
 
     project: Project
-    recipe: JobRecipe
+    workflow: Workflow | None  # None: steps picked by hand
+    steps: list[ResolveStep]
     reference: ResolveProject
     target: Target
     audio: AudioRequest | None
@@ -65,21 +62,13 @@ def send_jobs(
         if earlier:
             return earlier, False
     plan = _plan(db, principal, data)
-    picked = selected_clips(db, plan.project, data.clips, data.rolls)
-    require_renderable(picked)
-    jobs: list[ResolveJob] = []
-    for key, infos in by_day(picked).items():
-        day = plan.project.find_day(*key)
-        job = _day_job(db, plan, day, infos) if day else None
-        if job is None:
-            continue
-        job.priority = data.priority
+    jobs = _day_jobs(db, plan, _picked(db, plan, data))
+    for position, job in enumerate(jobs, start=next_position(db)):
+        job.queue_position = position
         job.requested_by_user_id = principal.actor.user_id
         job.requested_by_api_key_id = principal.actor.api_key_id
         job.request_key, job.request_hash = request_key, request_hash
-        jobs.append(job)
-    if not jobs:
-        raise AppError(422, "no_video_clips", "Only audio was selected; send its video too.")
+        db.add(job)
     db.flush()
     for job in jobs:
         _audit(db, principal, job)
@@ -89,57 +78,74 @@ def send_jobs(
 def _plan(db: Session, principal: Principal, data: JobSend) -> Plan:
     project = get_by_uuid(db, Project, data.project)
     ensure_active(project)
-    recipe = get_active_recipe(db, data.recipe)
-    opened = recipe_option(recipe, StepType.OPEN_PROJECT) or {}
-    reference = pick(db, project, data.resolve_project or opened.get("resolve_project"))
-    sync = recipe_option(recipe, StepType.SYNC_AUDIO)
+    workflow = resolve_workflow(db, project, data.workflow) if data.workflow else None
+    steps = data.steps or (workflow.resolve_steps if workflow else [])
+    ensure_known(db, None, steps)
+    for step in steps:
+        if isinstance(step, RenderStep):
+            _ensure_render_path(db, project, step.path_template)
+    opened = find_step(steps, OpenProjectStep)
+    reference = pick(db, project, data.resolve_project or (opened and opened.resolve_project))
+    sync = find_step(steps, SyncAudioStep)
     audio = None
     if sync is not None:
-        sources = data.audio_sources or AudioSources(sync["audio_sources"])
-        match = AudioMatch(sync["audio_match"])
-        audio = AudioRequest(sync["audio_asset_type"], match, sources, data.primary_recorder)
-    return Plan(project, recipe, reference, _target(db, principal, data.target), audio)
+        sources = data.audio_sources or sync.audio_sources
+        audio = AudioRequest(sync.match, sync.audio_from, sources, data.primary_recorder)
+    target = pick_target(db, principal, data.target)
+    return Plan(project, workflow, list(steps), reference, target, audio)
 
 
-def _target(db: Session, principal: Principal, wanted: TargetIn) -> Target:
-    if wanted.kind is JobTarget.ANY_RENDER_NODE:
-        return Target(wanted.kind)
-    if wanted.kind is JobTarget.SESSION:
-        user_uuid = wanted.user or principal.user_uuid
-        if user_uuid is None:
-            raise AppError(422, "user_required", "A `session` job needs a user.")
-        if user_uuid != principal.user_uuid:
-            permissions.check(principal, "resolve_jobs.send_others")
-        user = get_by_uuid(db, User, user_uuid)
-        if not user.is_active:
-            raise AppError(422, "user_inactive", f"{user.username} is deactivated.")
-        return Target(wanted.kind, user=user)
-    station = _workstation(db, principal, wanted.workstation)
-    if not station.is_render_node:
+def _picked(db: Session, plan: Plan, data: JobSend) -> list[ClipInfo]:
+    """The selected clips the workflow takes."""
+    selected = selected_clips(db, plan.project, data.clips, data.rolls)
+    only = plan.workflow.filter if plan.workflow else None
+    picked = [info for info in selected if info.fits(only)]
+    require_renderable(picked)
+    return picked
+
+
+def _day_jobs(db: Session, plan: Plan, picked: list[ClipInfo]) -> list[ResolveJob]:
+    found = [
+        _day_job(db, plan, day, infos)
+        for key, infos in by_day(picked).items()
+        if (day := plan.project.find_day(*key))
+    ]
+    jobs = [job for job in found if job is not None]
+    if not jobs:
         raise AppError(
             422,
-            "not_a_render_node",
-            f"{station.display_name} doesn't run headless Resolve jobs (render node).",
-            {"workstation": station.uuid},
+            "nothing_to_do",
+            "None of the clips you selected fit these steps. Syncing and rendering clips need "
+            "video.",
         )
-    return Target(wanted.kind, workstation=station)
+    _ensure_renders_have_clips(plan.steps, jobs)
+    return jobs
 
 
-def _workstation(db: Session, principal: Principal, uuid: str | None) -> Workstation:
-    if uuid is not None:
-        return get_by_uuid(db, Workstation, uuid)
-    if principal.actor.workstation_id is None:
-        raise AppError(422, "workstation_required", "Name a workstation or send X-WAH-Workstation.")
-    return db.get_one(Workstation, principal.actor.workstation_id)
+def _ensure_renders_have_clips(steps: list[ResolveStep], jobs: list[ResolveJob]) -> None:
+    """A per-clip render that matches nothing is a mistake, not a job that quietly does less."""
+    used = {index for job in jobs for item in job.items for index in item.steps}
+    for index, step in enumerate(steps):
+        if isinstance(step, RenderStep) and step.per is RenderPer.CLIP and index not in used:
+            message = f"No clip you selected matches the render with preset '{step.preset}'."
+            raise AppError(422, "nothing_to_render", message, {"step": index})
+
+
+def _ensure_render_path(db: Session, project: Project, key: str) -> None:
+    """The project's own path template, if it has one, must also be for renders."""
+    if effective_path_template(db, project, key).type is not PathType.RENDER:
+        raise AppError(422, "wrong_path_type", f"'{key}' must be a path template of type render.")
 
 
 def _day_job(db: Session, plan: Plan, day: ProjectDay, infos: list[ClipInfo]) -> ResolveJob | None:
-    """The job for one day, or None when the day has only audio to sync with."""
+    """The job for one day, or None when its clips don't fit the steps."""
     audio = plan.audio
-    video = [i for i in infos if audio is None or not is_audio(i, audio.asset_type)]
-    if not video:
+    if audio is not None and all(info.is_audio or info.fits(audio.match) for info in infos):
+        return None  # only audio: nothing to sync it with
+    matched = match_day(db, (plan.project, day), infos, audio) if audio else None
+    items = job_items(plan.steps, choose(plan.steps, infos, matched))
+    if not items:
         return None
-    matched = None if audio is None else match_day(db, (plan.project, day), infos, audio)
     context = StepContext(
         project=plan.project,
         day=day,
@@ -147,54 +153,20 @@ def _day_job(db: Session, plan: Plan, day: ProjectDay, infos: list[ClipInfo]) ->
         audio_sources=audio.sources.value if audio else None,
         primary_recorder=matched.primary if matched else None,
     )
-    job = ResolveJob(
+    return ResolveJob(
         project=plan.project,
         project_day=day.day_number,
         unit=day.unit,
-        recipe=plan.recipe,
+        workflow=plan.workflow,
         resolve_project=plan.reference,
         target=plan.target.kind,
         target_workstation_id=plan.target.workstation.id if plan.target.workstation else None,
         target_user_id=plan.target.user.id if plan.target.user else None,
-        steps=job_steps(db, plan.recipe, context),
+        steps=job_steps(db, plan.steps, context),
         audio_sources=audio.sources if audio else None,
         primary_recorder=context.primary_recorder,
+        items=items,
     )
-    job.items = _items(video, matched, timeline=_uses_timecode(plan.recipe))
-    db.add(job)
-    return job
-
-
-def _uses_timecode(recipe: JobRecipe) -> bool:
-    types = {step["type"] for step in recipe.steps}
-    return bool(types & {StepType.SYNC_AUDIO, StepType.BUILD_TIMELINE})
-
-
-def _items(
-    video: list[ClipInfo], matched: DayAudio | None, *, timeline: bool
-) -> list[ResolveJobItem]:
-    audio = matched.clips if matched else []
-    items = [
-        ResolveJobItem(
-            asset=info.clip,
-            role=JobItemRole.VIDEO,
-            flags=_video_flags(info, matched, timeline=timeline),
-        )
-        for info in video
-    ]
-    items += [
-        ResolveJobItem(asset=info.clip, role=JobItemRole.AUDIO, recorder=info.recorder, flags=[])
-        for info in audio
-    ]
-    return items
-
-
-def _video_flags(info: ClipInfo, matched: DayAudio | None, *, timeline: bool) -> list[str]:
-    if matched is not None:
-        return flags_for(info.clip, matched.clips)
-    if timeline and info.clip.start_tc is None:
-        return ["no_timecode"]
-    return []
 
 
 def _earlier_jobs(
@@ -216,7 +188,7 @@ def _earlier_jobs(
 
 def _audit(db: Session, principal: Principal, job: ResolveJob) -> None:
     after = {
-        "recipe": job.recipe.key,
+        "workflow": job.workflow.key if job.workflow else None,
         "shoot_day": job.project_day,
         "resolve_project": job.resolve_project.key,
         "target": job.target.value,

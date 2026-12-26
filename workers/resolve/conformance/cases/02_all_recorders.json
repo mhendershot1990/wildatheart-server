@@ -14,7 +14,7 @@
       {"id": "REC01", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000},
       {"id": "ZOOM001", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/ZOOM001.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "Zoom", "timecode": "09:59:55:00", "fps": "25", "duration_frames": 2000}
     ],
-    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "sync_audio"}, {"type": "build_timeline"}]}
+    "steps": [{"type": "open_project"}, {"type": "import"}, {"type": "sync_audio"}, {"type": "build_timeline"}]
   },
   "resolve": {
     "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "25"}]

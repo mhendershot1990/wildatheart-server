@@ -38,7 +38,7 @@ from wah_server.services.plan_summary import (
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
 from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import ManifestLine, SourceFiles, read_manifest
-from wah_server.services.workflows import usable_workflow
+from wah_server.services.workflows import offload_workflow
 
 
 def preview_plan(
@@ -140,8 +140,8 @@ def _inputs(
     sent = data.model_fields_set
     changes: dict[str, object] = {}
     if data.workflows is not None:
-        picked = [usable_workflow(db, project, uuid) for uuid in data.workflows]
-        changes["workflows"] = {w.uuid: w.data for w in picked if w}
+        picked = [offload_workflow(db, project, uuid) for uuid in data.workflows]
+        changes["workflows"] = {w.uuid: w.data for w in picked}
     if "roll_name" in sent:
         changes["roll_name"] = data.roll_name
     if "camera_uuid" in sent:

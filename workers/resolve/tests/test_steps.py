@@ -11,6 +11,10 @@ from tests.helpers import base_job, base_state, run, step
 OPEN: dict[str, Any] = {"type": "open_project"}
 IMPORT: dict[str, Any] = {"type": "import"}
 BUILD: dict[str, Any] = {"type": "build_timeline"}
+PROXY: dict[str, Any] = {
+    "type": "render",
+    "options": {"preset": "proxy", "link_as_proxy": True},
+}
 
 
 def test_full_ingest_day_saves_the_project() -> None:
@@ -227,17 +231,16 @@ def test_render_day_timeline_from_an_earlier_run(tmp_path: Path) -> None:
 
 
 def render_job(tmp_path: Path, preset_file: str | None, ext: str = ".mov") -> dict[str, Any]:
-    job = base_job([OPEN, IMPORT, {"type": "render", "options": {"preset": "proxy"}}])
+    job = base_job([OPEN, IMPORT, PROXY])
     job["render_presets"] = {
-        "proxy": {"resolve_preset_name": "WAH Proxy", "preset_file": preset_file,
-                  "link_as_proxy": True}
-    }  # fmt: skip
+        "proxy": {"resolve_preset_name": "WAH Proxy", "preset_file": preset_file}
+    }
     job["outputs"] = {"proxy": {"clips": {"A001C001": str(tmp_path / f"A001C001{ext}")}}}
     return job
 
 
 def test_render_reports_clips_that_were_never_imported(tmp_path: Path) -> None:
     job = render_job(tmp_path, preset_file=None)
-    job["recipe"]["steps"] = [OPEN, {"type": "render", "options": {"preset": "proxy"}}]
+    job["steps"] = [OPEN, {"type": "render", "options": {"preset": "proxy"}}]
     result, _ = run(job)
     assert step(result, "render").item("A001C001").status == "failed"

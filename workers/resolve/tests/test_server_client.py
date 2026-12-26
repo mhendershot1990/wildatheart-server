@@ -31,12 +31,25 @@ def test_job_detail_becomes_a_spec() -> None:
     assert job.clips[0].path == f"{ROOT}/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov"
     assert job.audio_clips[0].recorder == "MixPre"
     assert [s.type for s in job.steps] == [s["type"] for s in STEPS]
-    assert job.steps[2].options["audio_match"] == "day"
     assert job.steps[3].options == {
         "name_template": "D03_2026-12-10",
         "bin_template": "Timelines/D03",
     }
-    assert job.steps[4].options["output"] == "clip"
+    render = job.steps[4].options
+    assert (render["output"], render["clips"], render["link_as_proxy"]) == (
+        "clip",
+        ["a1", "b1"],
+        True,
+    )
+
+
+def test_items_say_which_steps_use_them() -> None:
+    detail = job_detail()
+    for item in detail["items"]:
+        item["steps"] = [4] if item["uuid"] == "a1" else []
+    job = to_spec(detail)
+    assert job.steps[4].options["clips"] == ["a1"]
+    assert [audio.sync for audio in job.audio_clips] == [False]
 
 
 def test_filled_names_keep_their_braces() -> None:

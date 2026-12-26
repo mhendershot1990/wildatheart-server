@@ -11,7 +11,7 @@
     "audio_clips": [
       {"id": "REC01", "path": "/nas/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000}
     ],
-    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}]}
+    "steps": [{"type": "open_project"}, {"type": "import"}]
   },
   "resolve": {
     "projects": [{

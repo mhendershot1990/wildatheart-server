@@ -24,7 +24,7 @@ def studio(client: TestClient, admin_headers: H) -> Studio:
 def render_proxy(studio: Studio, clip: str) -> None:
     """The plugin, as a worker, renders and links the clip's proxy."""
     client, editor = studio.client, studio.editor
-    sent = studio.send(clips=[clip], recipe="proxies")
+    sent = studio.send(clips=[clip], workflow="proxies")
     assert sent["status"] == 201, sent
     job = sent["jobs"][0]["uuid"]
     claimed = client.post(f"{JOBS}/claim", json=WORKER, headers=editor)

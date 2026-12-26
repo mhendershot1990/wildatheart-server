@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% from "_match_rows.html" import copy_table, match_cells, match_head, tag_table %}
+{% from "_resolve_steps.html" import resolve_steps_form %}
 {% block title %}{{ workflow.label }}{% endblock %}
 {% block content %}
 <p><a href="/admin/workflows">← Workflows</a></p>
 <h1>{{ workflow.label }}</h1>
-<p class="hint">Key <code>{{ workflow.key }}</code> · for {{ workflow.project.code if workflow.project else "every project" }}{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
-<p class="hint">Optional: everything here can also be chosen by hand for each offload.</p>
+<p class="hint">Key <code>{{ workflow.key }}</code> · {{ kinds[workflow.kind] }} · for {{ workflow.project.code if workflow.project else "every project" }}{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
+<p class="hint">Optional: everything here can also be chosen by hand each time. The kind follows from the steps: Tag and Copy make it Ingest, Resolve steps make it Resolve, both make it Full. For now the Resolve steps of a Full workflow are started separately, once the clips are copied.</p>
 <form method="post" action="/admin/workflows/{{ workflow.uuid }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
@@ -44,7 +45,14 @@
   <p class="hint">Sends tagged files to a <a href="/admin/path-templates">path</a>, or leaves them in place. Files no row matches need a path from the user.</p>
   <p class="hint"><strong>Keep all</strong> keeps the source's folders, from the folder the row's path names (<code>**/Graphics/**</code>: what is below Graphics), or else all of them. <strong>Keep only what must stay together</strong> puts files straight into the path, except card layouts, RED clips, image sequences and Mac packages.</p>
   {{ copy_table(copy_rows, choices, clip_roles, copy_outcomes) }}
-  <button type="submit">Save</button>
+
+  <h2>Resolve</h2>
+  <p class="hint">What DaVinci Resolve does with clips already copied, in this order. Start with Open project, then Import. The numbers set the order.</p>
+  {{ resolve_steps_form(resolve_steps, step_choices, choices, clip_roles, render_paths) }}
+  <p><button type="submit">Save</button></p>
+  <p class="buttons">
+    {% for kind, name in step_choices.names.items() %}<button type="submit" name="add" value="{{ kind }}" class="secondary">+ {{ name }}</button>{% endfor %}
+  </p>
 </form>
 
 {% include "_workflow_try.html" %}
@@ -54,7 +62,7 @@
 <form method="post" action="/admin/workflows/{{ workflow.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ workflow.version }}">
-  <p class="hint">It can't be picked for new offloads. Copies already planned don't change.</p>
+  <p class="hint">It can't be picked any more. Copies and Resolve jobs already sent don't change.</p>
   <button type="submit">Archive {{ workflow.key }}</button>
 </form>
 {% endif %}

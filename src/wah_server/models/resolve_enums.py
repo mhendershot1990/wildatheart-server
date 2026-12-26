@@ -26,7 +26,7 @@ class CloudSyncMode(StrEnum):
 
 
 class StepType(StrEnum):
-    """The fixed vocabulary of job recipe steps (dev-docs/10 Job recipes)."""
+    """The fixed vocabulary of Resolve steps (dev-docs/10 Steps)."""
 
     OPEN_PROJECT = "open_project"
     IMPORT = "import"
@@ -90,12 +90,12 @@ class AudioSources(StrEnum):
     PRIMARY = "primary"
 
 
-class AudioMatch(StrEnum):
-    """Which audio clips are paired with a job's video."""
+class AudioFrom(StrEnum):
+    """Where a sync step looks for audio."""
 
-    SAME_DAY = "same_day"
-    SAME_ROLL = "same_roll"
-    SELECTION = "selection"  # only audio clips the user sent with the video
+    SELECTION = "selection"  # only clips the user sent
+    SAME_DAY = "same_day"  # every card of the shoot day
+    SAME_ROLL = "same_roll"  # the cards the sent clips are from
 
 
 class SyncMode(StrEnum):

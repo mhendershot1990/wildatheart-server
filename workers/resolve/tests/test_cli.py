@@ -33,9 +33,7 @@ def test_dry_run_prints_plan_without_resolve(
 def test_plan_lists_layout_and_audio_matches() -> None:
     job = base_job(audio_sources="all")
     job["clips"][1]["timecode"] = "11:00:00:00"
-    job["recipe"]["steps"].append(
-        {"type": "render", "options": {"preset": "r", "output": "timeline"}}
-    )
+    job["steps"].append({"type": "render", "options": {"preset": "r", "output": "timeline"}})
     job["render_presets"] = {"r": {"resolve_preset_name": "Review"}}
     job["outputs"] = {"r": {"timeline": "/out/day.mov"}}
     lines = plan_job(parse_job(job))

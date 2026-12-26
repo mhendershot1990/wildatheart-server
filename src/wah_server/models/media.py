@@ -90,6 +90,7 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     render_preset_id: Mapped[int | None] = mapped_column(
         ForeignKey("config.id", ondelete="RESTRICT")
     )
+    is_proxy: Mapped[bool] = mapped_column(default=False)  # of its source clip
     linked_in_resolve_at: Mapped[datetime | None]
 
     # A tool's output: how its path was chosen, and by whom.

@@ -1,4 +1,4 @@
-"""Run a job's recipe, step by step, stopping at the first step that can't continue."""
+"""Run a job step by step, stopping at the first step that can't continue."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ STOPPING_ERRORS = (StepError, SpecError, ResolveUnavailableError, TimecodeError)
 
 
 def run_job(session: ResolveSession, job: Job) -> JobResult:
-    """Run every recipe step in order, then save the project."""
+    """Run every step in order, then save the project."""
     result = JobResult(job.id)
     state = JobState()
     for step in job.steps:

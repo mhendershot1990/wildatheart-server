@@ -1,4 +1,4 @@
-"""Render presets, job recipes, Resolve project references and their pipeline import/export."""
+"""Render presets, Resolve steps, Resolve project references and their import and export."""
 
 import hashlib
 import re
@@ -9,6 +9,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_asset_types, make_user
+from tests.resolve_helpers import IMPORT, OPEN, PRESET, RENDER, TIMELINE, WORKFLOWS
 from tests.ui_helpers import csrf_from, post_form, ui_login
 from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
@@ -20,25 +21,7 @@ from wah_server.services.pipeline_config.yaml_io import parse_yaml
 
 H = dict[str, str]
 PLAYBOOK = Path(__file__).parents[1] / "examples" / "pipeline" / "wah-playbook-v1.yaml"
-PRESET = {
-    "key": "proxy_nas",
-    "label": "Proxy",
-    "resolve_preset_name": "WAH Proxy",
-    "asset_type": "proxy",
-    "path_template": "proxy",
-    "link_as_proxy": True,
-}
-RECIPE = {
-    "key": "ingest_day",
-    "label": "Ingest day",
-    "steps": [
-        {"type": "open_project"},
-        {"type": "import"},
-        {"type": "sync_audio", "audio_asset_type": "audio_original"},
-        {"type": "build_timeline"},
-        {"type": "render", "preset": "proxy_nas"},
-    ],
-}
+DAY = {"key": "ingest_day", "label": "Ingest day", "steps": WORKFLOWS["ingest_day"]}
 
 
 @pytest.fixture
@@ -48,58 +31,54 @@ def producer(client: TestClient) -> H:
     return login(client, "pat")
 
 
-def test_preset_and_recipe_crud(client: TestClient, producer: H) -> None:
+def test_presets_and_resolve_workflows(client: TestClient, producer: H) -> None:
     preset = client.post("/api/v1/render-presets", json=PRESET, headers=producer)
     assert preset.status_code == 201, preset.text
-    assert preset.json()["asset_type_key"] == "proxy"
-    recipe = client.post("/api/v1/job-recipes", json=RECIPE, headers=producer)
-    assert recipe.status_code == 201, recipe.text
-    steps = recipe.json()["steps"]
-    assert steps[2]["mode"] == "timecode" and steps[2]["audio_sources"] == "all"
-    assert steps[3]["name"] == "{session}_{day_date}"
-    url = f"/api/v1/job-recipes/{recipe.json()['uuid']}"
-    edited = client.patch(url, json={"label": "Day"}, headers={**producer, "If-Match": "1"})
-    assert edited.json()["label"] == "Day"
+    added = client.post("/api/v1/workflows", json=DAY, headers=producer).json()
+    assert added["kind"] == "resolve"
+    assert added["steps"][2]["mode"] == "timecode" and added["steps"][2]["audio_sources"] == "all"
+    assert added["steps"][3]["name"] == "{session}_{day_date}"
+    copy = {"type": "copy", "rows": [{"match": {"path": "**"}, "in_place": True}]}
+    for steps, kind in (([copy, *DAY["steps"]], "full"), ([copy], "ingest"), ([], None)):
+        url = f"/api/v1/workflows/{added['uuid']}"
+        assert client.patch(url, json={"steps": steps}, headers=producer).json()["kind"] == kind
     archived = client.post(
         f"/api/v1/render-presets/{preset.json()['uuid']}/archive", headers=producer
     )
     assert archived.json()["archived_at"] is not None
-    again = client.post("/api/v1/job-recipes", json={**RECIPE, "key": "other"}, headers=producer)
+    again = client.post("/api/v1/workflows", json={**DAY, "key": "other"}, headers=producer)
     assert again.json()["error"]["code"] == "render_preset_archived"
 
 
 @pytest.mark.parametrize(
     ("steps", "message"),
     [
-        ([{"type": "import"}], "starts with open_project"),
-        ([{"type": "open_project"}, {"type": "render", "preset": "p1"}], "needs an import"),
+        ([IMPORT], "start with open_project"),
+        ([OPEN, RENDER], "needs an import"),
         (
-            [
-                {"type": "open_project"},
-                {"type": "import"},
-                {"type": "render", "preset": "p1", "per": "timeline"},
-            ],
+            [OPEN, IMPORT, {**RENDER, "per": "timeline", "link_as_proxy": False}],
             "needs a build_timeline",
         ),
-        ([{"type": "open_project"}, {"type": "open_project"}], "only once"),
-        ([{"type": "open_project"}, {"type": "transcode"}], "does not match any"),
+        ([OPEN, IMPORT, TIMELINE, {**RENDER, "per": "timeline"}], "can't be linked as a proxy"),
+        ([OPEN, OPEN], "only once"),
+        ([OPEN, {"type": "transcode"}], "does not match any"),
     ],
 )
-def test_recipe_steps_are_checked(
+def test_resolve_steps_are_checked(
     client: TestClient, producer: H, steps: list, message: str
 ) -> None:
-    body = {**RECIPE, "steps": steps}
-    response = client.post("/api/v1/job-recipes", json=body, headers=producer)
+    response = client.post("/api/v1/workflows", json={**DAY, "steps": steps}, headers=producer)
     assert response.status_code == 422
     assert message in response.text
 
 
-def test_unknown_or_unfit_preset_and_path_are_refused(client: TestClient, producer: H) -> None:
-    unknown = client.post("/api/v1/job-recipes", json=RECIPE, headers=producer)
+def test_unknown_presets_and_wrong_paths_are_refused(client: TestClient, producer: H) -> None:
+    unknown = client.post("/api/v1/workflows", json=DAY, headers=producer)
     assert unknown.json()["error"]["code"] == "unknown_render_preset"
+    client.post("/api/v1/render-presets", json=PRESET, headers=producer)
     for key, code in (("nope", "unknown_path_template"), ("ocf", "wrong_path_type")):
-        body = {**PRESET, "path_template": key}
-        refused = client.post("/api/v1/render-presets", json=body, headers=producer)
+        body = {**DAY, "steps": [OPEN, IMPORT, {**RENDER, "path_template": key}]}
+        refused = client.post("/api/v1/workflows", json=body, headers=producer)
         assert refused.json()["error"]["code"] == code
 
 
@@ -157,16 +136,16 @@ def test_resolve_project_references(client: TestClient, producer: H) -> None:
     assert patch.status_code == 422, "a local project can't have a cloud media path"
 
 
-def test_presets_and_recipes_import_and_export(producer: H) -> None:
+def test_presets_and_workflows_import_and_export(producer: H) -> None:
     config = parse_yaml(PLAYBOOK.read_text(encoding="utf-8"))
     changes = run_import(Actor.system("test"), config, dry_run=False, archive=False)
     assert "create render_preset proxy_lucidlink" in changes
-    assert "create job_recipe ingest_day" in changes
+    assert "create workflow ingest_day" in changes
     with transaction(write=False) as db:
         exported = export_dict(db)
     assert [p["key"] for p in exported["render_presets"]] == ["proxy_lucidlink"]
-    recipe = exported["job_recipes"][0]
-    assert [s["type"] for s in recipe["steps"]] == [
+    workflow = next(w for w in exported["workflows"] if w["key"] == "ingest_day")
+    assert [s["type"] for s in workflow["steps"]] == [
         "open_project",
         "import",
         "sync_audio",
@@ -177,11 +156,11 @@ def test_presets_and_recipes_import_and_export(producer: H) -> None:
         Actor.system("test"), parse_yaml(PLAYBOOK.read_text()), dry_run=False, archive=False
     )
     assert again == []
-    recipe["steps"][2]["audio_sources"] = "primary"
+    workflow["steps"][2]["audio_sources"] = "primary"
     changed = run_import(
         Actor.system("test"), parse_yaml_dict(exported), dry_run=False, archive=False
     )
-    assert changed == [changed[0]] and changed[0].startswith("update job_recipe ingest_day: steps")
+    assert changed == [changed[0]] and changed[0].startswith("update workflow ingest_day: steps")
 
 
 def parse_yaml_dict(data: dict) -> PipelineConfig:
@@ -198,8 +177,7 @@ def test_admin_pages(client: TestClient, producer: H) -> None:
     project = _project(client, producer)
     admin = _admin_ui(client)
     page = "/admin/render-presets"
-    form = {k: str(v) for k, v in PRESET.items() if k != "link_as_proxy"}
-    assert "Added proxy_nas." in post_form(admin, page, page, form).text
+    assert "Added proxy_nas." in post_form(admin, page, page, PRESET).text
     found = re.search(r'/admin/render-presets/([0-9a-f-]{36})"', admin.get(page).text)
     assert found is not None
     uuid = found.group(1)
@@ -210,14 +188,6 @@ def test_admin_pages(client: TestClient, producer: H) -> None:
         files={"preset_file": ("C:\\Presets\\proxy.xml", b"<Preset/>", "application/xml")},
     )
     assert "Preset file stored." in upload.text and "proxy.xml" in upload.text
-    recipes = "/admin/job-recipes"
-    steps = "- type: open_project\n- type: import\n- type: render\n  preset: proxy_nas\n"
-    added = post_form(admin, recipes, recipes, {"key": "proxies", "label": "P", "steps": steps})
-    assert "Added proxies." in added.text
-    bad = post_form(
-        admin, recipes, recipes, {"key": "bad", "label": "B", "steps": "- type: import"}
-    )
-    assert "starts with open_project" in bad.text
     references = "/admin/resolve-projects"
     form = {"project": project["uuid"], "key": "edit", "label": "Edit", "kind": "local"}
     form |= {"db_type": "disk", "db_name": "WAH", "project_name": "{project_code}"}

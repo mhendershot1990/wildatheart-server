@@ -6,31 +6,19 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from starlette.datastructures import UploadFile
 
-from wah_server.admin_ui.rendering import build, checked, record_version, render, text, values
+from wah_server.admin_ui.rendering import build, record_version, render, text, values
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import PathType, RenderPreset
+from wah_server.models import RenderPreset
 from wah_server.schemas.resolve_config import PresetCreate, PresetUpdate
-from wah_server.services import asset_types, path_templates, render_presets
+from wah_server.services import render_presets
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(prefix="/render-presets")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
-TEXT_FIELDS = ["label", "resolve_preset_name", "asset_type", "path_template"]
-
-
-def _choices() -> dict[str, Any]:
-    with transaction(write=False) as db:
-        return {
-            "asset_types": [t.key for t in asset_types.list_asset_types(db)],
-            "path_templates": [
-                p.key
-                for p in path_templates.list_studio_path_templates(db)
-                if p.type is PathType.RENDER
-            ],
-        }
+TEXT_FIELDS = ["label", "resolve_preset_name"]
 
 
 def _list_page(
@@ -38,7 +26,7 @@ def _list_page(
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         rows = render_presets.list_presets(db, include_archived=True)
-    full = {"presets": rows, "values": {}, **_choices(), **(context or {})}
+    full = {"presets": rows, "values": {}, **(context or {})}
     return render(request, "render_presets.html", me, full, status)
 
 
@@ -50,12 +38,9 @@ def _edit_page(
     defaults = {
         "label": preset.label,
         "resolve_preset_name": preset.resolve_preset_name,
-        "asset_type": preset.asset_type_key,
-        "path_template": preset.path_template,
-        "link_as_proxy": preset.link_as_proxy,
         "version": str(preset.version),
     }
-    full = {"preset": preset, "values": defaults, **_choices(), **context}
+    full = {"preset": preset, "values": defaults, **context}
     return render(request, "render_preset_edit.html", me, full, status)
 
 
@@ -66,8 +51,7 @@ def list_presets(request: Request, me: Manager) -> HTMLResponse:
 
 @router.post("")
 def create_preset(request: Request, post: ManagerPost) -> HTMLResponse:
-    fields: dict[str, Any] = values(post.form, ["key", *TEXT_FIELDS])
-    fields["link_as_proxy"] = checked(post.form, "link_as_proxy")
+    fields = values(post.form, ["key", *TEXT_FIELDS])
     try:
         data = build(PresetCreate, fields)
         with transaction(write=True) as db:
@@ -84,8 +68,7 @@ def edit_preset(request: Request, uuid: str, me: Manager) -> HTMLResponse:
 
 @router.post("/{uuid}")
 def update_preset(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
-    fields: dict[str, Any] = values(post.form, TEXT_FIELDS)
-    fields["link_as_proxy"] = checked(post.form, "link_as_proxy")
+    fields = values(post.form, TEXT_FIELDS)
     try:
         version = record_version(text(post.form, "version"))
         data = build(PresetUpdate, fields)

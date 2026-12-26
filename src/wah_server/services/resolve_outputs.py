@@ -1,10 +1,10 @@
 """Render outputs: server-resolved paths, registered as assets (dev-docs/10).
 
-The worker asks where to write each render; the path comes from the render preset's path
+The worker asks where to write each render; the path comes from the render step's path
 template, resolved like any tool's (`path_resolve`: versions, storage roots, the worker's
 own mounts). The asset is reserved then, with its source clip, and marked written when
 the worker reports it. A written render of a
-preset with `link_as_proxy` is its clip's proxy.
+step with `link_as_proxy` is its clip's proxy.
 """
 
 from dataclasses import dataclass
@@ -102,6 +102,7 @@ def _describe(db: Session, asset: Asset, render: _Render) -> None:
     asset.resolve_job_id = job.id
     asset.render_preset_id = get_by_uuid(db, RenderPreset, render.options["preset_uuid"]).id
     asset.source_asset_id = item.asset_id if item else None
+    asset.is_proxy = bool(render.options["link_as_proxy"])
     columns = shoot_columns(item.asset) if item else day_columns(job.day)
     for name, value in columns.items():
         setattr(asset, name, value)

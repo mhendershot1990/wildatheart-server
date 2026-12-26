@@ -37,7 +37,7 @@ def test_add_edit_and_archive_a_workflow(client: TestClient, setup: Setup) -> No
     added = post_form(client, LIST, LIST, {"key": "podcast", "label": "Podcast", "project": ""})
     assert (added.status_code, "Now fill in its steps" in added.text) == (200, True)
     workflow = _saved(client, setup, "podcast")
-    assert workflow["steps"] == [{"type": "tag", "rows": []}, {"type": "copy", "rows": []}]
+    assert (workflow["steps"], workflow["kind"]) == ([], None)
     page = f"{LIST}/{workflow['uuid']}"
     edit = {
         "label": "Podcast day",

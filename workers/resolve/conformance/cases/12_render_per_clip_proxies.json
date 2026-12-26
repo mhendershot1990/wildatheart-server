@@ -9,8 +9,8 @@
       {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:01:00:00", "fps": "25", "duration_frames": 500},
       {"id": "IMG_0001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/PHONE/IMG_0001.MOV", "folder": "01_ORIGINALS/VIDEO/03/PHONE", "camera": "PHONE", "timecode": null, "fps": "25", "duration_frames": 100}
     ],
-    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "render", "options": {"preset": "proxy", "output": "clip"}}]},
-    "render_presets": {"proxy": {"resolve_preset_name": "WAH Proxy", "preset_file": "/presets/wah_proxy.xml", "link_as_proxy": true}},
+    "steps": [{"type": "open_project"}, {"type": "import"}, {"type": "render", "options": {"preset": "proxy", "output": "clip", "link_as_proxy": true}}],
+    "render_presets": {"proxy": {"resolve_preset_name": "WAH Proxy", "preset_file": "/presets/wah_proxy.xml"}},
     "outputs": {"proxy": {"clips": {
       "A001C001": "{out}/proxies/A001C001.mov",
       "A001C002": "{out}/proxies/A001C002.mov",

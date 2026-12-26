@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
 from wah_server.db.types import str_enum
-from wah_server.models.config_kinds import JobRecipe, ResolveProject
+from wah_server.models.config_kinds import ResolveProject, Workflow
 from wah_server.models.media import Asset
 from wah_server.models.projects import Project
 from wah_server.models.resolve_enums import (
@@ -23,11 +23,11 @@ from wah_server.models.shoot import ProjectDay
 
 
 class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
-    """One recipe run on one project day's clips, by one worker (claim/lease/sweeper)."""
+    """Resolve steps run on one project day's clips, by one worker (claim/lease/sweeper)."""
 
     __tablename__ = "resolve_jobs"
     __table_args__ = (
-        Index("ix_resolve_jobs_claim", "status", "priority", "id"),
+        Index("ix_resolve_jobs_claim", "status", "queue_position"),
         Index("ix_resolve_jobs_request", "request_key"),
     )
 
@@ -36,7 +36,8 @@ class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     )
     project_day: Mapped[int]
     unit: Mapped[str] = mapped_column(String(50))
-    recipe_id: Mapped[int] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
+    # Null: the user picked the steps by hand.
+    workflow_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     resolve_project_id: Mapped[int] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     target: Mapped[JobTarget] = mapped_column(str_enum(JobTarget))
     target_workstation_id: Mapped[int | None] = mapped_column(
@@ -46,13 +47,14 @@ class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     status: Mapped[ResolveJobStatus] = mapped_column(
         str_enum(ResolveJobStatus), default=ResolveJobStatus.QUEUED
     )
-    # The recipe's steps as sent (options filled in), each with its own status, so editing
-    # the recipe later never changes a queued job.
+    # The steps as sent (options filled in), each with its own status, so editing the
+    # workflow later never changes a queued job.
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     current_step: Mapped[int | None]
     audio_sources: Mapped[AudioSources | None] = mapped_column(str_enum(AudioSources))
     primary_recorder: Mapped[str | None] = mapped_column(String(100))
-    priority: Mapped[int] = mapped_column(default=0)
+    # Its place among the unfinished jobs, lowest first; the user can change it.
+    queue_position: Mapped[int]
     requested_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT")
     )
@@ -78,7 +80,7 @@ class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(String(2000))
 
     project: Mapped[Project] = relationship(lazy="joined")
-    recipe: Mapped[JobRecipe] = relationship(lazy="joined", foreign_keys=[recipe_id])
+    workflow: Mapped[Workflow | None] = relationship(lazy="joined", foreign_keys=[workflow_id])
     resolve_project: Mapped[ResolveProject] = relationship(
         lazy="joined", foreign_keys=[resolve_project_id]
     )
@@ -106,6 +108,8 @@ class ResolveJobItem(IdMixin, PublicIdMixin, TimestampMixin, Base):
     job_id: Mapped[int] = mapped_column(ForeignKey("resolve_jobs.id", ondelete="CASCADE"))
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"), index=True)
     role: Mapped[JobItemRole] = mapped_column(str_enum(JobItemRole))
+    # Which sync step (audio) or per-clip render steps (video) use it, by index.
+    steps: Mapped[list[int]] = mapped_column(JSON, default=list)
     # Which recorder an audio clip came from: its card's camera label, else the card's name.
     recorder: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[JobItemStatus] = mapped_column(

@@ -1,6 +1,6 @@
 """The job spec: what the server sends a worker for one Resolve job (one shoot day).
 
-Field names follow dev-docs/10-resolve-jobs.md (resolve_projects, render_presets, job_recipes).
+Field names follow dev-docs/10-resolve-jobs.md (resolve_projects, render_presets, steps).
 """
 
 from __future__ import annotations
@@ -51,6 +51,7 @@ class AudioClip:
     timecode: str | None = None
     fps: str | None = None
     duration_frames: int | None = None
+    sync: bool = True  # False: imported, but neither synced nor placed on the timeline
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,6 @@ class RenderPreset:
     resolve_preset_name: str
     preset_file: str | None = None
     force_import: bool = False
-    link_as_proxy: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def _mapping(data: Json, key: str) -> dict[str, Any]:
 
 
 def _steps(data: Json) -> tuple[Step, ...]:
-    steps = tuple(_build(Step, s, "recipe step") for s in _items(data, "steps"))
+    steps = tuple(_build(Step, s, "step") for s in _items(data, "steps"))
     for step in steps:
         if step.type not in STEP_TYPES:
             raise SpecError(f"unknown step type {step.type!r}")
@@ -134,11 +134,10 @@ def _outputs(data: Json) -> dict[str, RenderOutputs]:
 
 def parse_job(data: Json) -> Job:
     """Build a Job from the JSON the server (or a job.json file) provides."""
-    recipe = _mapping(data, "recipe")
     fields = {
         key: value
         for key, value in data.items()
-        if key not in {"recipe", "resolve_project", "clips", "audio_clips"}
+        if key not in {"steps", "resolve_project", "clips", "audio_clips"}
         and key not in {"render_presets", "outputs"}
     }
     job = _build(
@@ -148,7 +147,7 @@ def parse_job(data: Json) -> Job:
             "resolve_project": _build(
                 ResolveProjectRef, data.get("resolve_project"), "resolve_project"
             ),
-            "steps": _steps(recipe),
+            "steps": _steps(data),
             "clips": tuple(_build(Clip, c, "clip") for c in _items(data, "clips")),
             "audio_clips": tuple(
                 _build(AudioClip, a, "audio clip") for a in _items(data, "audio_clips")

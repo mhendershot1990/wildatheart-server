@@ -16,6 +16,7 @@ from wah_resolve.server import Json, Server
 from wah_resolve.server_job import to_spec
 from wah_resolve.session import ResolveSession
 from wah_resolve.spec import Job, RenderOutputs, Step
+from wah_resolve.steps.render import parse_options
 
 ALLOCATED = "(path from the server)"
 
@@ -71,8 +72,8 @@ def _run_one(
 
 
 def _done(reserved: Reserved, result: StepResult, index: int) -> dict[str, list[Json]]:
-    preset = reserved.job.render_presets[str(result.info.get("preset", ""))]
-    return output_done(reserved, result, index, preset.link_as_proxy)
+    link = parse_options(reserved.job.steps[index].options).link_as_proxy
+    return output_done(reserved, result, index, link)
 
 
 def run_dry(run: Run) -> str | None:

@@ -4,7 +4,7 @@
   "job": {
     "id": "job-11", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
     "resolve_project": {"kind": "cloud", "project_name": "CAP_Cloud", "cloud_media_path": "/Volumes/LucidLink/CAP", "cloud_sync_mode": "proxy_only", "cloud_is_collab": true, "create_if_missing": true},
-    "recipe": {"steps": [{"type": "open_project"}]}
+    "steps": [{"type": "open_project"}]
   },
   "resolve": {},
   "expect": {

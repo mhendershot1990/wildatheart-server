@@ -11,16 +11,18 @@ from wah_server.models import (
     Asset,
     AssetFile,
     AssetStatus,
-    AssetType,
     CopyStatus,
+    FileRole,
     Offload,
     PlanState,
     Project,
     ProjectDay,
 )
+from wah_server.models.config_bodies.matching import Match
 from wah_server.models.media import is_clip
-from wah_server.services.clip_grouping import card_roots, container
+from wah_server.services.clip_grouping import ClipGroup, card_roots, container
 from wah_server.services.file_status import ESSENCE_ROLES
+from wah_server.services.plan_rows import clip_subject, matches
 from wah_server.services.shoot_columns import shot_on
 
 type DayKey = tuple[int, str]  # day number and unit
@@ -31,21 +33,36 @@ PRESENT = {CopyStatus.COPIED, CopyStatus.SECURED, CopyStatus.INDEXED}
 
 @dataclass
 class ClipInfo:
-    """A clip with its essence files: their paths, copy statuses and asset types."""
+    """A clip with its essence files: their paths, on the card and in the project, and statuses."""
 
     clip: Asset
     files: list[str] = field(default_factory=list)  # relative to the project folder
     statuses: set[CopyStatus] = field(default_factory=set)
-    asset_types: set[str] = field(default_factory=set)
+    on_card: list[tuple[str, FileRole]] = field(default_factory=list)
     bin: str = ""
 
     @property
     def renderable(self) -> bool:
-        """Secured, or partial with every planned essence file already copied."""
+        """In the project, and secured or partial with every planned essence file copied."""
+        if not self.files:
+            return False  # left in place on its source
         if self.clip.status in DONE:
             return True
         partial = self.clip.status is AssetStatus.PARTIAL
         return partial and bool(self.statuses) and self.statuses <= PRESENT
+
+    @property
+    def is_audio(self) -> bool:
+        return bool(self.on_card) and all(role is FileRole.AUDIO for _, role in self.on_card)
+
+    def fits(self, match: Match | None) -> bool:
+        """Whether a step with this match works on the clip."""
+        if match is None:
+            return True
+        if not self.on_card:
+            return False
+        clip = ClipGroup(self.clip.name, self.clip.grouping_rule or "", self.on_card)
+        return matches(match, clip_subject(clip).tagged(self.clip.asset_type_key))
 
     @property
     def recorder(self) -> str:
@@ -76,19 +93,14 @@ def selected_clips(
     return describe(db, clips)
 
 
-def day_clips(db: Session, project: Project, day: ProjectDay, asset_type: str) -> list[ClipInfo]:
-    """A shoot day's clips of one asset type (e.g. its recorders' audio)."""
-    typed = select(AssetFile.asset_id).where(
-        AssetFile.source_file_id.is_(None), AssetFile.asset_type.has(AssetType.key == asset_type)
-    )
-    stmt = select(Asset).where(
-        Asset.project_id == project.id, shot_on(Asset, day), is_clip(), Asset.id.in_(typed)
-    )
+def day_clips(db: Session, project: Project, day: ProjectDay) -> list[ClipInfo]:
+    """Every clip of a shoot day."""
+    stmt = select(Asset).where(Asset.project_id == project.id, shot_on(Asset, day), is_clip())
     return describe(db, list(db.scalars(stmt)))
 
 
 def describe(db: Session, clips: list[Asset]) -> list[ClipInfo]:
-    """Attach each clip's planned essence files (paths, statuses, types) and its bin."""
+    """Attach each clip's planned essence files (paths, statuses) and its bin."""
     infos = {clip.id: ClipInfo(clip) for clip in clips}
     stmt = select(AssetFile).where(
         AssetFile.asset_id.in_(infos.keys()),
@@ -99,8 +111,8 @@ def describe(db: Session, clips: list[Asset]) -> list[ClipInfo]:
         info = infos[media.asset_id]
         if media.copy_status is not None:
             info.statuses.add(media.copy_status)
-        if media.asset_type_key is not None:
-            info.asset_types.add(media.asset_type_key)
+        if media.card_relative_path is not None:
+            info.on_card.append((media.card_relative_path, media.role))
         if media.relative_path is not None:
             info.files.append(media.relative_path)
             info.bin = info.bin or _bin(media, info.clip.grouping_rule or "")
@@ -115,7 +127,7 @@ def require_renderable(infos: list[ClipInfo]) -> None:
         raise AppError(
             422,
             "clips_not_renderable",
-            f"Not secured yet (or essence files missing): {names}",
+            f"Not copied and secured in the project yet: {names}",
             {"clips": [{"uuid": c.uuid, "status": c.status.value} for c in blocked]},
         )
 

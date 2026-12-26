@@ -99,3 +99,4 @@ Call names in the log: `ProjectManager.{SetCurrentDatabase, CreateFolder, LoadPr
 | 11 | Cloud open: create missing (collab, `proxy_only`) |
 | 12 | Render per clip: preset import fallback, render timeline, mark in/out, `LinkProxyMedia` |
 | 13 | Render the day timeline whole with an existing preset |
+| 14 | Audio with `sync: false` is only imported; a render with `clips` renders only those |

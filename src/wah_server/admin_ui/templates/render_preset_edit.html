@@ -23,7 +23,7 @@
 <form method="post" action="/admin/render-presets/{{ preset.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ preset.version }}">
-  <p class="hint">Recipes can't use this preset any more. Proxies already rendered keep it.</p>
+  <p class="hint">New Render steps can't use this preset. Proxies already rendered keep it.</p>
   <button type="submit">Archive {{ preset.key }}</button>
 </form>
 {% endif %}

@@ -20,7 +20,7 @@ BASE = json.loads((CASES / "01_two_cameras_one_recorder.json").read_text(encodin
 def base_job(steps: list[Json] | None = None, **changes: Any) -> Json:
     job = copy.deepcopy(BASE["job"])
     if steps is not None:
-        job["recipe"] = {"steps": steps}
+        job["steps"] = steps
     return job | changes
 
 

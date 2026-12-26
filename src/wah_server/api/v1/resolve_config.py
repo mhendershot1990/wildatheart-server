@@ -1,4 +1,4 @@
-"""Render presets, job recipes and Resolve project references (dev-docs/04 Resolve jobs)."""
+"""Render presets and Resolve project references (dev-docs/04 Resolve jobs)."""
 
 from typing import Annotated
 
@@ -11,16 +11,13 @@ from wah_server.schemas.resolve_config import (
     PresetCreate,
     PresetOut,
     PresetUpdate,
-    RecipeCreate,
-    RecipeOut,
-    RecipeUpdate,
 )
 from wah_server.schemas.resolve_projects import (
     ResolveProjectCreate,
     ResolveProjectOut,
     ResolveProjectUpdate,
 )
-from wah_server.services import job_recipes, render_presets, resolve_projects
+from wah_server.services import render_presets, resolve_projects
 
 router = APIRouter(tags=["resolve"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
@@ -78,33 +75,6 @@ def download_preset_file(uuid: str, _: PresetReader) -> Response:
         name, content = render_presets.preset_file(db, uuid)
     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
     return Response(content, media_type="application/xml", headers=headers)
-
-
-@router.get("/job-recipes", response_model=list[RecipeOut])
-def list_recipes(_: Reader, archived: bool = False) -> list[RecipeOut]:
-    with transaction(write=False) as db:
-        rows = job_recipes.list_recipes(db, include_archived=archived)
-        return [RecipeOut.model_validate(r) for r in rows]
-
-
-@router.post("/job-recipes", response_model=RecipeOut, status_code=201)
-def create_recipe(body: RecipeCreate, principal: Manager) -> RecipeOut:
-    with transaction(write=True) as db:
-        return RecipeOut.model_validate(job_recipes.create_recipe(db, principal.actor, body))
-
-
-@router.patch("/job-recipes/{uuid}", response_model=RecipeOut)
-def update_recipe(uuid: str, body: RecipeUpdate, principal: Manager, version: Version) -> RecipeOut:
-    with transaction(write=True) as db:
-        recipe = job_recipes.update_recipe(db, principal.actor, uuid, body, version)
-        return RecipeOut.model_validate(recipe)
-
-
-@router.post("/job-recipes/{uuid}/archive", response_model=RecipeOut)
-def archive_recipe(uuid: str, principal: Manager, version: Version) -> RecipeOut:
-    with transaction(write=True) as db:
-        recipe = job_recipes.archive_recipe(db, principal.actor, uuid, version)
-        return RecipeOut.model_validate(recipe)
 
 
 @router.get("/projects/{uuid}/resolve-projects", response_model=list[ResolveProjectOut])

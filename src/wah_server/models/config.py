@@ -32,7 +32,6 @@ class ConfigKind(StrEnum):
     WORKFLOW = "workflow"
     PROJECT_FIELD = "project_field"
     RENDER_PRESET = "render_preset"
-    JOB_RECIPE = "job_recipe"
     RESOLVE_PROJECT = "resolve_project"
     APP_SETTING = "app_setting"
     FILE_TYPES = "file_types"

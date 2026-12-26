@@ -34,33 +34,19 @@ from wah_server.services.shoot_columns import (
 )
 
 H = dict[str, str]
-SYNC_RECIPE = {
-    "key": "ingest_day",
-    "label": "Ingest day",
-    "steps": [
-        {"type": "open_project"},
-        {"type": "import"},
-        {"type": "sync_audio", "audio_asset_type": "audio_original"},
-        {"type": "build_timeline"},
-        {"type": "render", "preset": "proxy_nas"},
-    ],
-}
-PROXY_RECIPE = {
-    "key": "proxies",
-    "label": "Proxies",
-    "steps": [
-        {"type": "open_project"},
-        {"type": "import"},
-        {"type": "render", "preset": "proxy_nas"},
-    ],
-}
-PRESET = {
-    "key": "proxy_nas",
-    "label": "Proxy",
-    "resolve_preset_name": "WAH Proxy",
+PRESET = {"key": "proxy_nas", "label": "Proxy", "resolve_preset_name": "WAH Proxy"}
+OPEN, IMPORT, TIMELINE = {"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}
+SYNC = {"type": "sync_audio", "match": {"asset_type": "audio_original"}, "audio_from": "same_day"}
+RENDER = {
+    "type": "render",
+    "preset": "proxy_nas",
     "asset_type": "proxy",
     "path_template": "proxy",
     "link_as_proxy": True,
+}
+WORKFLOWS = {
+    "ingest_day": [OPEN, IMPORT, SYNC, TIMELINE, RENDER],
+    "proxies": [OPEN, IMPORT, RENDER],
 }
 
 
@@ -72,9 +58,20 @@ class Studio:
     editor: H  # on the render node, with X-WAH-Workstation
     station: dict  # the render node (the copy-tool workstation)
     days: dict[int, str] = field(default_factory=dict)  # day number → uuid
+    workflows: dict[str, str] = field(default_factory=dict)  # key → uuid
 
-    def send(self, headers: H | None = None, **body: object) -> dict:
-        payload = {"project": self.project["uuid"], "recipe": "ingest_day", **body}
+    def add_workflow(self, key: str, steps: list[dict], **more: object) -> None:
+        body = {"key": key, "label": key, "steps": steps, **more}
+        added = self.client.post("/api/v1/workflows", json=body, headers=self.producer)
+        assert added.status_code == 201, added.text
+        self.workflows[key] = added.json()["uuid"]
+
+    def send(
+        self, headers: H | None = None, workflow: str | None = "ingest_day", **body: object
+    ) -> dict:
+        """Send with a workflow by its key; None: by hand."""
+        uuid = self.workflows[workflow] if workflow else None
+        payload = {"project": self.project["uuid"], "workflow": uuid, **body}
         response = self.client.post(
             "/api/v1/resolve-jobs", json=payload, headers=headers or self.editor
         )
@@ -100,10 +97,11 @@ def make_studio(client: TestClient, admin_headers: H) -> Studio:
     local = {"key": "edit", "label": "Edit", "kind": "local", "db_type": "disk", "db_name": "WAH"}
     client.post(f"{base}/resolve-projects", json=local, headers=producer)
     client.post("/api/v1/render-presets", json=PRESET, headers=producer)
-    for recipe in (SYNC_RECIPE, PROXY_RECIPE):
-        assert client.post("/api/v1/job-recipes", json=recipe, headers=producer).status_code == 201
     editor = {**login(client, "eve"), "X-WAH-Workstation": station["uuid"]}
-    return Studio(client, project, producer, editor, station, days)
+    studio = Studio(client, project, producer, editor, station, days)
+    for key, steps in WORKFLOWS.items():
+        studio.add_workflow(key, steps)
+    return studio
 
 
 def add_roll(studio: Studio, name: str, day: int, camera: str) -> None:

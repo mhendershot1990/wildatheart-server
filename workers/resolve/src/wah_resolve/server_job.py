@@ -23,6 +23,7 @@ def to_spec(detail: Json, presets: dict[str, Json] | None = None) -> Job:
         raise SpecError("this workstation doesn't mount the project's storage root")
     items: list[Json] = detail["items"]
     names = timeline_names(detail)
+    sync = next((s["index"] for s in detail["steps"] if s["type"] == "sync_audio"), None)
     return parse_job(
         {
             "id": detail["uuid"],
@@ -32,10 +33,10 @@ def to_spec(detail: Json, presets: dict[str, Json] | None = None) -> Job:
             "date": detail.get("day_date") or dt.date.today().isoformat(),
             "resolve_project": project_ref(detail["resolve_project"]),
             "clips": [_video(root, i) for i in items if i["role"] == "video"],
-            "audio_clips": [_audio(root, i) for i in items if i["role"] == "audio"],
+            "audio_clips": [_audio(root, i, sync) for i in items if i["role"] == "audio"],
             "audio_sources": detail.get("audio_sources") or "all",
             "primary_recorder": detail.get("primary_recorder"),
-            "recipe": {"steps": [worker_step(s, names) for s in detail["steps"]]},
+            "steps": [worker_step(s, names, detail["items"]) for s in detail["steps"]],
             "render_presets": presets or {},
         }
     )
@@ -93,14 +94,16 @@ def _video(root: str, item: Json) -> Json:
     return {**_common(root, item), "camera": camera, "roll": item["roll"]}
 
 
-def _audio(root: str, item: Json) -> Json:
+def _audio(root: str, item: Json, sync: int | None) -> Json:
+    """Without a sync step, all audio goes on the timeline."""
     recorder = item.get("recorder") or item.get("camera") or item["roll"]
-    return {**_common(root, item), "recorder": recorder}
+    used = sync is None or sync in item["steps"]
+    return {**_common(root, item), "recorder": recorder, "sync": used}
 
 
-def worker_step(step: Json, names: Json) -> Json:
-    """A job step (server options) as a recipe step (worker options); `names` are the day
-    timeline's name and bin, which a render step's `_render` timeline follows."""
+def worker_step(step: Json, names: Json, items: list[Json]) -> Json:
+    """A job step with worker options; `names` are the day timeline's name and bin, which a
+    render step's `_render` timeline follows. A per-clip render only takes its own `items`."""
     kind: str = step["type"]
     options: dict[str, Any] = step.get("options") or {}
     if kind == "sync_audio":
@@ -108,19 +111,22 @@ def worker_step(step: Json, names: Json) -> Json:
     if kind == "build_timeline":
         return {"type": kind, "options": names}
     if kind == "render":
-        render = {"preset": options["preset"], "output": options["per"], **names}
-        return {"type": kind, "options": render}
+        render = {
+            "preset": options["preset"],
+            "output": options["per"],
+            "link_as_proxy": options["link_as_proxy"],
+            "clips": [item["uuid"] for item in items if step["index"] in item["steps"]],
+        }
+        return {"type": kind, "options": render | names}
     return {"type": kind, "options": {}}  # open_project and import: the job says it all
 
 
 def _sync_options(options: Json) -> Json:
-    match = "selection" if options.get("audio_match") == "selection" else "day"
     return {
         "mode": options.get("mode", "timecode"),
         "channel": options.get("channel", "auto"),
         "retain_embedded_audio": bool(options.get("retain_embedded_audio")),
         "retain_video_metadata": bool(options.get("retain_video_metadata")),
-        "audio_match": match,
     }
 
 

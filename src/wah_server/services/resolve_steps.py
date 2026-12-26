@@ -1,15 +1,23 @@
-"""A job's steps: the recipe's, with options filled in when the job is sent (dev-docs/10).
+"""A job's steps, with options filled in when the job is sent (dev-docs/10).
 
-Jobs keep this copy, so editing a recipe or preset later never changes a queued job.
+Jobs keep this copy, so editing a workflow or preset later never changes a queued job.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import JobRecipe, Project, ProjectDay, StepStatus, StepType
+from wah_server.models import Project, ProjectDay, StepStatus
+from wah_server.models.config_bodies.resolve_steps import (
+    BuildTimelineStep,
+    OpenProjectStep,
+    RenderStep,
+    ResolveStep,
+    SyncAudioStep,
+)
 from wah_server.paths import UnsafePathError
 from wah_server.services.project_variables import day_values, project_values, today
 from wah_server.services.render_presets import get_active_preset
@@ -25,22 +33,24 @@ class StepContext:
     primary_recorder: str | None
 
 
-def recipe_option(recipe: JobRecipe, step_type: StepType) -> dict[str, Any] | None:
-    """The recipe's options for a step type, or None when it doesn't run that step."""
-    return next((s for s in recipe.steps if s["type"] == step_type), None)
+def find_step[S: ResolveStep](steps: Sequence[ResolveStep], wanted: type[S]) -> S | None:
+    """The first step of a type, or None when it isn't run."""
+    return next((step for step in steps if isinstance(step, wanted)), None)
 
 
-def job_steps(db: Session, recipe: JobRecipe, context: StepContext) -> list[dict[str, Any]]:
-    """The recipe's steps for one day's job, each `pending`, with resolved options."""
+def job_steps(
+    db: Session, steps: Sequence[ResolveStep], context: StepContext
+) -> list[dict[str, Any]]:
+    """The steps for one day's job, each `pending`, with resolved options."""
     return [
         {
             "index": index,
-            "type": step["type"],
+            "type": step.type,
             "status": StepStatus.PENDING.value,
-            "options": _options(db, step, context),
+            "options": step.model_dump(mode="json", exclude={"type"}) | _filled(db, step, context),
             "message": None,
         }
-        for index, step in enumerate(recipe.steps)
+        for index, step in enumerate(steps)
     ]
 
 
@@ -49,20 +59,21 @@ def day_variables(db: Session, project: Project, day: ProjectDay) -> dict[str, A
     return {**project_values(db, project), **day_values(day), "date": today()}
 
 
-def _options(db: Session, step: dict[str, Any], context: StepContext) -> dict[str, Any]:
-    options = {k: v for k, v in step.items() if k != "type"}
-    kind = step["type"]
-    if kind == StepType.OPEN_PROJECT:
+def _filled(db: Session, step: ResolveStep, context: StepContext) -> dict[str, Any]:
+    """The options that are only known now."""
+    if isinstance(step, OpenProjectStep):
         return {"resolve_project": context.resolve_project}
-    if kind == StepType.SYNC_AUDIO:
-        options["audio_sources"] = context.audio_sources
-        options["primary_recorder"] = context.primary_recorder
-    if kind == StepType.BUILD_TIMELINE:
+    if isinstance(step, SyncAudioStep):
+        return {
+            "audio_sources": context.audio_sources,
+            "primary_recorder": context.primary_recorder,
+        }
+    if isinstance(step, BuildTimelineStep):
         values = day_variables(db, context.project, context.day)
-        options = {"name": _fill(options["name"], values), "bin": _fill(options["bin"], values)}
-    if kind == StepType.RENDER:
-        options.update(_preset(db, options["preset"]))
-    return options
+        return {"name": _fill(step.name, values), "bin": _fill(step.bin, values)}
+    if isinstance(step, RenderStep):
+        return _preset(db, step.preset)
+    return {}
 
 
 def _preset(db: Session, key: str) -> dict[str, Any]:
@@ -71,9 +82,6 @@ def _preset(db: Session, key: str) -> dict[str, Any]:
         "preset_uuid": preset.uuid,
         "resolve_preset_name": preset.resolve_preset_name,
         "preset_file_sha256": preset.preset_file_sha256,
-        "asset_type": preset.asset_type_key,
-        "path_template": preset.path_template,
-        "link_as_proxy": preset.link_as_proxy,
     }
 
 

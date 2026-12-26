@@ -1,0 +1,76 @@
+{# The Resolve steps. Steps are plain data, saved or just typed. #}
+{% from "_match_rows.html" import choice, match_cells, match_head %}
+{% macro pick(prefix, field, label, options, chosen) %}
+<label>{{ label }}
+  <select name="{{ prefix }}-{{ field }}">
+    {% for value, title in options.items() %}<option value="{{ value }}"{% if chosen == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+
+{% macro must_pick(prefix, field, label, options, chosen) %}
+<label>{{ label }} {{ choice(prefix ~ "-" ~ field, label, options, chosen, "Choose") }}</label>
+{% endmacro %}
+
+{% macro tick(prefix, field, label, on) %}
+<label class="check"><input type="checkbox" name="{{ prefix }}-{{ field }}" value="1"{% if on %} checked{% endif %}> {{ label }}</label>
+{% endmacro %}
+
+{% macro match_table(prefix, step, choices, roles) %}
+<div class="scroll">
+<table>
+  <thead><tr>{{ match_head() }}</tr></thead>
+  <tbody><tr>{{ match_cells(prefix, step.match or {}, choices, roles) }}</tr></tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro step_fields(prefix, step, own, choices, roles, render_paths) %}
+{% if step.type == "open_project" %}
+  <label>Resolve project key <input name="{{ prefix }}-resolve_project" value="{{ step.resolve_project or '' }}" placeholder="the one chosen when sending, else the main one"></label>
+{% elif step.type == "import" %}
+  <p class="hint">Which clips to import. Leave it all empty for every clip.</p>
+  {{ match_table(prefix, step, choices, roles) }}
+{% elif step.type == "sync_audio" %}
+  <p class="hint">Which audio to sync. It is always imported, whatever the Import step says.</p>
+  {{ match_table(prefix, step, choices, roles) }}
+  <div class="grid">
+    {{ pick(prefix, "audio_from", "Look for it in", own.audio_from, step.audio_from) }}
+    {{ pick(prefix, "audio_sources", "Recorders", own.audio_sources, step.audio_sources) }}
+    {{ pick(prefix, "mode", "Sync by", own.modes, step.mode) }}
+    <label>Channel (auto, mix or a number) <input name="{{ prefix }}-channel" value="{{ step.channel or 'auto' }}"></label>
+    {{ tick(prefix, "retain_embedded_audio", "Keep the camera's own audio", step.retain_embedded_audio) }}
+    {{ tick(prefix, "retain_video_metadata", "Keep the video's metadata", step.retain_video_metadata) }}
+  </div>
+{% elif step.type == "build_timeline" %}
+  <div class="grid">
+    <label>Timeline name <input name="{{ prefix }}-name" value="{{ step.name or '' }}"></label>
+    <label>Bin <input name="{{ prefix }}-bin" value="{{ step.bin or '' }}"></label>
+  </div>
+{% else %}
+  <p class="hint">Which clips to render. Leave it all empty for every clip, and for a timeline.</p>
+  {{ match_table(prefix, step, choices, roles) }}
+  <div class="grid">
+    {{ pick(prefix, "per", "Render", own.per, step.per) }}
+    {{ must_pick(prefix, "preset", "Render preset", own.presets, step.preset) }}
+    {{ must_pick(prefix, "path_template", "Output path", render_paths, step.path_template) }}
+    {{ must_pick(prefix, "asset_type", "Output tag", choices.tags, step.asset_type) }}
+    {{ tick(prefix, "link_as_proxy", "Link the output as the clip's proxy", step.link_as_proxy) }}
+  </div>
+{% endif %}
+{% endmacro %}
+
+{% macro resolve_steps_form(steps, own, choices, roles, render_paths) %}
+{% for step in steps %}
+{% set prefix = "step-" ~ loop.index0 %}
+<fieldset>
+  <legend>{{ loop.index }}. {{ own.names[step.type] }}</legend>
+  <input type="hidden" name="{{ prefix }}-type" value="{{ step.type }}">
+  <label>Number <input type="number" step="any" name="{{ prefix }}-order" value="{{ loop.index }}"></label>
+  {{ step_fields(prefix, step, own, choices, roles, render_paths) }}
+  <label class="check"><input type="checkbox" name="{{ prefix }}-remove" value="1"> Remove this step</label>
+</fieldset>
+{% else %}
+<p class="hint">No Resolve steps.</p>
+{% endfor %}
+{% endmacro %}

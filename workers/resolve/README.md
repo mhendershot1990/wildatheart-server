@@ -67,10 +67,10 @@ Each step is `fn(session, job, options, state) -> StepResult`. A `StepResult` ho
     "cloud_media_path": "/Volumes/LucidLink/CAP", "cloud_sync_mode": "none", "cloud_is_collab": false   // cloud
   },
   "clips": [{"id", "path", "folder", "camera", "roll", "timecode", "fps", "duration_frames"}],
-  "audio_clips": [{"id", "path", "folder", "recorder", "timecode", "fps", "duration_frames"}],
+  "audio_clips": [{"id", "path", "folder", "recorder", "timecode", "fps", "duration_frames", "sync": true}],
   "audio_sources": "all" | "primary", "primary_recorder": "MixPre",
-  "recipe": {"steps": [{"type": "open_project" | "import" | "sync_audio" | "build_timeline" | "render", "options": {}}]},
-  "render_presets": {"<key>": {"resolve_preset_name", "preset_file", "force_import", "link_as_proxy"}},
+  "steps": [{"type": "open_project" | "import" | "sync_audio" | "build_timeline" | "render", "options": {}}],
+  "render_presets": {"<key>": {"resolve_preset_name", "preset_file", "force_import"}},
   "outputs": {"<preset key>": {"clips": {"<clip id>": "/abs/out.mov"}, "timeline": "/abs/day.mov"}}
 }
 ```
@@ -78,9 +78,9 @@ Each step is `fn(session, job, options, state) -> StepResult`. A `StepResult` ho
 - `path` is absolute on this worker. `folder` is the clip's folder under the project root, and becomes its bin path. `fps` is `"25"`, `"23.976"`, `"29.97 DF"`, and so on. A clip with `timecode` null (or unusable) is flagged `no_timecode`. `duration_frames` is optional; Resolve's `Frames` clip property is used when it's missing.
 - `outputs` are the paths the server allocated (`POST /projects/{uuid}/paths/resolve`). The worker uses the directory as `TargetDir` and the file stem as `CustomName`; the extension comes from the preset.
 - Step options:
-  - `sync_audio`: `mode` timecode|waveform, `channel` auto|mix|N, `retain_embedded_audio`, `retain_video_metadata`, `audio_match` day|selection (the server already filters audio for a selection).
+  - `sync_audio`: `mode` timecode|waveform, `channel` auto|mix|N, `retain_embedded_audio`, `retain_video_metadata`. Audio with `"sync": false` is imported, but neither synced nor placed on the timeline.
   - `build_timeline`: `name_template` (`{session}_{date}`), `bin_template` (`Timelines/{session}`), `audio_track_type` (`stereo`). Templates can use `{session} {date} {project_code} {job_id}`.
-  - `render`: `preset`, `output` clip|timeline, `name_template`/`bin_template` (where the render timeline goes), `poll_seconds`, `timeout_seconds`.
+  - `render`: `preset`, `output` clip|timeline, `clips` (ids; left out: every clip), `link_as_proxy`, `name_template`/`bin_template` (where the render timeline goes), `poll_seconds`, `timeout_seconds`.
   - Unknown options fail the step, so typos don't pass silently.
 
 ## What each step does (Resolve API calls)

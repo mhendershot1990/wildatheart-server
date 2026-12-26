@@ -63,10 +63,7 @@ def job_presets(detail: Json, server: Server, cache: PresetCache | None) -> dict
         if step["type"] != "render":
             continue
         options = step["options"]
-        preset: Json = {
-            "resolve_preset_name": options["resolve_preset_name"],
-            "link_as_proxy": bool(options.get("link_as_proxy")),
-        }
+        preset: Json = {"resolve_preset_name": options["resolve_preset_name"]}
         sha = options.get("preset_file_sha256")
         if sha and cache is not None:
             uuid = options["preset_uuid"]

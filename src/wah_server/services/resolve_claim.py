@@ -8,8 +8,8 @@ worker that isn't signed in to Blackmagic Cloud never claims a cloud project's j
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import ColumnElement, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, exists, select, update
+from sqlalchemy.orm import Session, aliased
 
 from wah_server.auth.principal import Actor, Principal
 from wah_server.db.types import utcnow
@@ -27,7 +27,7 @@ from wah_server.models import (
 from wah_server.schemas.resolve_worker import ClaimRequest
 from wah_server.services import audit
 from wah_server.services.cloud_loads import first_load
-from wah_server.services.resolve_job_status import transition
+from wah_server.services.resolve_job_status import ACTIVE, transition
 from wah_server.services.resolve_job_view import cloud_media_path
 
 LEASE = timedelta(minutes=5)
@@ -49,13 +49,13 @@ class Claimed:
 
 
 def claim_next(db: Session, principal: Principal, request: ClaimRequest) -> Claimed:
-    """Claim the best queued job this worker may run, or nothing."""
+    """Claim the first job in the queue this worker may run; nothing while its machine is busy."""
     worker = _worker(db, principal, request)
     now = utcnow()
     candidate = (
         select(ResolveJob.id)
-        .where(ResolveJob.status == ResolveJobStatus.QUEUED, _targets(worker))
-        .order_by(ResolveJob.priority.desc(), ResolveJob.id)
+        .where(ResolveJob.status == ResolveJobStatus.QUEUED, _targets(worker), ~_busy(worker))
+        .order_by(ResolveJob.queue_position, ResolveJob.id)
         .limit(1)
     )
     if not request.cloud_ready:
@@ -115,6 +115,13 @@ def _targets(worker: Worker) -> ColumnElement[bool]:
         ResolveJob.target_workstation_id == worker.workstation.id
     )
     return mine | (ResolveJob.target == JobTarget.ANY_RENDER_NODE)
+
+
+def _busy(worker: Worker) -> ColumnElement[bool]:
+    """A machine runs one Resolve job at a time, whichever worker claimed it."""
+    other = aliased(ResolveJob)
+    mine = other.claimed_by_workstation_id == worker.workstation.id
+    return exists().where(other.status.in_(ACTIVE), mine)
 
 
 def _check_cloud_load(db: Session, actor: Actor, job: ResolveJob) -> AppError | None:

@@ -9,7 +9,7 @@
       {"id": "A001C002", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C002.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "01:10:00;00", "fps": "29.97 DF", "duration_frames": 300},
       {"id": "B001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/B/B001/B001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/B/B001", "camera": "B", "roll": "B001", "timecode": "01:09:00;02", "fps": "29.97 DF", "duration_frames": 300}
     ],
-    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}]}
+    "steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}]
   },
   "resolve": {
     "projects": [{"folder": "Podcasts/CAP", "name": "CAP_Edit", "timeline_rate": "29.97 DF"}]

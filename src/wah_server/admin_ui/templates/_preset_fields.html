@@ -1,13 +1,2 @@
   <label>Label <input name="label" value="{{ values.label }}" required></label>
   <label>Preset name in Resolve <input name="resolve_preset_name" value="{{ values.resolve_preset_name }}" required></label>
-  <label>Output asset type
-    <select name="asset_type">
-      {% for key in asset_types %}<option value="{{ key }}" {% if key == values.asset_type %}selected{% endif %}>{{ key }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>Output path template
-    <select name="path_template">
-      {% for key in path_templates %}<option value="{{ key }}" {% if key == values.path_template %}selected{% endif %}>{{ key }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="check"><input type="checkbox" name="link_as_proxy" value="1" {% if values.link_as_proxy %}checked{% endif %}> Link the output as the clip's proxy in Resolve</label>
