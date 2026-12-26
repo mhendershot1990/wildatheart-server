@@ -52,15 +52,24 @@ AsIsFolder = Annotated[
 ]
 
 
+Template = Annotated[
+    str | None,
+    Field(description="Offload template: its rules apply, and its layout unless one is sent."),
+]
+
+
 class OffloadStart(Strict):
     project: str
+    template: Template = None
     roll_name: str | None = Field(
         default=None,
         pattern=ROLL_NAME,
         description="Required for layout=rules. Otherwise: default from volume_name, else the "
         "source folder's name, made unique in the project.",
     )
-    layout: OffloadLayout = OffloadLayout.RULES
+    layout: OffloadLayout | None = Field(
+        default=None, description="Default: the template's, else rules."
+    )
     as_is_folder: AsIsFolder = None
     exclude: Excluded
     tags: Tags = Field(default_factory=dict)
@@ -74,14 +83,6 @@ class OffloadStart(Strict):
     bytes: int = Field(ge=0)
     reoffload: bool = False
 
-    @model_validator(mode="after")
-    def _layout_fields(self) -> OffloadStart:
-        if self.layout is OffloadLayout.RULES and self.roll_name is None:
-            raise ValueError("a rules layout needs roll_name")
-        if self.layout is not OffloadLayout.AS_IS and self.as_is_folder is not None:
-            raise ValueError("as_is_folder needs layout as_is")
-        return self
-
 
 class OffloadUpdate(Strict):
     """Fill in what the plan needs before commit; only the keys sent change (null clears)."""
@@ -89,6 +90,7 @@ class OffloadUpdate(Strict):
     roll_name: Annotated[str | None, NotNull] = Field(default=None, pattern=ROLL_NAME)
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
+    template: Template = None
     layout: Annotated[OffloadLayout | None, NotNull] = None
     as_is_folder: AsIsFolder = None
     exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
@@ -137,6 +139,7 @@ class OffloadOut(BaseModel):
     camera_uuid: str | None
     shoot_day_uuid: str | None
     status: OffloadStatus
+    template: str | None = Field(validation_alias="template_uuid")
     layout: OffloadLayout
     as_is_folder: str | None
     exclude: list[str] = Field(validation_alias="excluded_paths")

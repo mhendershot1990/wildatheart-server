@@ -1,4 +1,4 @@
-"""POST /projects/{uuid}/copy-rules/preview: the plan and its missing values, unsaved."""
+"""POST /projects/{uuid}/copy-plan/preview: the plan and its missing values, unsaved."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,7 +27,7 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
 
 
 def _preview(client: TestClient, setup: Setup, **body: object) -> dict:
-    url = f"/api/v1/projects/{setup.project['uuid']}/copy-rules/preview"
+    url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
     response = client.post(url, json=body, headers=setup.assistant)
     assert response.status_code == 200, response.text
     return response.json()
@@ -81,6 +81,7 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
         client,
         setup,
         lines=LINES,
+        template=setup.template["uuid"],
         roll_name="A001",
         camera_uuid=setup.camera["uuid"],
         shoot_day_uuid=setup.day["uuid"],
@@ -134,7 +135,7 @@ def test_preview_of_a_registering_offload(client: TestClient, setup: Setup) -> N
 
     assert commit_after_patch(client, setup, offload["uuid"]) == 200
     again = client.post(
-        f"/api/v1/projects/{setup.project['uuid']}/copy-rules/preview",
+        f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview",
         json={"offload": offload["uuid"]},
         headers=setup.assistant,
     )
@@ -166,12 +167,12 @@ def test_preview_reports_conflicts(client: TestClient, setup: Setup) -> None:
     ],
 )
 def test_bad_preview_requests(client: TestClient, setup: Setup, body: dict) -> None:
-    url = f"/api/v1/projects/{setup.project['uuid']}/copy-rules/preview"
+    url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
     assert client.post(url, json=body, headers=setup.assistant).status_code == 422
 
 
 def test_viewers_cannot_preview(client: TestClient, setup: Setup) -> None:
     make_user("vic", Role.VIEWER)
-    url = f"/api/v1/projects/{setup.project['uuid']}/copy-rules/preview"
+    url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
     response = client.post(url, json={"lines": LINES}, headers=login(client, "vic"))
     assert response.status_code == 403

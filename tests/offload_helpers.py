@@ -1,4 +1,4 @@
-"""Shared setup for offload tests: a project, camera, day, workstation and assistant."""
+"""Shared setup for offload tests: a project, camera, day, template and assistant."""
 
 from dataclasses import dataclass
 
@@ -25,6 +25,7 @@ class Setup:
     project: dict
     camera: dict
     day: dict
+    template: dict  # studio-wide, camera card: .wav and .jpg are ocf
     producer: H
     assistant: H  # with the workstation header
 
@@ -43,26 +44,38 @@ def make_setup(client: TestClient, admin_headers: H) -> Setup:
     project = client.post(
         "/api/v1/projects", json={"code": "WAH-7", "name": "Seven"}, headers=producer
     ).json()
-    for position, kind in enumerate(("wav", "jpg"), start=900):
-        add_rule(client, producer, position, f"**/*.{kind}")
+    rules = [copy_rule("**/*.wav"), copy_rule("**/*.jpg")]
+    template = add_template(client, producer, "camera_card", rules=rules)
     base = f"/api/v1/projects/{project['uuid']}"
     camera = client.post(f"{base}/cameras", json={"label": "A"}, headers=producer).json()
     day = client.post(f"{base}/shoot-days", json={"day_number": 3}, headers=producer).json()
     assistant = {**login(client, "ash"), "X-WAH-Workstation": ws["uuid"]}
-    return Setup(project, camera, day, producer, assistant)
+    return Setup(project, camera, day, template, producer, assistant)
 
 
-def add_rule(client: TestClient, producer: H, position: int, glob: str, key: str = "ocf") -> None:
-    """A studio copy rule: these files are of type `key` and go to its folder."""
-    rule = {"position": position, "name": glob, "match_glob": glob, "action": "copy"}
-    body = {**rule, "asset_type": key, "path_profile": key}
-    response = client.post("/api/v1/copy-rules", json=body, headers=producer)
+def copy_rule(glob: str, key: str = "ocf", **more: object) -> dict:
+    return {"match_glob": glob, "action": "copy", "asset_type": key, **more}
+
+
+def add_template(client: TestClient, producer: H, key: str, **body: object) -> dict:
+    """A studio-wide offload template."""
+    sent = {"key": key, "label": key, **body}
+    response = client.post("/api/v1/offload-templates", json=sent, headers=producer)
     assert response.status_code == 201, response.text
+    return response.json()
+
+
+def set_rules(client: TestClient, setup: Setup, rules: list[dict]) -> None:
+    """Replace the rules of the setup's template."""
+    url = f"/api/v1/offload-templates/{setup.template['uuid']}"
+    response = client.patch(url, json={"rules": rules}, headers=setup.producer)
+    assert response.status_code == 200, response.text
 
 
 def start_body(setup: Setup, card: list[tuple[str, int]], **extra: object) -> dict:
     return {
         "project": setup.project["uuid"],
+        "template": setup.template["uuid"],
         "roll_name": "A001",
         "camera_uuid": setup.camera["uuid"],
         "shoot_day_uuid": setup.day["uuid"],

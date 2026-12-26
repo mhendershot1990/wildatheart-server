@@ -1,11 +1,11 @@
-"""Copy-plan preview and missing values (dev-docs/04 copy-rules/preview)."""
+"""Copy-plan preview and missing values (dev-docs/04 copy-plan/preview)."""
 
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 from wah_server.models.enums import OffloadLayout, PlanAction, PlanSource, PlanState
-from wah_server.schemas.offloads import MAX_EXCLUDED, AsIsFolder, ManifestEntry
+from wah_server.schemas.offloads import MAX_EXCLUDED, AsIsFolder, ManifestEntry, Template
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.tags import Tags
@@ -21,6 +21,7 @@ class PlanPreviewRequest(Strict):
 
     offload: str | None = None
     lines: list[ManifestEntry] | None = Field(default=None, max_length=PREVIEW_LINES)
+    template: Template = None
     layout: OffloadLayout | None = None
     as_is_folder: AsIsFolder = None
     roll_name: str | None = Field(default=None, pattern=ROLL_NAME)

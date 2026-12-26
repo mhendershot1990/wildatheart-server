@@ -1,4 +1,4 @@
-"""Import sections for global path profiles and global copy rules."""
+"""Import sections for studio-wide path profiles and offload templates."""
 
 from sqlalchemy.orm import Session
 
@@ -7,8 +7,8 @@ from wah_server.errors import AppError
 from wah_server.models import PathProfile
 from wah_server.models.assets import PROJECT_ROOT, SYSTEM_ASSET_TYPES
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
-from wah_server.schemas.copy_rules import CopyRuleCreate, CopyRuleUpdate
-from wah_server.services import config_store, copy_rules, path_profiles
+from wah_server.schemas.offload_templates import TemplateUpdate
+from wah_server.services import config_store, offload_templates, path_profiles
 from wah_server.services.pipeline_config.keyed import Section
 
 REQUIRED_PROFILES = {*SYSTEM_ASSET_TYPES, PROJECT_ROOT}
@@ -22,8 +22,6 @@ PROFILE_FIELDS = [
     "scope",
     "create_on_project_start",
 ]
-# A copy rule's action and targets can't be edited, so a change replaces the rule.
-RULE_TARGETS = ("action", "asset_type", "path_profile")
 
 
 def profile_section(db: Session, actor: Actor) -> Section:
@@ -55,31 +53,16 @@ def check_profile_types(section: Section, items: list[PathProfileCreate]) -> Non
             )
 
 
-def rule_section(db: Session, actor: Actor) -> Section:
-    """Active global copy rules by position."""
-    rows = {str(r.position): r for r in copy_rules.list_rules(db, None)}
+def template_section(db: Session, actor: Actor) -> Section:
+    """Studio-wide offload templates by key; the rules are compared as a whole."""
+    rows = {t.key: t for t in offload_templates.list_templates(db, include_archived=True)}
     return Section(
-        entity="copy_rule",
+        entity="offload_template",
         rows=rows,
-        editable=["name", "match_card_format", "match_glob", "match_role"],
-        create=lambda item: copy_rules.create_rule(db, actor, item),
-        update=lambda row, diff: copy_rules.update_rule(
-            db, actor, row.uuid, CopyRuleUpdate(**diff), None
+        editable=["label", "layout", "rules", "destinations", "verify_mode", "extra_checksums"],
+        create=lambda item: offload_templates.create_template(db, actor, item),
+        update=lambda row, diff: offload_templates.update_template(
+            db, actor, row.uuid, TemplateUpdate(**diff), None
         ),
-        archive=lambda row: copy_rules.archive_rule(db, actor, row.uuid, None),
+        archive=lambda row: offload_templates.archive_template(db, actor, row.uuid, None),
     )
-
-
-def replace_retargeted_rules(section: Section, items: list[CopyRuleCreate]) -> None:
-    """Archive rules whose action or targets differ, so the file's version is created."""
-    for item in items:
-        key = str(item.position)
-        row = section.rows.get(key)
-        if row is None:
-            continue
-        current = (row.action, row.asset_type_key, row.path_profile_key)
-        if current == tuple(getattr(item, name) for name in RULE_TARGETS):
-            continue
-        section.archive(row)
-        section.note("archive", key, " (action or target changed)")
-        del section.rows[key]

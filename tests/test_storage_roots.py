@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_user
-from tests.offload_helpers import RED_CARD, Setup, make_setup, start_body
+from tests.offload_helpers import RED_CARD, Setup, copy_rule, make_setup, set_rules, start_body
 from wah_server.models import Role
 
 H = dict[str, str]
@@ -190,21 +190,12 @@ def test_offload_needs_the_project_root_mounted(
     assert started.json()["error"]["code"] == "root_not_mounted"
 
 
-def test_copy_rules_cannot_send_cards_outside_the_project_folder(
+def test_rules_cannot_send_cards_outside_the_project_folder(
     client: TestClient, setup: Setup
 ) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=setup.producer)
     client.post("/api/v1/path-profiles", json=PROXY, headers=setup.producer)
-    rule = {
-        "position": 1,
-        "name": "WAVs to the cache",
-        "match_glob": "**/*.wav",
-        "action": "copy",
-        "asset_type": "proxy",
-        "path_profile": "proxy_cache",
-    }
-    url = f"/api/v1/projects/{setup.project['uuid']}/copy-rules"
-    assert client.post(url, json=rule, headers=setup.producer).status_code == 201
+    set_rules(client, setup, [copy_rule("**/*.wav", "proxy", folder="proxy_cache")])
     started = client.post(
         "/api/v1/offloads", json=start_body(setup, RED_CARD), headers=setup.assistant
     ).json()

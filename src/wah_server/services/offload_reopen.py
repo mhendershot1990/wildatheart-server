@@ -46,6 +46,7 @@ KEPT = (
     "planned_bytes",
     "copy_job_id",
     "copyd_version",
+    "template_id",
     "as_is_folder",
     "excluded_paths",
     "tags",

@@ -203,7 +203,6 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     extra_checksums: Mapped[dict[str, str] | None] = mapped_column(JSON)
     plan_state: Mapped[PlanState | None] = mapped_column(str_enum(PlanState))
     copy_status: Mapped[CopyStatus | None] = mapped_column(str_enum(CopyStatus))
-    copy_rule_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     path_profile_id: Mapped[int | None] = mapped_column(
         ForeignKey("config.id", ondelete="RESTRICT")
     )

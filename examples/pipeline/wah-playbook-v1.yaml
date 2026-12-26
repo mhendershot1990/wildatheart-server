@@ -5,8 +5,8 @@
 #   wah-server pipeline import examples/pipeline/wah-playbook-v1.yaml
 #
 # Everything here is plain data. The server knows nothing about programs, categories or
-# these folder names; it only knows storage roots, project fields, path profiles and copy
-# rules. Importing is idempotent (by key) and never deletes anything.
+# these folder names; it only knows storage roots, project fields, path profiles and
+# offload templates. Importing is idempotent (by key) and never deletes anything.
 #
 # Project folder:   <Category>/<Program>/<Year>/<YYYY-MM-DD>_<PROGRAM>_<Short-Title>
 #                   on the production NAS (the `primary` root).
@@ -193,20 +193,29 @@ path_profiles:
     scope: root
     create_on_project_start: true
 
-copy_rules:
-  # Checked per clip, lowest position first. With no match a clip is copied as `ocf`.
-  - position: 10
-    name: WAV to original audio
-    match_glob: "**/*.wav"
-    action: copy
-    asset_type: audio_original
-    path_profile: audio_original
-  - position: 20
-    name: BRAW to original video
-    match_card_format: braw
-    action: copy
-    asset_type: ocf
-    path_profile: ocf
+# One per kind of offload; the user picks one at the start. Rules are checked in order and
+# the first match wins. Camera clips and their sidecars need no rule.
+offload_templates:
+  - key: podcast_day
+    label: Podcast day
+    layout: rules
+    rules:
+      - match_glob: "**/*.wav"
+        action: copy
+        asset_type: audio_original
+  - key: old_project_drive
+    label: Old project drive
+    layout: sort
+    # What no rule matches is listed for the user to tag or skip.
+    rules:
+      - match_glob: "**/Graphics/**"
+        action: copy
+        asset_type: graphics
+        keep_subfolders: true
+      - match_glob: "**/Documents/**"
+        action: copy
+        asset_type: documents
+        keep_subfolders: true
 
 # Resolve jobs (dev-docs/10): DaVinci Resolve does the rendering; these only say which
 # preset, what the output is and where it goes. Upload the exported preset file on the

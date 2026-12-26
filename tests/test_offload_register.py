@@ -5,7 +5,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import make_asset_types
-from tests.offload_helpers import RED_CARD, Setup, make_setup, register, start_body
+from tests.offload_helpers import (
+    RED_CARD,
+    Setup,
+    copy_rule,
+    make_setup,
+    register,
+    set_rules,
+    start_body,
+)
 from wah_server.db.engine import transaction
 from wah_server.models import AssetFile
 
@@ -63,33 +71,12 @@ def _add_distribution_rules(client: TestClient, setup: Setup) -> None:
         client.post("/api/v1/path-profiles", json=profile, headers=setup.producer).status_code
         == 201
     )
-    base = f"/api/v1/projects/{setup.project['uuid']}/copy-rules"
     rules = [
-        {
-            "position": 1,
-            "name": "WAVs to podcast",
-            "match_glob": "**/*.wav",
-            "action": "copy",
-            "asset_type": "podcast_audio",
-            "path_profile": "podcast_audio",
-        },
-        {
-            "position": 2,
-            "name": "Skip stills",
-            "match_role": "still",
-            "action": "skip",
-            "asset_type": "ocf",
-        },
-        {
-            "position": 3,
-            "name": "RMD alone?",
-            "match_glob": "**/*.RMD",
-            "action": "skip",
-            "asset_type": "ocf",
-        },
+        copy_rule("**/*.wav", "podcast_audio"),
+        {"match_role": "still", "action": "skip"},
+        {"match_glob": "**/*.RMD", "action": "skip"},
     ]
-    for rule in rules:
-        assert client.post(base, json=rule, headers=setup.producer).status_code == 201
+    set_rules(client, setup, rules)
 
 
 def test_rules_distribute_whole_clips(client: TestClient, setup: Setup) -> None:

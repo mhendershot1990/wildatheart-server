@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.copyd_sim import Copyd
-from tests.offload_helpers import RED_CARD, Setup, make_setup, register
+from tests.offload_helpers import RED_CARD, Setup, make_setup, register, set_rules
 from wah_server.db.engine import transaction
 from wah_server.models import Asset, AssetFile, InboxItem, InboxKind, Issue
 
@@ -160,15 +160,8 @@ def test_copy_agent_key_can_report(client: TestClient, admin_headers: H, setup: 
 def test_e_distribution_rules_secure_without_skipped_files(
     client: TestClient, setup: Setup
 ) -> None:
-    rule = {
-        "position": 1,
-        "name": "Skip stills",
-        "match_role": "still",
-        "action": "skip",
-        "asset_type": "ocf",
-    }
-    url = f"/api/v1/projects/{setup.project['uuid']}/copy-rules"
-    assert client.post(url, json=rule, headers=setup.producer).status_code == 201
+    skip_stills = {"match_role": "still", "action": "skip"}
+    set_rules(client, setup, [skip_stills, *setup.template["rules"]])
     copyd = Copyd(client, setup, register(client, setup)["offload"])
     copyd.accept_and_run()
     copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
