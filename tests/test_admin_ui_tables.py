@@ -31,7 +31,7 @@ def _add_stations(count: int) -> None:
                     hostname=host,
                     display_name=f"Edit {n}",
                     os=WorkstationOS.MACOS,
-                    nas_mount_path="/Volumes/Media",
+                    mounts={"primary": "/Volumes/Media"},
                 )
             )
 
@@ -85,7 +85,7 @@ def test_unknown_or_secret_filter_column_is_refused(admin: TestClient, column: s
 
 @pytest.mark.parametrize(
     ("table", "column"),
-    [("users", "password_hash"), ("sessions", "token_hash"), ("api_keys", "key_hash")],
+    [("users", "password_hash"), ("access_tokens", "token_hash")],
 )
 def test_secret_columns_are_masked(admin: TestClient, table: str, column: str) -> None:
     response = admin.get(f"/admin/tables/{table}")

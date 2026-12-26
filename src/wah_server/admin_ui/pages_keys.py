@@ -12,10 +12,9 @@ from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.auth.permissions import KNOWN_SCOPES
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import ApiKey, ApiKeyKind
+from wah_server.models import TokenKind
 from wah_server.schemas.admin import ApiKeyCreate
 from wah_server.services import api_keys, workstations
-from wah_server.services.common import get_by_uuid
 
 router = APIRouter(prefix="/api-keys")
 Admin = Annotated[UiUser, Depends(page("api_keys.manage"))]
@@ -32,7 +31,7 @@ def _list_page(
     full = {
         "keys": keys,
         "workstations": stations,
-        "kinds": list(ApiKeyKind),
+        "kinds": [k for k in TokenKind if k is not TokenKind.SESSION],
         "known_scopes": sorted(KNOWN_SCOPES),
         "values": {},
         "scopes": [],
@@ -87,7 +86,7 @@ def create_key(request: Request, post: AdminPost) -> HTMLResponse:
 def confirm_revoke(request: Request, uuid: str, me: Admin) -> HTMLResponse:
     """Confirmation step only; revoking happens on the POST."""
     with transaction(write=False) as db:
-        key = get_by_uuid(db, ApiKey, uuid)
+        key = api_keys.get_api_key(db, uuid)
     return render(request, "key_revoke.html", me, {"key": key})
 
 

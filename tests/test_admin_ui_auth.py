@@ -12,7 +12,7 @@ from wah_server.app import create_app
 from wah_server.auth.ratelimit import login_limiter
 from wah_server.config import get_settings
 from wah_server.db.engine import transaction
-from wah_server.models import AuditLog, AuthSession, Role, User
+from wah_server.models import AccessToken, AuditLog, Role, User
 
 PAGES = ["/admin", "/admin/users", "/admin/api-keys", "/admin/workstations", "/admin/audit"]
 
@@ -150,7 +150,7 @@ def test_logout_needs_csrf_then_ends_the_session(client: TestClient) -> None:
     response = post_form(client, "/admin", "/admin/logout", {})
     assert response.headers["location"] == "/admin/login"
     with transaction(write=False) as db:
-        assert db.scalars(select(AuthSession)).one().revoked_at is not None
+        assert db.scalars(select(AccessToken)).one().revoked_at is not None
     client.cookies.clear()
     assert client.get("/admin", follow_redirects=False).status_code == 303
 
@@ -159,7 +159,7 @@ def test_revoked_session_cookie_sends_you_to_login(client: TestClient) -> None:
     make_user("admin", Role.ADMIN)
     ui_login(client, "admin")
     with transaction(write=True) as db:
-        db.scalars(select(AuthSession)).one().revoked_at = db.scalars(select(User)).one().created_at
+        db.scalars(select(AccessToken)).one().revoked_at = db.scalars(select(User)).one().created_at
     response = client.get("/admin", follow_redirects=False)
     assert response.headers["location"] == "/admin/login"
 

@@ -97,7 +97,7 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
         ForeignKey("users.id", ondelete="RESTRICT")
     )
     created_by_api_key_id: Mapped[int | None] = mapped_column(
-        ForeignKey("api_keys.id", ondelete="RESTRICT")
+        ForeignKey("access_tokens.id", ondelete="RESTRICT")
     )
     workstation_id: Mapped[int | None] = mapped_column(
         ForeignKey("workstations.id", ondelete="RESTRICT")

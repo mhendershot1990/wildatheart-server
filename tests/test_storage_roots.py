@@ -8,7 +8,12 @@ from tests.offload_helpers import RED_CARD, Setup, make_setup, start_body
 from wah_server.models import Role
 
 H = dict[str, str]
-STATION = {"hostname": "bay1", "display_name": "Bay 1", "os": "macos", "nas_mount_path": "/V/NAS"}
+STATION = {
+    "hostname": "bay1",
+    "display_name": "Bay 1",
+    "os": "macos",
+    "mounts": {"primary": "/V/NAS"},
+}
 CACHE = {"key": "cache", "label": "Proxy cache"}
 PROXY = {
     "key": "proxy_cache",
@@ -64,17 +69,18 @@ def test_roots_are_added_edited_and_archived(client: TestClient, producer: H) ->
     assert profile.json()["error"]["code"] == "storage_root_archived"
 
 
-def test_nas_mount_path_is_the_primary_mount(
+def test_a_new_workstation_registers_its_mounts(
     client: TestClient, admin_headers: H, station: dict
 ) -> None:
     assert station["mounts"] == [{"storage_root_key": "primary", "mount_path": "/V/NAS"}]
     url = f"/api/v1/admin/workstations/{station['uuid']}"
-    client.patch(url, json={"nas_mount_path": "/V/NAS2"}, headers=admin_headers)
-    assert _mounts(client, admin_headers, station) == {"primary": "/V/NAS2"}
-    put = client.put(f"{url}/mounts/primary", json={"mount_path": "/V/NAS3"}, headers=admin_headers)
+    put = client.put(f"{url}/mounts/primary", json={"mount_path": "/V/NAS2"}, headers=admin_headers)
     assert put.status_code == 200
     listed = client.get("/api/v1/admin/workstations", headers=admin_headers).json()
-    assert listed[0]["nas_mount_path"] == "/V/NAS3", "the deprecated column follows"
+    assert listed[0]["mounts"] == [{"storage_root_key": "primary", "mount_path": "/V/NAS2"}]
+    typo = {**STATION, "hostname": "bay2", "mounts": {"primray": "/V/NAS"}}
+    refused = client.post("/api/v1/admin/workstations", json=typo, headers=admin_headers)
+    assert refused.json()["error"]["code"] == "unknown_storage_root"
 
 
 def test_mounts_are_set_listed_and_removed(

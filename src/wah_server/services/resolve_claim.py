@@ -21,13 +21,12 @@ from wah_server.models import (
     ResolveProject,
     ResolveProjectKind,
     User,
-    WorkerCloudLoad,
     WorkerKind,
     Workstation,
 )
 from wah_server.schemas.resolve_worker import ClaimRequest
 from wah_server.services import audit
-from wah_server.services.common import get_by_uuid
+from wah_server.services.cloud_loads import first_load
 from wah_server.services.resolve_job_status import transition
 from wah_server.services.resolve_job_view import cloud_media_path
 
@@ -125,13 +124,7 @@ def _check_cloud_load(db: Session, actor: Actor, job: ResolveJob) -> AppError | 
         return None
     station_id = job.claimed_by_workstation_id
     wanted = cloud_media_path(db, reference, station_id)
-    first = db.scalar(
-        select(WorkerCloudLoad.media_path).where(
-            WorkerCloudLoad.workstation_id == station_id,
-            WorkerCloudLoad.resolve_project_id == reference.id,
-        )
-    )
-    problem = _load_problem(reference, wanted, first)
+    problem = _load_problem(reference, wanted, first_load(db, reference, station_id))
     if problem is None:
         return None
     job.error = problem.message
@@ -171,24 +164,3 @@ def _claim_change(job: ResolveJob) -> audit.Change:
         "resolve_version": job.resolve_version,
     }
     return audit.Change({"status": ResolveJobStatus.QUEUED.value}, after)
-
-
-def forget_cloud_load(
-    db: Session, actor: Actor, workstation_uuid: str, reference_uuid: str
-) -> None:
-    """Forget a workstation's first load of a cloud project, after it was removed from that
-    machine's Resolve, so the next load sets the media path again."""
-    station = get_by_uuid(db, Workstation, workstation_uuid)
-    reference = get_by_uuid(db, ResolveProject, reference_uuid)
-    load = db.scalar(
-        select(WorkerCloudLoad).where(
-            WorkerCloudLoad.workstation_id == station.id,
-            WorkerCloudLoad.resolve_project_id == reference.id,
-        )
-    )
-    if load is None:
-        return
-    before = {"resolve_project": reference.key, "media_path": load.media_path}
-    db.delete(load)
-    db.flush()
-    audit.record(db, actor, "workstation.cloud_load.forget", station, audit.Change(before=before))

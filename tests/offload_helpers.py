@@ -37,7 +37,7 @@ def make_setup(client: TestClient, admin_headers: H) -> Setup:
         "hostname": "dit",
         "display_name": "DIT",
         "os": "macos",
-        "nas_mount_path": "/Volumes/WAH-RAID",
+        "mounts": {"primary": "/Volumes/WAH-RAID"},
     }
     ws = client.post("/api/v1/admin/workstations", json=station, headers=admin_headers).json()
     project = client.post(

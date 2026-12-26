@@ -18,7 +18,7 @@ WORKSTATION = {
     "hostname": "edit-bay-2",
     "display_name": "Edit Bay 2",
     "os": "macos",
-    "nas_mount_path": "/Volumes/WAH-MEDIA",
+    "mounts": {"primary": "/Volumes/WAH-MEDIA"},
 }
 
 
@@ -68,7 +68,7 @@ def test_api_key_is_shown_once_and_works_within_its_scopes(
     assert client.get("/api/v1/me", headers=key_headers).json()["scopes"] == ["admin:read"]
     assert client.get("/api/v1/admin/users", headers=key_headers).status_code == 403
     listed = client.get("/api/v1/admin/api-keys", headers=admin_headers).json()
-    assert "key" not in listed[0] and "key_hash" not in listed[0]
+    assert "key" not in listed[0] and "token_hash" not in listed[0]
 
 
 def test_revoked_key_is_rejected(client: TestClient, admin_headers: H) -> None:

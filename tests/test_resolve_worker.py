@@ -6,12 +6,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
 from wah_server.auth.principal import Actor, Principal
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import ApiKey, ResolveJob, WorkerKind
+from wah_server.models import AccessToken, ResolveJob, TokenKind, WorkerKind
 from wah_server.schemas.resolve_worker import ClaimRequest
 from wah_server.services.resolve_claim import claim_next
 from wah_server.services.watchdog import run_watchdog
@@ -60,7 +61,7 @@ def _claim(client: TestClient, headers: H, **body: object):
 def test_claim_race_gives_the_job_to_one_worker(studio: Studio, worker: H) -> None:
     job = _send(studio, target={"kind": "any_render_node"})
     with transaction(write=False) as db:
-        key = db.query(ApiKey).one()
+        key = db.scalars(select(AccessToken).where(AccessToken.kind != TokenKind.SESSION)).one()
         principal = Principal(
             Actor("key:dit", api_key_id=key.id, workstation_id=key.workstation_id)
         )
@@ -270,7 +271,7 @@ def test_cancel_and_other_workers(
         "hostname": "n2",
         "display_name": "N2",
         "os": "macos",
-        "nas_mount_path": "/V",
+        "mounts": {"primary": "/V"},
         "is_render_node": True,
     }
     other = client.post("/api/v1/admin/workstations", json=node, headers=admin_headers).json()

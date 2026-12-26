@@ -1,4 +1,4 @@
-"""Resolve jobs, their items and workers' cloud loads (dev-docs/02 Resolve jobs)."""
+"""Resolve jobs and their items (dev-docs/02 Resolve jobs)."""
 
 from datetime import datetime
 from typing import Any
@@ -57,7 +57,7 @@ class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
         ForeignKey("users.id", ondelete="RESTRICT")
     )
     requested_by_api_key_id: Mapped[int | None] = mapped_column(
-        ForeignKey("api_keys.id", ondelete="RESTRICT")
+        ForeignKey("access_tokens.id", ondelete="RESTRICT")
     )
     # Idempotency-Key of the send request, and a hash of its body.
     request_key: Mapped[str | None] = mapped_column(String(64))
@@ -118,23 +118,3 @@ class ResolveJobItem(IdMixin, PublicIdMixin, TimestampMixin, Base):
 
     job: Mapped[ResolveJob] = relationship(back_populates="items")
     asset: Mapped[Asset] = relationship(lazy="joined")
-
-
-class WorkerCloudLoad(IdMixin, TimestampMixin, Base):
-    """The media path a workstation's Resolve used the first time it loaded a cloud project.
-
-    Resolve only honours the media path and sync mode on a machine's first load, so a later
-    job that needs a different path there would silently use the old one.
-    """
-
-    __tablename__ = "worker_cloud_loads"
-    __table_args__ = (
-        UniqueConstraint(
-            "workstation_id", "resolve_project_id", name="uq_worker_cloud_loads_station_project"
-        ),
-    )
-
-    workstation_id: Mapped[int] = mapped_column(ForeignKey("workstations.id", ondelete="CASCADE"))
-    resolve_project_id: Mapped[int] = mapped_column(ForeignKey("config.id", ondelete="CASCADE"))
-    media_path: Mapped[str] = mapped_column(String(1000))
-    job_id: Mapped[int | None] = mapped_column(ForeignKey("resolve_jobs.id", ondelete="SET NULL"))

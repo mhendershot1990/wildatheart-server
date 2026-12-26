@@ -2,7 +2,6 @@
 
 from collections import Counter
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.models import (
@@ -12,10 +11,10 @@ from wah_server.models import (
     ResolveProject,
     ResolveProjectKind,
     User,
-    WorkerCloudLoad,
     Workstation,
 )
 from wah_server.schemas.resolve_jobs import JobDetail, JobItemOut, JobOut, ResolveProjectRef
+from wah_server.services.cloud_loads import first_load
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.path_resolve import root_relative
 from wah_server.services.project_variables import project_values
@@ -116,7 +115,7 @@ def project_ref(
         cloud_media_path=cloud_media_path(db, reference, workstation_id) if cloud else None,
         cloud_sync_mode=reference.cloud_sync_mode.value if cloud else None,
         cloud_is_collab=reference.cloud_is_collab if cloud else None,
-        cloud_first_load_media_path=_first_load(db, reference, workstation_id),
+        cloud_first_load_media_path=first_load(db, reference, workstation_id),
     )
 
 
@@ -142,17 +141,6 @@ def project_folder(db: Session, project: Project, workstation_id: int | None) ->
         return None
     mount = mount_path(db, workstation_id, project.storage_root)
     return None if mount is None else f"{mount.rstrip('/')}/{project.root_path}"
-
-
-def _first_load(db: Session, reference: ResolveProject, workstation_id: int | None) -> str | None:
-    if workstation_id is None:
-        return None
-    return db.scalar(
-        select(WorkerCloudLoad.media_path).where(
-            WorkerCloudLoad.workstation_id == workstation_id,
-            WorkerCloudLoad.resolve_project_id == reference.id,
-        )
-    )
 
 
 def _uuid(db: Session, model: type[Workstation] | type[User], row_id: int | None) -> str | None:

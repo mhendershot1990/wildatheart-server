@@ -1,17 +1,14 @@
-"""Users, login sessions, API keys and workstations (dev-docs/02 Identity and access)."""
+"""Users, access tokens and workstations (dev-docs/02 Identity and access)."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, String
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.enums import ApiKeyKind, Role, WorkstationOS
-
-if TYPE_CHECKING:
-    from wah_server.models.storage import WorkstationMount
+from wah_server.models.enums import Role, TokenKind, WorkstationOS
 
 
 class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -20,15 +17,14 @@ class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     hostname: Mapped[str] = mapped_column(String(255), unique=True)
     display_name: Mapped[str] = mapped_column(String(100))
     os: Mapped[WorkstationOS] = mapped_column(str_enum(WorkstationOS))
-    # Deprecated: mirrors the workstation's `primary` mount (workstation_mounts).
-    nas_mount_path: Mapped[str] = mapped_column(String(500))
+    # Storage root key → where this machine sees it, e.g. `/Volumes/WAH-MEDIA` or `Z:\\`.
+    # Always replaced, never changed in place (SQLAlchemy wouldn't notice).
+    mounts: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    # Resolve project uuid → {media_path, job}: its first load here (services/cloud_loads.py).
+    cloud_loads: Mapped[dict[str, dict[str, Any]]] = mapped_column(JSON, default=dict)
     # Runs a headless Resolve worker: may claim jobs targeted at it or at any render node.
     is_render_node: Mapped[bool] = mapped_column(default=False)
     last_seen_at: Mapped[datetime | None]
-
-    mounts: Mapped[list[WorkstationMount]] = relationship(
-        back_populates="workstation", lazy="selectin", cascade="all, delete-orphan"
-    )
 
 
 class User(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -46,35 +42,39 @@ class User(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     last_login_at: Mapped[datetime | None]
 
 
-class AuthSession(IdMixin, TimestampMixin, Base):
-    """A login session. Only the sha256 of the token is stored."""
+class AccessToken(IdMixin, PublicIdMixin, TimestampMixin, Base):
+    """A login session or a tool's API key `wah_<prefix>_<secret>`. Only the sha256 is stored.
 
-    __tablename__ = "sessions"
+    Every query must say which kind it wants: a session is never an API key, or the reverse.
+    """
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    __tablename__ = "access_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'session') = (key_prefix IS NULL) AND (kind = 'session') = (name IS NULL)",
+            name="only_keys_are_named",
+        ),
+        CheckConstraint("kind != 'session' OR expires_at IS NOT NULL", name="sessions_expire"),
+    )
+
+    kind: Mapped[TokenKind] = mapped_column(str_enum(TokenKind))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    workstation_id: Mapped[int | None] = mapped_column(ForeignKey("workstations.id"))
-    ip: Mapped[str | None] = mapped_column(String(45))
-    user_agent: Mapped[str | None] = mapped_column(String(300))
-    expires_at: Mapped[datetime]
-    revoked_at: Mapped[datetime | None]
-
-
-class ApiKey(IdMixin, PublicIdMixin, TimestampMixin, Base):
-    """A tool credential `wah_<prefix>_<secret>`. Only the sha256 of the full key is stored."""
-
-    __tablename__ = "api_keys"
-
-    name: Mapped[str] = mapped_column(String(100))
-    kind: Mapped[ApiKeyKind] = mapped_column(str_enum(ApiKeyKind))
-    key_prefix: Mapped[str] = mapped_column(String(8), unique=True)
-    key_hash: Mapped[str] = mapped_column(String(64))
-    scopes: Mapped[list[str]] = mapped_column(JSON)
-    workstation_id: Mapped[int | None] = mapped_column(ForeignKey("workstations.id"))
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    last_used_at: Mapped[datetime | None]
+    user_id: Mapped[int] = mapped_column(  # who is logged in, or who created the key
+        ForeignKey("users.id", ondelete="RESTRICT"), index=True
+    )
+    workstation_id: Mapped[int | None] = mapped_column(  # logged in from, or the key is bound to
+        ForeignKey("workstations.id", ondelete="RESTRICT")
+    )
     expires_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
+    # API keys only.
+    name: Mapped[str | None] = mapped_column(String(100))
+    key_prefix: Mapped[str | None] = mapped_column(String(8), unique=True)
+    scopes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    last_used_at: Mapped[datetime | None]
+    # Sessions only.
+    ip: Mapped[str | None] = mapped_column(String(45))
+    user_agent: Mapped[str | None] = mapped_column(String(300))
 
     workstation: Mapped[Workstation | None] = relationship(lazy="joined")
 

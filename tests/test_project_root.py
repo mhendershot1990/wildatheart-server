@@ -152,7 +152,7 @@ def test_skeleton_lists_the_fixed_folders(
     assert [(f["profile"], f["storage_root"], f["root_relative_path"]) for f in folders] == EXPECTED
     assert {f["absolute_path"] for f in folders} == {None}
 
-    station = {"hostname": "b", "display_name": "B", "os": "macos", "nas_mount_path": "/V/N"}
+    station = {"hostname": "b", "display_name": "B", "os": "macos", "mounts": {"primary": "/V/N"}}
     ws = client.post("/api/v1/admin/workstations", json=station, headers=admin_headers).json()
     on_station = client.get(url, headers={**producer, "X-WAH-Workstation": ws["uuid"]}).json()
     absolute = {f["profile"]: f["absolute_path"] for f in on_station}

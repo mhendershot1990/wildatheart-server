@@ -11,7 +11,7 @@ from wah_server.auth.tokens import api_key_prefix, hashes_match, sha256_hex
 from wah_server.config import get_settings
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import ApiKey, AuthSession, User, Workstation
+from wah_server.models import AccessToken, TokenKind, User, Workstation
 from wah_server.services.workstations import workstation_id_for
 
 SLIDE_AFTER = timedelta(minutes=5)  # extend a session at most this often
@@ -51,8 +51,13 @@ def _resolve_session(
     db: Session, token: str, info: RequestInfo, workstation_id: int | None
 ) -> tuple[Principal, Touch]:
     now = utcnow()
-    session = db.scalar(select(AuthSession).where(AuthSession.token_hash == sha256_hex(token)))
-    if session is None or session.revoked_at is not None or session.expires_at <= now:
+    session = db.scalar(
+        select(AccessToken).where(
+            AccessToken.kind == TokenKind.SESSION, AccessToken.token_hash == sha256_hex(token)
+        )
+    )
+    expires_at = session.expires_at if session is not None else None
+    if session is None or expires_at is None or session.revoked_at is not None or expires_at <= now:
         raise unauthenticated("Session expired or revoked. Log in again.")
     user = db.get(User, session.user_id)
     if user is None or not user.is_active:
@@ -60,7 +65,7 @@ def _resolve_session(
     settings = get_settings()
     hard_limit = session.created_at + timedelta(days=settings.session_max_days)
     new_expiry = min(now + timedelta(hours=settings.session_ttl_hours), hard_limit)
-    extend = new_expiry - session.expires_at > SLIDE_AFTER
+    extend = new_expiry - expires_at > SLIDE_AFTER
     actor = Actor(
         label=f"user:{user.username}",
         user_id=user.id,
@@ -84,9 +89,13 @@ def _resolve_session(
 def _resolve_api_key(
     db: Session, token: str, prefix: str, info: RequestInfo, workstation_id: int | None
 ) -> tuple[Principal, Touch]:
-    key = db.scalar(select(ApiKey).where(ApiKey.key_prefix == prefix))
+    key = db.scalar(
+        select(AccessToken).where(
+            AccessToken.kind != TokenKind.SESSION, AccessToken.key_prefix == prefix
+        )
+    )
     now = utcnow()
-    if key is None or not hashes_match(token, key.key_hash) or key.revoked_at is not None:
+    if key is None or not hashes_match(token, key.token_hash) or key.revoked_at is not None:
         raise unauthenticated()
     if key.expires_at is not None and key.expires_at <= now:
         raise unauthenticated("API key expired.")
@@ -108,12 +117,14 @@ def apply_touch(db: Session, touch: Touch) -> None:
     now = utcnow()
     if touch.session_id is not None:
         db.execute(
-            update(AuthSession)
-            .where(AuthSession.id == touch.session_id)
+            update(AccessToken)
+            .where(AccessToken.id == touch.session_id)
             .values(expires_at=touch.session_expires_at)
         )
     if touch.api_key_id is not None:
-        db.execute(update(ApiKey).where(ApiKey.id == touch.api_key_id).values(last_used_at=now))
+        db.execute(
+            update(AccessToken).where(AccessToken.id == touch.api_key_id).values(last_used_at=now)
+        )
     if touch.workstation_id is not None:
         db.execute(
             update(Workstation)

@@ -20,13 +20,13 @@ def new_session_token() -> str:
 class NewApiKey:
     full_key: str  # shown to the admin once, never stored
     prefix: str
-    key_hash: str
+    token_hash: str
 
 
 def new_api_key() -> NewApiKey:
     prefix = secrets.token_hex(4)
     full_key = f"{API_KEY_PREFIX}_{prefix}_{secrets.token_urlsafe(32)}"
-    return NewApiKey(full_key=full_key, prefix=prefix, key_hash=sha256_hex(full_key))
+    return NewApiKey(full_key=full_key, prefix=prefix, token_hash=sha256_hex(full_key))
 
 
 def api_key_prefix(token: str) -> str | None:

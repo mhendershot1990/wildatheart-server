@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.models import (
     PRIMARY_ROOT,
-    ApiKeyKind,
     Project,
     ResolveDbType,
     ResolveProjectKind,
     Role,
+    TokenKind,
     User,
     Workstation,
     WorkstationOS,
@@ -28,7 +28,6 @@ from wah_server.services import (
     resolve_projects,
     skeleton,
     users,
-    workstation_mounts,
     workstations,
 )
 
@@ -105,14 +104,10 @@ def register_workstation(db: Session, actor: Actor, request: SeedRequest) -> Wor
         hostname=request.hostname,
         display_name=f"{request.hostname} (dev)",
         os=WorkstationOS.MACOS,
-        nas_mount_path=str(request.mounts[PRIMARY_ROOT]),
+        mounts={key: str(folder) for key, folder in request.mounts.items()},
         is_render_node=True,  # so a headless Resolve worker here may claim jobs
     )
-    station = workstations.create_workstation(db, actor, data)
-    for key, folder in request.mounts.items():
-        if key != PRIMARY_ROOT:  # primary is mirrored from nas_mount_path
-            workstation_mounts.set_mount(db, actor, station.uuid, key, str(folder))
-    return station
+    return workstations.create_workstation(db, actor, data)
 
 
 def create_test_project(db: Session, actor: Actor) -> Project:
@@ -145,7 +140,7 @@ def create_keys(db: Session, actor: Actor, workstation_uuid: str) -> tuple[str, 
         actor,
         ApiKeyCreate(
             name="dev copy agent",
-            kind=ApiKeyKind.COPY_AGENT,
+            kind=TokenKind.COPY_AGENT,
             scopes=["hooks:transfer"],
             workstation_uuid=workstation_uuid,
         ),
@@ -155,7 +150,7 @@ def create_keys(db: Session, actor: Actor, workstation_uuid: str) -> tuple[str, 
         actor,
         ApiKeyCreate(
             name="dev resolve worker",
-            kind=ApiKeyKind.RESOLVE_WORKER,
+            kind=TokenKind.RESOLVE_WORKER,
             scopes=["resolve:work", "projects:read", "assets:write"],
             workstation_uuid=workstation_uuid,
         ),

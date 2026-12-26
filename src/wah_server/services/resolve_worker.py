@@ -19,7 +19,6 @@ from wah_server.models import (
     ResolveProjectKind,
     StepStatus,
     StepType,
-    WorkerCloudLoad,
 )
 from wah_server.schemas.resolve_worker import (
     CompleteRequest,
@@ -29,6 +28,7 @@ from wah_server.schemas.resolve_worker import (
     StepReport,
 )
 from wah_server.services import audit
+from wah_server.services.cloud_loads import record_first_load
 from wah_server.services.common import get_by_uuid
 from wah_server.services.resolve_claim import LEASE
 from wah_server.services.resolve_job_status import (
@@ -154,18 +154,6 @@ def _record_cloud_load(db: Session, job: ResolveJob) -> None:
     station_id = job.claimed_by_workstation_id
     if reference.kind is not ResolveProjectKind.CLOUD or station_id is None:
         return
-    known = select(WorkerCloudLoad.id).where(
-        WorkerCloudLoad.workstation_id == station_id,
-        WorkerCloudLoad.resolve_project_id == reference.id,
-    )
     media_path = cloud_media_path(db, reference, station_id)
-    if db.scalar(known) is not None or media_path is None:
-        return
-    db.add(
-        WorkerCloudLoad(
-            workstation_id=station_id,
-            resolve_project_id=reference.id,
-            media_path=media_path,
-            job_id=job.id,
-        )
-    )
+    if media_path is not None:
+        record_first_load(db, job, station_id, media_path)

@@ -37,12 +37,12 @@ def login(
         result = sessions.login(db, attempt)
     if result.error is not None:
         raise result.error  # raised after commit, so failed-login counts are saved
-    user, token, session = result.user, result.token, result.session
-    if user is None or token is None or session is None:
+    user, token, expires_at = result.user, result.token, result.expires_at
+    if user is None or token is None or expires_at is None:
         raise AppError(500, "internal_error", "Login did not create a session.")
     return LoginResponse(
         token=token,
-        expires_at=session.expires_at,
+        expires_at=expires_at,
         must_change_password=user.must_change_password,
         user=UserOut.model_validate(user),
     )
