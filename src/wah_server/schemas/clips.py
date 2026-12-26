@@ -67,7 +67,7 @@ class ClipFileOut(BaseModel):
 
 
 class ClipProxyOut(BaseModel):
-    """The clip's rendered proxy for one render preset (dev-docs/02 proxies)."""
+    """The clip's rendered proxy for one render preset (dev-docs/02 assets)."""
 
     render_preset: str
     render_preset_key: str

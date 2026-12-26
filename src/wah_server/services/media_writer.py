@@ -1,4 +1,4 @@
-"""Writing a committed plan's assets and card files (dev-docs/03 §2 steps 4-5).
+"""Writing a committed plan's assets and card files (dev-docs/03 §2).
 
 Files go in with batched Core inserts/updates: a 250k-file card must not become 250k ORM
 objects. When the card was offloaded before, its known files are updated in place, and

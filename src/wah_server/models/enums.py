@@ -110,7 +110,7 @@ class FileRole(StrEnum):
 
 
 class CopyStatus(StrEnum):
-    """dev-docs/02 File lifecycle."""
+    """dev-docs/02 Card file."""
 
     EXPECTED = "expected"
     COPIED = "copied"
