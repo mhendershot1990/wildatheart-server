@@ -69,4 +69,4 @@ def ensure_usable(
 
 
 def _holds_files(profile: PathProfile | None) -> bool:
-    return profile is not None and profile.asset_type is not None
+    return profile is not None and profile.asset_type_key is not None

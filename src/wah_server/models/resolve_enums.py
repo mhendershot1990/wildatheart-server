@@ -4,7 +4,7 @@ from enum import StrEnum
 
 
 class ResolveProjectKind(StrEnum):
-    """Where a Resolve project lives (dev-docs/10 resolve_projects)."""
+    """Where a Resolve project lives (dev-docs/02 config)."""
 
     LOCAL = "local"  # a Disk or PostgreSQL project library
     CLOUD = "cloud"  # a Blackmagic Cloud project

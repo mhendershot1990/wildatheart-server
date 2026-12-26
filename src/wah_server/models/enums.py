@@ -50,7 +50,7 @@ class CardFormat(StrEnum):
 
 
 class ProfileApp(StrEnum):
-    """Which tools offer a path profile (dev-docs/02 path_profiles)."""
+    """Which tools offer a path profile (dev-docs/02 config)."""
 
     LAUNCHER = "launcher"
     RESOLVE = "resolve"
@@ -58,14 +58,14 @@ class ProfileApp(StrEnum):
 
 
 class ProfileScope(StrEnum):
-    """Where a path profile's folder lives on its storage root (dev-docs/02 path_profiles)."""
+    """Where a path profile's folder lives on its storage root (dev-docs/02 config)."""
 
     PROJECT = "project"  # under the project folder
     ROOT = "root"  # directly under the storage root, e.g. a shared proxy cache
 
 
 class FieldType(StrEnum):
-    """What an admin-defined project field holds (dev-docs/02 project_fields)."""
+    """What an admin-defined project field holds (dev-docs/02 config)."""
 
     TEXT = "text"
     DATE = "date"

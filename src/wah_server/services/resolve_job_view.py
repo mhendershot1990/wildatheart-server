@@ -107,7 +107,7 @@ def project_ref(
     return ResolveProjectRef(
         key=reference.key,
         kind=reference.kind,
-        project_name=resolve_project_name(reference),
+        project_name=resolve_project_name(db, reference),
         create_if_missing=reference.create_if_missing,
         db_type=reference.db_type,
         db_name=reference.db_name,
@@ -131,7 +131,7 @@ def cloud_media_path(
     mount = mount_path(db, workstation_id, profile.storage_root)
     if mount is None:
         return None
-    folder = fixed_part(profile.folder_template, project_values(reference.project))
+    folder = fixed_part(profile.folder_template, project_values(db, reference.project))
     on_root = root_relative(profile, reference.project, folder).rstrip("/")
     return f"{mount.rstrip('/')}/{on_root}"
 

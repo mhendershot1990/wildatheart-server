@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
-from wah_server.models import FieldType, Project, ProjectDay, ProjectField, ProjectFieldValue
+from wah_server.models import FieldType, Project, ProjectDay, ProjectField
 from wah_server.services.common import get_by_uuid
 from wah_server.templates import BUILTIN_FIELDS, check_value
 
@@ -42,7 +42,7 @@ def allowed_names(db: Session) -> frozenset[str]:
     return BUILTIN_FIELDS | field_names(db)
 
 
-def project_values(project: Project) -> dict[str, Any]:
+def project_values(db: Session, project: Project) -> dict[str, Any]:
     """The variables a project provides, before any check (see `check_used`)."""
     created = project.created_at or utcnow()
     values: dict[str, Any] = {
@@ -52,8 +52,9 @@ def project_values(project: Project) -> dict[str, Any]:
     }
     if project.root_path:
         values["project_path"] = project.root_path
-    for stored in project.field_values:
-        values.update(_field_values(stored))
+    fields = {f.key: f for f in db.scalars(select(ProjectField))}
+    for key, value in (project.fields or {}).items():
+        values.update(_field_values(fields[key], value))
     return values
 
 
@@ -73,7 +74,7 @@ def day_values(day: ProjectDay | None) -> dict[str, Any]:
 
 def variables_for(db: Session, project_uuid: str) -> dict[str, Any]:
     """A project's variables by uuid (read-only preview for tools)."""
-    return project_values(get_by_uuid(db, Project, project_uuid))
+    return project_values(db, get_by_uuid(db, Project, project_uuid))
 
 
 def check_used(values: dict[str, Any], used: set[str]) -> None:
@@ -82,17 +83,17 @@ def check_used(values: dict[str, Any], used: set[str]) -> None:
         check_value(name, values[name])
 
 
-def _field_values(stored: ProjectFieldValue) -> dict[str, Any]:
-    key = stored.field.key
-    kind = stored.field.field_type
-    if kind is FieldType.NUMBER:
-        number = float(stored.value)
+def _field_values(field: ProjectField, value: str) -> dict[str, Any]:
+    key = field.key
+    if field.field_type is FieldType.NUMBER:
+        number = float(value)
         return {key: int(number) if number.is_integer() else number}
-    if kind is FieldType.DATE:
-        day = date.fromisoformat(stored.value)
+    if field.field_type is FieldType.DATE:
+        day = date.fromisoformat(value)
         parts = {"year": f"{day.year}", "month": f"{day.month:02}", "day": f"{day.day:02}"}
-        return {key: stored.value, **{f"{key}.{p}": v for p, v in parts.items()}}
-    if kind is FieldType.CHOICE and stored.option is not None:
-        attributes = {f"{key}.{a}": v for a, v in stored.option.extras.items()}
-        return {key: stored.value, f"{key}.label": stored.option.label, **attributes}
-    return {key: stored.value}
+        return {key: value, **{f"{key}.{p}": v for p, v in parts.items()}}
+    if field.field_type is FieldType.CHOICE:
+        option = next(o for o in field.options if o.value == value)
+        attributes = {f"{key}.{a}": v for a, v in option.extras.items()}
+        return {key: value, f"{key}.label": option.label, **attributes}
+    return {key: value}

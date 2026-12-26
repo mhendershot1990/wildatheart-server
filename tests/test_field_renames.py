@@ -2,12 +2,13 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import update
 
 from tests.conftest import login, make_user
 from tests.test_project_fields import add_field, add_option
 from wah_server.db.engine import transaction
-from wah_server.models import Role
+from wah_server.models import PathProfile, Role
+from wah_server.services.project_root import project_root_profile
 
 H = dict[str, str]
 FIELDS = "/api/v1/project-fields"
@@ -42,16 +43,17 @@ def _patch(client: TestClient, headers: H, url: str, body: dict) -> dict:
 
 def _set_root_template(template: str) -> None:
     with transaction(write=True) as db:
+        profile = project_root_profile(db)
         db.execute(
-            text("UPDATE path_profiles SET folder_template = :t WHERE key = 'project_root'"),
-            {"t": template},
+            update(PathProfile)
+            .where(PathProfile.id == profile.id)
+            .values(body={**profile.body, "folder_template": template})
         )
 
 
 def _root_template() -> str:
     with transaction(write=False) as db:
-        sql = text("SELECT folder_template FROM path_profiles WHERE key = 'project_root'")
-        return str(db.execute(sql).scalar_one())
+        return project_root_profile(db).folder_template
 
 
 def test_codes_change_until_used_then_lock(client: TestClient, producer: H) -> None:

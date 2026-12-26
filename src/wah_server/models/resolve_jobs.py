@@ -8,9 +8,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
 from wah_server.db.types import str_enum
+from wah_server.models.config_kinds import JobRecipe, ResolveProject
 from wah_server.models.media import Asset
 from wah_server.models.projects import Project
-from wah_server.models.resolve import JobRecipe, ResolveProject
 from wah_server.models.resolve_enums import (
     AudioSources,
     JobItemRole,
@@ -36,10 +36,8 @@ class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     )
     project_day: Mapped[int]
     unit: Mapped[str] = mapped_column(String(50))
-    recipe_id: Mapped[int] = mapped_column(ForeignKey("job_recipes.id", ondelete="RESTRICT"))
-    resolve_project_id: Mapped[int] = mapped_column(
-        ForeignKey("resolve_projects.id", ondelete="RESTRICT")
-    )
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
+    resolve_project_id: Mapped[int] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     target: Mapped[JobTarget] = mapped_column(str_enum(JobTarget))
     target_workstation_id: Mapped[int | None] = mapped_column(
         ForeignKey("workstations.id", ondelete="RESTRICT")
@@ -80,8 +78,10 @@ class ResolveJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(String(2000))
 
     project: Mapped[Project] = relationship(lazy="joined")
-    recipe: Mapped[JobRecipe] = relationship(lazy="joined")
-    resolve_project: Mapped[ResolveProject] = relationship(lazy="joined")
+    recipe: Mapped[JobRecipe] = relationship(lazy="joined", foreign_keys=[recipe_id])
+    resolve_project: Mapped[ResolveProject] = relationship(
+        lazy="joined", foreign_keys=[resolve_project_id]
+    )
     items: Mapped[list[ResolveJobItem]] = relationship(
         back_populates="job", order_by="ResolveJobItem.id", cascade="all, delete-orphan"
     )
@@ -135,8 +135,6 @@ class WorkerCloudLoad(IdMixin, TimestampMixin, Base):
     )
 
     workstation_id: Mapped[int] = mapped_column(ForeignKey("workstations.id", ondelete="CASCADE"))
-    resolve_project_id: Mapped[int] = mapped_column(
-        ForeignKey("resolve_projects.id", ondelete="CASCADE")
-    )
+    resolve_project_id: Mapped[int] = mapped_column(ForeignKey("config.id", ondelete="CASCADE"))
     media_path: Mapped[str] = mapped_column(String(1000))
     job_id: Mapped[int | None] = mapped_column(ForeignKey("resolve_jobs.id", ondelete="SET NULL"))

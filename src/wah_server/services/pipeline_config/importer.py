@@ -83,11 +83,9 @@ def _fields(run: _Run, items: list[ProjectFieldConfig]) -> list[str]:
         field = synced[item.key]
         if field.field_type is not FieldType.CHOICE:
             continue
-        run.db.refresh(field, ["groups", "options"])
         groups = catalog.group_section(run.db, run.actor, field)
         run.apply(groups, [(g.code, g) for g in item.groups])
         changes += groups.changes
-        run.db.refresh(field, ["groups", "options"])
         options = catalog.option_section(run.db, run.actor, field)
         run.apply(options, [(o.value, o) for o in item.options])
         changes += options.changes

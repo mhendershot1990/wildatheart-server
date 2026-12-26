@@ -17,6 +17,7 @@ from wah_server.models import PathProfile, Project, StorageRoot
 from wah_server.models.assets import PROJECT_ROOT
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.project_fields import FieldValue
+from wah_server.services import config_store
 from wah_server.services.project_code import suggest_code
 from wah_server.services.project_field_values import apply_values
 from wah_server.services.project_variables import check_used, project_values
@@ -30,27 +31,24 @@ def name_project_folder(db: Session, project: Project, manual_path: str | None) 
     if manual_path is not None:
         project.root_path = manual_path
         return
-    project.root_path = _filled(profile, _values(project))
+    project.root_path = _filled(profile, _values(db, project))
 
 
 def folder_from_template(db: Session, project: Project) -> str:
     """Where the project_root template puts this project now (dated the day it was made)."""
-    return _filled(project_root_profile(db), _values(project))
+    return _filled(project_root_profile(db), _values(db, project))
 
 
 def project_root_profile(db: Session) -> PathProfile:
     """The global project_root profile (seeded; it can't be archived)."""
-    stmt = select(PathProfile).where(
-        PathProfile.key == PROJECT_ROOT, PathProfile.project_id.is_(None)
-    )
-    profile = db.scalar(stmt)
+    profile = config_store.find(db, PathProfile, PROJECT_ROOT)
     if profile is None:
         raise AppError(409, "no_project_root", "The project_root path profile is missing.")
     return profile
 
 
-def _values(project: Project) -> dict[str, Any]:
-    values = project_values(project)
+def _values(db: Session, project: Project) -> dict[str, Any]:
+    values = project_values(db, project)
     made = project.created_at or utcnow()  # {date}: the day the project was created
     values["date"] = made.astimezone(UTC).date().isoformat()
     return values
@@ -109,7 +107,7 @@ def preview_project_folder(
 
 def _draft_values(db: Session, project: Project, fields: dict[str, FieldValue]) -> dict[str, Any]:
     apply_values(db, project, dict(fields), creating=False)
-    return {k: v for k, v in _values(project).items() if v not in (None, "")}
+    return {k: v for k, v in _values(db, project).items() if v not in (None, "")}
 
 
 def _path_taken(db: Session, root: StorageRoot, path: str) -> bool:

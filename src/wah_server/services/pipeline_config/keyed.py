@@ -19,7 +19,6 @@ from wah_server.services import audit
 READ_AS = {
     "storage_root": "storage_root_key",
     "asset_type": "asset_type_key",
-    "group": "group_code",
 }
 
 
@@ -31,6 +30,7 @@ class Section:
     create: Callable[[Any], Any]
     update: Callable[[Any, dict[str, Any]], Any]
     archive: Callable[[Any], Any]
+    restore: Callable[[Any], Any] | None = None  # for items that aren't rows of their own
     protected: Callable[[Any], bool] = lambda _row: False  # built in: never edited/archived
     archivable: Callable[[Any], bool] = lambda _row: True
     prefix: str = ""  # report keys, e.g. "program." for one field's options
@@ -80,10 +80,13 @@ def restore(db: Session, actor: Actor, section: Section, key: str, row: Any) -> 
     """Un-archive a row the file names again."""
     if row.archived_at is None:
         return
-    row.archived_at = None
-    db.flush()
-    change = audit.Change(after={"archived_at": None})
-    audit.record(db, actor, f"{section.entity}.restore", row, change)
+    if section.restore is not None:
+        section.restore(row)
+    else:
+        row.archived_at = None
+        db.flush()
+        change = audit.Change(after={"archived_at": None})
+        audit.record(db, actor, f"{section.entity}.restore", row, change)
     section.note("restore", key)
 
 

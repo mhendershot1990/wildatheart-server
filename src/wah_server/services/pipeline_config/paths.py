@@ -1,6 +1,5 @@
 """Import sections for global path profiles and global copy rules."""
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
@@ -9,7 +8,7 @@ from wah_server.models import PathProfile
 from wah_server.models.assets import PROJECT_ROOT, SYSTEM_ASSET_TYPES
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
 from wah_server.schemas.copy_rules import CopyRuleCreate, CopyRuleUpdate
-from wah_server.services import copy_rules, path_profiles
+from wah_server.services import config_store, copy_rules, path_profiles
 from wah_server.services.pipeline_config.keyed import Section
 
 REQUIRED_PROFILES = {*SYSTEM_ASSET_TYPES, PROJECT_ROOT}
@@ -29,8 +28,7 @@ RULE_TARGETS = ("action", "asset_type", "path_profile")
 
 def profile_section(db: Session, actor: Actor) -> Section:
     """Global path profiles by key, archived ones included."""
-    stmt = select(PathProfile).where(PathProfile.project_id.is_(None))
-    rows = {p.key: p for p in db.scalars(stmt)}
+    rows = {p.key: p for p in config_store.rows(db, PathProfile, archived=True)}
     return Section(
         entity="path_profile",
         rows=rows,

@@ -1,8 +1,5 @@
-"""Path profiles: where each kind of file is written (dev-docs/02 path_profiles, 03 Resolving)."""
+"""Path profiles: where each kind of file is written (dev-docs/02 config, 03 Resolving)."""
 
-from typing import Any
-
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
@@ -11,7 +8,7 @@ from wah_server.errors import AppError
 from wah_server.models import PathProfile, ProfileApp, Project
 from wah_server.models.assets import PROJECT_ROOT, SYSTEM_ASSET_TYPES
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
-from wah_server.services import audit
+from wah_server.services import audit, config_store
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.profile_checks import OCF, ProfileShape, check_profile
@@ -37,23 +34,15 @@ AUDITED_FIELDS = [
 
 def list_global_profiles(db: Session) -> list[PathProfile]:
     """Studio-wide profiles (not archived), by key."""
-    stmt = select(PathProfile).where(
-        PathProfile.project_id.is_(None), PathProfile.archived_at.is_(None)
-    )
-    return list(db.scalars(stmt.order_by(PathProfile.key)))
+    return config_store.rows(db, PathProfile)
 
 
 def effective_profiles(db: Session, project_uuid: str, app: ProfileApp | None) -> list[PathProfile]:
     """A project's profiles: its own overrides replace global profiles with the same key."""
     project = get_by_uuid(db, Project, project_uuid)
-    stmt = select(PathProfile).where(
-        (PathProfile.project_id == project.id) | PathProfile.project_id.is_(None),
-        PathProfile.archived_at.is_(None),
-    )
-    by_key: dict[str, PathProfile] = {}
-    for profile in db.scalars(stmt.where(PathProfile.key != PROJECT_ROOT)):
-        if profile.project_id is not None or profile.key not in by_key:
-            by_key[profile.key] = profile
+    by_key = {p.key: p for p in config_store.rows(db, PathProfile)}
+    by_key |= {p.key: p for p in config_store.rows(db, PathProfile, project)}
+    by_key.pop(PROJECT_ROOT, None)
     wanted = {app, ProfileApp.ANY} if app else set(ProfileApp)
     return [p for key, p in sorted(by_key.items()) if p.app in wanted]
 
@@ -77,15 +66,11 @@ def create_profile(
     if project is not None and data.key == PROJECT_ROOT:
         raise AppError(422, "reserved_profile", "project_root can only be a global profile.")
     check_profile(db, ProfileShape(**data.model_dump(include=SHAPE_FIELDS)))
-    fields = data.model_dump(exclude={"asset_type", "storage_root"})
-    profile = PathProfile(
-        **fields,
-        project=project,
-        asset_type=get_active_type(db, data.asset_type) if data.asset_type else None,
-        storage_root=get_active_root(db, data.storage_root),
-    )
-    db.add(profile)
-    db.flush()
+    if data.asset_type:
+        get_active_type(db, data.asset_type)
+    get_active_root(db, data.storage_root)
+    body = data.model_dump(exclude={"key"})
+    profile = config_store.add(db, PathProfile, data.key, body, project)
     _mirror_ocf_to_project(profile)
     after = audit.snapshot(profile, AUDITED_FIELDS)
     audit.record(db, actor, "path_profile.create", profile, audit.Change(after=after))
@@ -101,13 +86,14 @@ def update_profile(
     if profile.project is not None:
         ensure_active(profile.project)
     changes = data.model_dump(exclude_unset=True)
-    shape = {name: changes.get(name, getattr(profile, name)) for name in SHAPE_FIELDS}
+    current = {"key": profile.key, "asset_type": profile.asset_type_key}
+    current |= {name: getattr(profile, name) for name in SHAPE_FIELDS - current.keys()}
+    shape = {name: changes.get(name, value) for name, value in current.items()}
     check_profile(db, ProfileShape(**shape))
     if "storage_root" in changes:
-        changes["storage_root"] = get_active_root(db, changes["storage_root"])
+        get_active_root(db, changes["storage_root"])
     before = audit.snapshot(profile, AUDITED_FIELDS)
-    _apply(profile, changes)
-    db.flush()
+    config_store.change(db, profile, changes)
     _mirror_ocf_to_project(profile)
     change = audit.diff(before, audit.snapshot(profile, AUDITED_FIELDS))
     audit.record(db, actor, "path_profile.update", profile, change)
@@ -134,20 +120,15 @@ def archive_profile(
 
 def effective_ocf_template(db: Session) -> str:
     """The global ocf profile's folder template (what a new project starts with)."""
-    stmt = select(PathProfile.folder_template).where(
-        PathProfile.key == OCF, PathProfile.project_id.is_(None)
-    )
-    template = db.scalar(stmt)
-    if template is None:
+    profile = config_store.find(db, PathProfile, OCF)
+    if profile is None:
         raise AppError(409, "no_ocf_profile", "The global ocf path profile is missing.")
-    return template
+    return profile.folder_template
 
 
 def sync_project_ocf(db: Session, actor: Actor, project: Project) -> None:
     """Keep the project's ocf override in step with its (deprecated) destination_template."""
-    existing = db.scalar(
-        select(PathProfile).where(PathProfile.project_id == project.id, PathProfile.key == OCF)
-    )
+    existing = config_store.find(db, PathProfile, OCF, project)
     if existing is not None:
         if existing.folder_template != project.destination_template:
             update = PathProfileUpdate(folder_template=project.destination_template)
@@ -162,7 +143,7 @@ def sync_project_ocf(db: Session, actor: Actor, project: Project) -> None:
         asset_type=OCF,
         folder_template=project.destination_template,
         app=ProfileApp.LAUNCHER,
-        storage_root=global_ocf.storage_root.key,
+        storage_root=global_ocf.storage_root_key,
     )
     create_profile(db, actor, data, project.uuid)
 
@@ -172,16 +153,6 @@ def _mirror_ocf_to_project(profile: PathProfile) -> None:
         profile.project.destination_template = profile.folder_template
 
 
-def _apply(profile: PathProfile, changes: dict[str, Any]) -> None:
-    for field, value in changes.items():
-        setattr(profile, field, value)
-
-
 def _ensure_key_free(db: Session, project: Project | None, key: str) -> None:
-    if project is None:
-        scope = PathProfile.project_id.is_(None)
-    else:
-        scope = PathProfile.project_id == project.id
-    stmt = select(PathProfile.id).where(PathProfile.key == key, scope)
-    if db.scalar(stmt) is not None:
+    if config_store.find(db, PathProfile, key, project) is not None:
         raise AppError(409, "profile_key_taken", f"A '{key}' profile already exists here.")

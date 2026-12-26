@@ -8,6 +8,8 @@ missing value at once and the commit can refuse with all of them.
 from datetime import UTC
 from typing import Any
 
+from sqlalchemy.orm import Session
+
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import Camera, PathProfile, ProfileScope, Project, ProjectDay
@@ -17,11 +19,15 @@ from wah_server.templates import fill, template_fields
 
 
 def offload_values(
-    project: Project, roll_name: str | None, camera: Camera | None, day: ProjectDay | None
+    db: Session,
+    project: Project,
+    roll_name: str | None,
+    camera: Camera | None,
+    day: ProjectDay | None,
 ) -> dict[str, Any]:
     """What an offload knows: the project's variables, the shoot day, camera and roll."""
     values: dict[str, Any] = {
-        **project_values(project),
+        **project_values(db, project),
         **day_values(day),
         "date": utcnow().astimezone(UTC).date().isoformat(),
     }
@@ -37,7 +43,7 @@ class FolderResolver:
 
     def __init__(self, project: Project, values: dict[str, Any]) -> None:
         self.values = values
-        self.storage_root_id = project.storage_root_id
+        self.storage_root_key = project.storage_root_key
         self.cache: dict[int, str | None] = {}
         self.missing: dict[str, set[str]] = {}  # variable → keys of the profiles needing it
 
@@ -52,7 +58,7 @@ class FolderResolver:
         # An offload copies into one place: the project folder on the project's root.
         if (
             profile.scope is ProfileScope.PROJECT
-            and profile.storage_root_id == self.storage_root_id
+            and profile.storage_root_key == self.storage_root_key
         ):
             return
         raise AppError(

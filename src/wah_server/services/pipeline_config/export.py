@@ -62,7 +62,7 @@ def _field(row: ProjectField) -> Any:
             "label": o.label,
             "sort_order": o.sort_order,
             "attributes": dict(o.attributes),
-            "group": o.group_code,
+            "group": o.group,
         }
         for o in row.options
         if o.archived_at is None
@@ -94,7 +94,7 @@ def _profile(row: PathProfile) -> Any:
         "filename_template": row.filename_template,
         "version_padding": row.version_padding,
         "app": row.app,
-        "storage_root": row.storage_root.key,
+        "storage_root": row.storage_root_key,
         "scope": row.scope,
         "create_on_project_start": row.create_on_project_start,
     }

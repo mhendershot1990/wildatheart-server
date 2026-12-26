@@ -60,7 +60,9 @@ def claim_next(db: Session, principal: Principal, request: ClaimRequest) -> Clai
         .limit(1)
     )
     if not request.cloud_ready:
-        cloud = select(ResolveProject.id).where(ResolveProject.kind == ResolveProjectKind.CLOUD)
+        cloud = select(ResolveProject.id).where(
+            ResolveProject.body["kind"].as_string() == ResolveProjectKind.CLOUD
+        )
         candidate = candidate.where(ResolveJob.resolve_project_id.not_in(cloud))
     claimed_id = db.scalar(
         update(ResolveJob)

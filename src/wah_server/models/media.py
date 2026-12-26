@@ -8,7 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.assets import AssetType, PathProfile
+from wah_server.models.assets import AssetType
+from wah_server.models.config_kinds import PathProfile, RenderPreset
 from wah_server.models.enums import (
     AssetStatus,
     CopyStatus,
@@ -19,7 +20,6 @@ from wah_server.models.enums import (
 )
 from wah_server.models.offloads import Offload, OffloadDestination
 from wah_server.models.projects import Project
-from wah_server.models.resolve import RenderPreset
 from wah_server.models.shoot import ShootMixin
 from wah_server.models.storage import StorageRoot
 
@@ -83,13 +83,13 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
         ForeignKey("resolve_jobs.id", ondelete="RESTRICT"), index=True
     )
     render_preset_id: Mapped[int | None] = mapped_column(
-        ForeignKey("render_presets.id", ondelete="RESTRICT")
+        ForeignKey("config.id", ondelete="RESTRICT")
     )
     linked_in_resolve_at: Mapped[datetime | None]
 
     # A tool's output: how its path was chosen, and by whom.
     path_profile_id: Mapped[int | None] = mapped_column(
-        ForeignKey("path_profiles.id", ondelete="RESTRICT")
+        ForeignKey("config.id", ondelete="RESTRICT")
     )
     folder: Mapped[str | None] = mapped_column(String(1000))  # for version allocation
     tool: Mapped[str | None] = mapped_column(String(100))
@@ -108,8 +108,10 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     project: Mapped[Project] = relationship(lazy="joined")
     asset_type: Mapped[AssetType] = relationship(lazy="joined")
     offload: Mapped[Offload | None] = relationship(lazy="joined")
-    path_profile: Mapped[PathProfile | None] = relationship(lazy="joined")
-    render_preset: Mapped[RenderPreset | None] = relationship()
+    path_profile: Mapped[PathProfile | None] = relationship(
+        lazy="joined", foreign_keys=[path_profile_id]
+    )
+    render_preset: Mapped[RenderPreset | None] = relationship(foreign_keys=[render_preset_id])
     source: Mapped[Asset | None] = relationship(
         remote_side="Asset.id", lazy="selectin", join_depth=1
     )
@@ -197,11 +199,9 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     extra_checksums: Mapped[dict[str, str] | None] = mapped_column(JSON)
     plan_state: Mapped[PlanState | None] = mapped_column(str_enum(PlanState))
     copy_status: Mapped[CopyStatus | None] = mapped_column(str_enum(CopyStatus))
-    copy_rule_id: Mapped[int | None] = mapped_column(
-        ForeignKey("copy_rules.id", ondelete="RESTRICT")
-    )
+    copy_rule_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     path_profile_id: Mapped[int | None] = mapped_column(
-        ForeignKey("path_profiles.id", ondelete="RESTRICT")
+        ForeignKey("config.id", ondelete="RESTRICT")
     )
 
     # A copy, or a tool's file: the storage root (null: a shuttle drive) and the path on it.

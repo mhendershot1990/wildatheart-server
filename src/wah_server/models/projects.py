@@ -12,9 +12,6 @@ from wah_server.models.enums import ProjectStatus
 from wah_server.models.shoot import Camera, ProjectDay
 from wah_server.models.storage import StorageRoot
 
-if TYPE_CHECKING:
-    from wah_server.models.project_fields import ProjectFieldValue
-
 DEFAULT_DESTINATION_TEMPLATE = "Footage/D{day:02}/{camera}/{roll}"
 
 
@@ -45,6 +42,8 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     # Pick-lists of ProjectDay and Camera entries (services/shoot_metadata.py).
     project_days: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     cameras: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Custom field values by field key, as canonical text (ISO date, plain number, option).
+    fields: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     archived_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
@@ -53,18 +52,10 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
         has_files: Mapped[bool]  # column_property in models/__init__.py
 
     storage_root: Mapped[StorageRoot] = relationship(lazy="joined")
-    field_values: Mapped[list[ProjectFieldValue]] = relationship(
-        lazy="selectin", cascade="all, delete-orphan"
-    )
 
     @property
     def storage_root_key(self) -> str:
         return self.storage_root.key
-
-    @property
-    def fields(self) -> dict[str, str]:
-        """Custom field values by field key, as stored (canonical text)."""
-        return {v.field.key: v.value for v in sorted(self.field_values, key=lambda v: v.field.key)}
 
     def find_day(self, number: int | None, unit: str | None) -> ProjectDay | None:
         """The pick-list's day with this number and unit."""
