@@ -4,8 +4,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from wah_server.models.enums import OffloadLayout, PlanAction, PlanSource, PlanState
-from wah_server.schemas.offloads import MAX_EXCLUDED, AsIsFolder, ManifestEntry, Template
+from wah_server.models.config_bodies.workflows import CopyRows
+from wah_server.models.enums import PlanAction, PlanSource, PlanState
+from wah_server.schemas.offloads import MAX_EXCLUDED, ManifestEntry, Workflow
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.tags import Tags
@@ -21,9 +22,8 @@ class PlanPreviewRequest(Strict):
 
     offload: str | None = None
     lines: list[ManifestEntry] | None = Field(default=None, max_length=PREVIEW_LINES)
-    template: Template = None
-    layout: OffloadLayout | None = None
-    as_is_folder: AsIsFolder = None
+    workflow: Workflow = None
+    copy_rows: CopyRows | None = Field(default=None, description="Replaces the offload's.")
     roll_name: str | None = Field(default=None, pattern=ROLL_NAME)
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
@@ -63,11 +63,10 @@ class PlanTag(BaseModel):
     bytes: int
 
 
-class FolderNeeded(BaseModel):
-    """An asset type with no folder of its own, or several: set `folder` on the tags."""
+class Unplaced(BaseModel):
+    """Tagged files without a path: pick one, leave them in place or skip them."""
 
     asset_type: str
-    path_templates: list[str]  # to choose from
     paths: list[str]  # the tagged or source folders it is for
 
 
@@ -82,7 +81,6 @@ class PlanFolder(BaseModel):
 
 
 class PlanPreview(BaseModel):
-    layout: OffloadLayout
     roll_name: str | None
     card_format: str
     clip_count: int
@@ -92,7 +90,7 @@ class PlanPreview(BaseModel):
     folders: list[PlanFolder]
     tags: list[PlanTag]  # tagged paths that cover something, by path
     untagged: list[str]  # files, or whole folders, that need a tag or have to be skipped
-    folders_needed: list[FolderNeeded]
+    unplaced: list[Unplaced]
     missing_variables: list[MissingVariable]
     conflicts: list[str]  # targets another file of the plan or project has too (max 20)
     ready: bool  # none of the four above: the commit would succeed

@@ -6,7 +6,7 @@ recognises as card system files. Rules never change a clip's folder structure.
 
 from collections.abc import Callable
 
-from wah_server.models import FileRole
+from wah_server.models import CardFormat, FileRole
 from wah_server.services.clip_grouping.common import (
     DEFAULT_TYPES,
     ClipGroup,
@@ -24,8 +24,13 @@ Claimed = tuple[list[ClipGroup], set[str]]  # clips, card system files
 
 FILE = "file"  # a document, project file…: an asset, but not a clip
 # Camera originals wherever they are, even outside their card's folders.
-CAMERA_EXTENSIONS = frozenset({"r3d", "braw", "crm", "ari", "arx"})
-CAMERA_RULES = frozenset({"red", "sony_xavc", "sony_xocn", "canon", "braw", "arri"})
+CAMERA_EXTENSIONS = {
+    "r3d": CardFormat.RED,
+    "braw": CardFormat.BRAW,
+    "crm": CardFormat.CANON,
+    "ari": CardFormat.ARRI,
+    "arx": CardFormat.ARRI,
+}
 SONY_SYSTEM_FOLDERS = ("PRIVATE/M4ROOT/THMBNL", "PRIVATE/M4ROOT/SUB", "PRIVATE/M4ROOT/GENERAL")
 
 
@@ -108,9 +113,11 @@ def single_files(paths: set[str]) -> list[ClipGroup]:
     ]
 
 
-def is_camera_clip(clip: ClipGroup) -> bool:
-    """Shot by a camera whose format the server knows."""
-    return clip.rule in CAMERA_RULES or ext(clip.members[0][0]) in CAMERA_EXTENSIONS
+def camera_format(clip: ClipGroup) -> CardFormat | None:
+    """The camera format it was shot in; None if the server doesn't know it."""
+    if clip.rule in {f.value for f in CardFormat if f is not CardFormat.GENERIC}:
+        return CardFormat(clip.rule)
+    return CAMERA_EXTENSIONS.get(ext(clip.members[0][0]))
 
 
 def _per_file(

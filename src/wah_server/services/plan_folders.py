@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from wah_server.errors import AppError
 from wah_server.models import Camera, PathTemplate, Project, ProjectDay
 from wah_server.paths import UnsafePathError, normalize_relative_path
-from wah_server.services.path_templates import is_offloadable
+from wah_server.services.path_templates import ensure_offloadable
 from wah_server.services.project_variables import check_used, day_values, project_values, today
 from wah_server.templates import fill, template_fields
 
@@ -26,17 +26,20 @@ class ShotWith:
     camera: Camera | None
     day: ProjectDay | None
     lang: str | None = None
+    asset_type: str | None = None
 
     @property
     def key(self) -> tuple[str | None, ...]:
         camera = self.camera.uuid if self.camera else None
-        return (self.roll, camera, self.day.uuid if self.day else None, self.lang)
+        day = self.day.uuid if self.day else None
+        return (self.roll, camera, day, self.lang, self.asset_type)
 
     def values(self) -> dict[str, Any]:
         named = {
             "roll": self.roll,
             "camera": self.camera.label if self.camera else None,
             "lang": self.lang,
+            "asset_type": self.asset_type,
         }
         return day_values(self.day) | {name: value for name, value in named.items() if value}
 
@@ -64,7 +67,7 @@ class FolderResolver:
         """The folder in the project folder, or None if a value is missing (noted for `where`)."""
         key = (path_template.id, *shot.key)
         if key not in self.cache:
-            self._ensure_offloadable(path_template)
+            ensure_offloadable(path_template, self.project)
             self.cache[key] = self._fill(path_template, {**self.values, **shot.values()})
         found = self.cache[key]
         if isinstance(found, str):
@@ -76,24 +79,12 @@ class FolderResolver:
                 missing.paths.add(where)
         return None
 
-    def _ensure_offloadable(self, path_template: PathTemplate) -> None:
-        if is_offloadable(path_template, self.project):
-            return
-        raise AppError(
-            422,
-            "path_not_offloadable",
-            f"Files can't be copied through path template '{path_template.key}': it needs type "
-            "copy, the project's location and a folder starting with {project_path}.",
-            {"path_template": path_template.key},
-        )
-
     def _fill(self, path_template: PathTemplate, values: dict[str, Any]) -> str | set[str]:
         """The folder, or the names of the values it still needs."""
         used = template_fields(path_template.folder)
-        missing = used - {*values, "asset_type"}
+        missing = used - values.keys()
         if missing:
             return missing
-        values = {**values, "asset_type": path_template.asset_type_key}
         try:
             check_used(values, used)
             whole = normalize_relative_path(fill(path_template.folder, values))

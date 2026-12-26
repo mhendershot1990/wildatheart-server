@@ -5,12 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.models import Asset, MetadataStatus, Offload
-from wah_server.models.assets import CARD_EXTRAS
 from wah_server.models.media import LOOSE
-from wah_server.services.asset_types import get_active_type
 from wah_server.services.clip_grouping import RULE_VERSION, ClipGroup
 from wah_server.services.clip_grouping.sequences import frame_range
-from wah_server.services.copy_plan import Decision
+from wah_server.services.plan_model import Decision
 from wah_server.services.shoot_columns import camera_columns, day_columns, shoot_columns
 
 LOOSE_NAME = "Loose files"
@@ -54,7 +52,6 @@ def put_loose(db: Session, offload: Offload) -> Asset:
     )
     if loose is None:
         loose = _new_asset(offload, LOOSE_NAME)
-        loose.asset_type_id = get_active_type(db, CARD_EXTRAS).id
         loose.grouping_rule = LOOSE
         db.add(loose)
         db.flush()

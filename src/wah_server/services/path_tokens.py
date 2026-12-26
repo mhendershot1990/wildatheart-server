@@ -65,7 +65,7 @@ _TOOL = [
 _SERVER = [
     ("date", "The day the path is made (UTC). Not the shoot date: see {day_date}."),
     ("user", "The username of whoever starts the copy or render."),
-    ("asset_type", "This path template's asset type key."),
+    ("asset_type", "The file's tag."),
     (
         "version",
         "The next free version number in that folder: 1, 2, 3 … Write {version:03} for 001. "

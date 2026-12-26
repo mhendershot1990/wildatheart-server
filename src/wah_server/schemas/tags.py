@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY
+from wah_server.models.enums import KeepFolders
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.users import Strict
@@ -22,17 +23,18 @@ class FileTag(Strict):
     )
     shoot_day_uuid: str | None = None
     camera_uuid: str | None = None
-    folder: str | None = Field(
+    path_template: str | None = Field(
         default=None,
         pattern=PATH_TEMPLATE_KEY,
-        description="Path template to copy into, when the asset type has none or several. "
-        "Not with layout as_is.",
+        description="Path template of type `copy` to copy into. Beats every copy row.",
+    )
+    keep: KeepFolders | None = Field(
+        default=None,
+        description="`all` (default): keep the folders below this one. `together`: only what "
+        "must stay together.",
     )
     roll: str | None = Field(default=None, pattern=ROLL_NAME)
     lang: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$")
-    keep_subfolders: bool | None = Field(
-        default=None, description="Keep the subfolders below this folder. layout sort only."
-    )
 
     @model_validator(mode="after")
     def _says_something(self) -> FileTag:

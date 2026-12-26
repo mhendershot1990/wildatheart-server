@@ -8,12 +8,14 @@ from wah_server.api.deps import if_match, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.schemas.app_settings import (
+    AutomaticTagsIn,
+    AutomaticTagsOut,
     CodeTemplateIn,
     CodeTemplateOut,
     ProjectFolderIn,
     ProjectFolderOut,
 )
-from wah_server.services import project_code, project_root
+from wah_server.services import automatic_tags, project_code, project_root
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 Manager = Annotated[Principal, Depends(require("pipeline.manage"))]
@@ -51,3 +53,19 @@ def put_project_folder(
         key = body.path_template
         saved = project_root.set_project_folder(db, principal.actor, key, version)
         return ProjectFolderOut(**vars(saved))
+
+
+@router.get("/automatic-tags", response_model=AutomaticTagsOut)
+def get_automatic_tags(_: Manager) -> AutomaticTagsOut:
+    with transaction(write=False) as db:
+        return AutomaticTagsOut(**vars(automatic_tags.describe_automatic_tags(db)))
+
+
+@router.put("/automatic-tags", response_model=AutomaticTagsOut)
+def put_automatic_tags(
+    body: AutomaticTagsIn, principal: Manager, version: Version
+) -> AutomaticTagsOut:
+    """Replace the list that tags files on every offload."""
+    with transaction(write=True) as db:
+        saved = automatic_tags.set_automatic_tags(db, principal.actor, body.rows, version)
+        return AutomaticTagsOut(**vars(saved))

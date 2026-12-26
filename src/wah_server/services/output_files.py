@@ -24,7 +24,7 @@ from wah_server.services import audit
 @dataclass(frozen=True)
 class NewOutput:
     project: Project
-    asset_type: AssetType | None  # null only for a folder-only path template, which is refused
+    asset_type: AssetType
     storage_root: StorageRoot
     relative_path: str
     root_relative_path: str
@@ -52,8 +52,6 @@ def reserve_output(db: Session, actor: Actor, new: NewOutput) -> Asset:
 
 def add_output(db: Session, actor: Actor, new: NewOutput, status: AssetStatus) -> Asset:
     """A tool's asset with its file, `reserved` or already `written`; 409 if the path is taken."""
-    if new.asset_type is None:
-        raise AppError(422, "not_for_files", "That path template names folders only, not files.")
     _ensure_path_free(db, new)
     filename = new.relative_path.rpartition("/")[2]
     stem, dot, extension = filename.rpartition(".")

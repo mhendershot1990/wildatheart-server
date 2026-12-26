@@ -29,7 +29,7 @@ from wah_server.models.storage import StorageRoot
 
 class ConfigKind(StrEnum):
     PATH_TEMPLATE = "path_template"
-    OFFLOAD_TEMPLATE = "offload_template"
+    WORKFLOW = "workflow"
     PROJECT_FIELD = "project_field"
     RENDER_PRESET = "render_preset"
     JOB_RECIPE = "job_recipe"

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from wah_server.errors import AppError
 from wah_server.models import AssetFile, PlanAction, PlanSource, PlanState
 from wah_server.schemas.copy_preview import PlanFolder, PlanTag
-from wah_server.services.copy_plan import Plan
+from wah_server.services.plan_model import Plan
 
 ACTIONS = {
     PlanState.PLANNED: PlanAction.COPY,

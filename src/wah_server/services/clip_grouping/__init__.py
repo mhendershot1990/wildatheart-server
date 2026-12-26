@@ -1,8 +1,8 @@
 """Grouping a source's files into assets — the server's rules are the source of truth.
 
-A card has one main format, detected from its layout. A mixed source (a drive, an old
-project) can hold several, and each format's rule claims its own clips. What no format
-claims falls through to the generic rule, and what isn't media is an asset per file.
+Any source (a card, a drive, an old project) can hold several camera formats, and each
+format's rule claims its own clips. What no format claims falls through to the generic rule,
+and what isn't media is an asset per file.
 """
 
 from collections import Counter
@@ -21,8 +21,8 @@ from wah_server.services.clip_grouping.common import (
     is_system,
     under,
 )
-from wah_server.services.clip_grouping.formats import is_camera_clip
-from wah_server.services.clip_grouping.whole import card_roots, container
+from wah_server.services.clip_grouping.formats import camera_format
+from wah_server.services.clip_grouping.whole import card_roots, container, under_root
 
 __all__ = [
     "DEFAULT_TYPES",
@@ -30,11 +30,12 @@ __all__ = [
     "ClipGroup",
     "FileTypes",
     "Grouping",
+    "camera_format",
     "card_roots",
     "container",
     "detect_formats",
     "group_files",
-    "is_camera_clip",
+    "under_root",
 ]
 
 RULES: dict[CardFormat, Callable[[set[str]], formats.Claimed]] = {
@@ -48,7 +49,7 @@ RULES: dict[CardFormat, Callable[[set[str]], formats.Claimed]] = {
 
 
 def detect_formats(paths: Iterable[str]) -> list[CardFormat]:
-    """The camera formats found, from folder layouts and file types; a card's main one first."""
+    """The camera formats found, from folder layouts and file types."""
     paths = list(paths)
     checks = [
         (CardFormat.RED, lambda p: folder(p).lower().endswith(".rdc") and ext(p) == "r3d"),
@@ -61,29 +62,26 @@ def detect_formats(paths: Iterable[str]) -> list[CardFormat]:
     return [card_format for card_format, matches in checks if any(map(matches, paths))]
 
 
-def group_files(
-    paths: Iterable[str], types: FileTypes = DEFAULT_TYPES, *, mixed: bool = False
-) -> Grouping:
-    """Every file ends up in exactly one group, or loose. `mixed`: look for every format."""
+def group_files(paths: Iterable[str], types: FileTypes = DEFAULT_TYPES) -> Grouping:
+    """Every file ends up in exactly one group, or loose."""
     paths = set(paths)
     clutter = {p for p in paths if is_system(p, types)}
     remaining = paths - clutter
     clips = whole.packages(remaining)
     remaining -= _members(clips)
     found = detect_formats(remaining)
-    applied = found if mixed else found[:1]
     roots = whole.card_roots(remaining)
     loose = dict.fromkeys(clutter, FileRole.SYSTEM)
-    for card_format in applied:
+    for card_format in found:
         claimed, index = RULES[card_format](remaining)
         clips += claimed
         remaining -= _members(claimed) | index
         loose |= dict.fromkeys(index, FileRole.SYSTEM)
-    index = {p for p in remaining if whole.under_root(p, roots) and not _is_media(p, types)}
+    index = {p for p in remaining if under_root(p, roots) and not _is_media(p, types)}
     loose |= dict.fromkeys(index, FileRole.OTHER)
     clips += _formatless(remaining - index, types)
     _make_names_unique(clips)
-    main = applied[0] if len(applied) == 1 else CardFormat.GENERIC
+    main = found[0] if len(found) == 1 else CardFormat.GENERIC
     return Grouping(main.value, clips, loose, clutter, roots)
 
 

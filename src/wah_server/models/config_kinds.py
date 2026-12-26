@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import JSON, func, select, type_coerce
 from sqlalchemy.orm import Mapped, column_property
 
-from wah_server.models.assets import AssetType
 from wah_server.models.config import BodyValue, Config, ConfigKind
 from wah_server.models.config_bodies import (
     AppSettingBody,
@@ -13,17 +12,16 @@ from wah_server.models.config_bodies import (
     FieldOption,
     FileTypesBody,
     JobRecipeBody,
-    OffloadTemplateBody,
     PathTemplateBody,
     ProjectFieldBody,
     RenderPresetBody,
     ResolveProjectBody,
+    WorkflowBody,
 )
-from wah_server.models.config_bodies.offload_templates import OffloadRule
+from wah_server.models.config_bodies.workflows import Match, Step
 from wah_server.models.enums import (
     ExtraChecksum,
     FieldType,
-    OffloadLayout,
     PathType,
     VerifyMode,
 )
@@ -40,38 +38,37 @@ class PathTemplate(Config):
 
     type = BodyValue[PathType]()
     label = BodyValue[str]()
-    asset_type_key = BodyValue[str | None]("asset_type")
     folder = BodyValue[str]()
     file_name = BodyValue[str | None]()
     storage_root_key = BodyValue[str]("storage_root")
     create_on_project_start = BodyValue[bool]()
 
     @property
-    def asset_type(self) -> AssetType | None:
-        return self.referenced(AssetType, self.asset_type_key) if self.asset_type_key else None
-
-    @property
     def storage_root(self) -> StorageRoot:
         return self.referenced(StorageRoot, self.storage_root_key)
 
 
-class OffloadTemplate(Config):
-    """A saved setup for one kind of offload; everything in it can be changed per offload."""
+class Workflow(Config):
+    """Saved choices for an offload; everything in it can be changed per offload."""
 
-    KIND = ConfigKind.OFFLOAD_TEMPLATE
-    Body = OffloadTemplateBody
+    KIND = ConfigKind.WORKFLOW
+    Body = WorkflowBody
 
     label = BodyValue[str]()
-    layout = BodyValue[OffloadLayout]()
-    rules = BodyValue[list[OffloadRule]]()
+    filter = BodyValue[Match | None]()
+    steps = BodyValue[list[Step]]()
     destinations = BodyValue[list[str]]()
     verify_mode = BodyValue[VerifyMode]()
     extra_checksums = BodyValue[list[ExtraChecksum]]()
 
     @property
-    def rules_json(self) -> list[dict[str, Any]]:
-        """The rules as plain data."""
-        return self.body["rules"]
+    def filter_json(self) -> dict[str, Any] | None:
+        return self.body["filter"]
+
+    @property
+    def steps_json(self) -> list[dict[str, Any]]:
+        """The steps as plain data."""
+        return self.body["steps"]
 
 
 class FieldGroupView(FieldGroup):

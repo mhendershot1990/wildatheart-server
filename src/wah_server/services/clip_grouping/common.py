@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 from wah_server.models import FileRole
 from wah_server.models.media import NOT_CLIPS
 
-RULE_VERSION = 3  # 3: documents and Mac packages are assets of their own
+RULE_VERSION = 4  # 4: a RED card's .RDM folder is a card layout
 
 
 @dataclass(frozen=True)

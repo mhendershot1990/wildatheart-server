@@ -22,7 +22,7 @@ from wah_server.models import (
     PlanState,
 )
 from wah_server.services.card_assets import apply_decision, assets_by_name, put_clip, put_loose
-from wah_server.services.copy_plan import Plan, PlannedFile
+from wah_server.services.plan_model import Plan, PlannedFile
 from wah_server.services.staged_manifest import ManifestLine
 from wah_server.services.verified_copies import follow_sources, forget_copies, update_files
 
@@ -65,21 +65,21 @@ def write_plan(
     """Create or update the assets and card files the plan describes."""
     known = assets_by_name(db, offload)
     rows: list[dict[str, Any]] = []
-    for group, decision in plan.clips:
-        clip = put_clip(db, offload, known, group)
-        apply_decision(clip, decision)
-        clip.status = CLIP_STATUS[decision.state]
+    for planned in plan.clips:
+        clip = put_clip(db, offload, known, planned.group)
+        apply_decision(clip, planned.decision)
+        clip.status = CLIP_STATUS[planned.decision.state]
         db.flush()
-        files = plan.clip_files(group, decision)
-        rows += [_file_row(offload, manifest[f.path], f, clip.id) for f in files]
+        rows += [_file_row(offload, manifest[f.path], f, clip.id) for f in planned.files()]
     if plan.loose:
-        loose_id = put_loose(db, offload).id
-        rows += [_file_row(offload, manifest[f.path], f, loose_id) for f in plan.loose]
+        loose = put_loose(db, offload)
+        loose.asset_type = plan.loose[0].asset_type
+        rows += [_file_row(offload, manifest[f.path], f, loose.id) for f in plan.loose]
     _upsert_files(db, offload, rows)
     states = Counter(row["plan_state"] for row in rows)
     planned = [r for r in rows if r["plan_state"] is PlanState.PLANNED]
     return Written(
-        clips=sum(group.is_clip for group, _ in plan.clips),
+        clips=sum(planned.group.is_clip for planned in plan.clips),
         by_state=states,
         planned_files=len(planned),
         planned_bytes=sum(r["size_bytes"] for r in planned),

@@ -8,6 +8,7 @@ from wah_server.services.clip_grouping.common import ClipGroup
 
 # Folders that define a camera card. The first one is the top of what stays together.
 CARD_LAYOUTS = (("private", "m4root"), ("xdroot",), ("contents", "clips001"))
+RED_CARD = ".rdm"  # a RED card's top folder ends in this
 # Folders macOS shows as a single file; taken apart, they no longer open.
 PACKAGE_EXTENSIONS = (
     ".fcpbundle",
@@ -84,6 +85,8 @@ def _card_root(path: str) -> str | None:
     folders = path.split("/")[:-1]
     lowered = [name.lower() for name in folders]
     for i in range(len(folders)):
-        if any(tuple(lowered[i : i + len(names)]) == names for names in CARD_LAYOUTS):
+        if lowered[i].endswith(RED_CARD) or any(
+            tuple(lowered[i : i + len(names)]) == names for names in CARD_LAYOUTS
+        ):
             return "/".join(folders[: i + 1])
     return None

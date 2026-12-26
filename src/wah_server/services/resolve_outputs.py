@@ -51,6 +51,7 @@ def reserve_render(
     render = _render(db, job, request)
     wanted = ResolveRequest(
         path_template=render.options["path_template"],
+        asset_type=render.options["asset_type"],
         variables=_variables(render, request.ext),
         tool=_tool(job),
     )

@@ -1,5 +1,5 @@
 """The pipeline config file: asset types, storage roots, project fields, path
-templates, offload templates, render presets, job recipes and settings (dev-docs/04
+templates, workflows, render presets, job recipes and settings (dev-docs/04
 Pipeline config import/export).
 
 Items reuse the API's create models, so a file is validated exactly like API calls.
@@ -8,12 +8,13 @@ Items reuse the API's create models, so a file is validated exactly like API cal
 from pydantic import BaseModel, Field, model_validator
 
 from wah_server.models.config_bodies.base import PATH_TEMPLATE_KEY
+from wah_server.models.config_bodies.workflows import AutomaticTags
 from wah_server.schemas.assets import AssetTypeCreate, PathTemplateCreate
-from wah_server.schemas.offload_templates import TemplateCreate
 from wah_server.schemas.project_fields import GroupCreate, OptionCreate, ProjectFieldCreate
 from wah_server.schemas.resolve_config import PresetCreate, RecipeCreate
 from wah_server.schemas.storage import StorageRootCreate
 from wah_server.schemas.users import Strict
+from wah_server.schemas.workflows import WorkflowCreate
 
 FORMAT_VERSION = 1
 
@@ -32,10 +33,11 @@ class PipelineSettings(Strict):
         pattern=PATH_TEMPLATE_KEY,
         description="Path template that names new project folders.",
     )
+    automatic_tags: AutomaticTags | None = None
 
 
 class PipelineConfig(Strict):
-    """Each section is keyed: asset types, roots, fields, templates, presets and
+    """Each section is keyed: asset types, roots, fields, templates, workflows, presets and
     recipes by `key`, options by `value`."""
 
     version: int = Field(default=FORMAT_VERSION, ge=1, le=FORMAT_VERSION)
@@ -43,7 +45,7 @@ class PipelineConfig(Strict):
     storage_roots: list[StorageRootCreate] = Field(default_factory=list)
     project_fields: list[ProjectFieldConfig] = Field(default_factory=list)
     path_templates: list[PathTemplateCreate] = Field(default_factory=list)
-    offload_templates: list[TemplateCreate] = Field(default_factory=list)
+    workflows: list[WorkflowCreate] = Field(default_factory=list)
     render_presets: list[PresetCreate] = Field(default_factory=list)
     job_recipes: list[RecipeCreate] = Field(default_factory=list)
     settings: PipelineSettings | None = None
@@ -55,7 +57,7 @@ class PipelineConfig(Strict):
             "storage_roots": [i.key for i in self.storage_roots],
             "project_fields": [i.key for i in self.project_fields],
             "path_templates": [i.key for i in self.path_templates],
-            "offload_templates": [i.key for i in self.offload_templates],
+            "workflows": [i.key for i in self.workflows],
             "render_presets": [i.key for i in self.render_presets],
             "job_recipes": [i.key for i in self.job_recipes],
         }
