@@ -34,13 +34,15 @@ Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 MAX_SHOWN = 500
 VERIFY_MODES = {
-    VerifyMode.STANDARD: "Verified: reads every copy back",
-    VerifyMode.PARANOID: "Verified with source: also reads the source again",
+    VerifyMode.VERIFIED_WITH_SOURCE: "Verified with source: reads every copy and the source again",
+    VerifyMode.VERIFIED: "Verified: reads every copy back",
+    VerifyMode.NONE: "None: file sizes only, never safe to format",
 }
 ACTIONS = {
     PlanAction.COPY: "Copy",
     PlanAction.SKIP: "Skip",
     PlanAction.IN_PLACE: "Leave in place",
+    PlanAction.WAIT: "Not touched",
 }
 
 

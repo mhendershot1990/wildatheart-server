@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import PASSWORD
-from tests.offload_helpers import RED_CARD, Setup, make_setup, register
+from tests.offload_helpers import RED_CARD, Setup, make_setup, register, set_steps, tag_row
 from tests.ui_helpers import post_form, ui_login
 
 H = dict[str, str]
@@ -79,16 +79,14 @@ def test_trying_a_workflow_on_files(client: TestClient, setup: Setup) -> None:
     tried = post_form(client, page, f"{page}/try", pasted)
     assert tried.status_code == 200
     assert "Footage/D03/A/A001/SOUND/T001.WAV" in html.unescape(tried.text)
-    assert "needs a tag" in tried.text
+    assert "Not touched" in tried.text, "no row wants the .xyz"
 
     offload = register(client, setup)["offload"]
     tried = post_form(client, page, f"{page}/try", {"offload": offload["uuid"]})
     assert "Footage/D03/A/A001/SOUND/T001.WAV" in tried.text
     assert post_form(client, page, f"{page}/try", {}).status_code == 422
 
-    empty = post_form(client, LIST, LIST, {"key": "empty", "label": "Empty", "project": ""})
-    assert empty.status_code == 200
-    page = f"{LIST}/{_saved(client, setup, 'empty')['uuid']}"
+    set_steps(client, setup, [tag_row("**/*.wav", "ocf")], [])
     tried = post_form(client, page, f"{page}/try", pasted)
     assert "Tags without a path: <strong>ocf</strong>" in tried.text
 

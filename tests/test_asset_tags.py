@@ -11,6 +11,7 @@ from tests.offload_helpers import (
     add_workflow,
     commit,
     copy_row,
+    job_body,
     make_setup,
     override_ocf,
     plan_lines,
@@ -38,7 +39,7 @@ OLD_PROJECT = [
 TAGS = ("ocf", "audio", "graphics", "projects")
 # No workflow: the user picks a path for each tag, and keeps only what must stay together.
 BY_HAND = {
-    "workflow": None,
+    "jobs": [job_body(None)],
     "copy_rows": [copy_row(tag, tag, keep="together") for tag in TAGS],
     "camera_uuid": None,
     "shoot_day_uuid": None,
@@ -126,15 +127,19 @@ def test_regroup_keeps_types_and_rolls(client: TestClient, setup: Setup) -> None
     assert assets() == before
 
 
-def test_camera_files_need_no_tag_and_the_rest_does(client: TestClient, setup: Setup) -> None:
-    result = preview(client, setup, OLD_PROJECT)
-    assert result["untagged"] == ["Audio", "Edit", "Graphics"]
-    assert result["ready"] is False
-    offload = start_and_upload(client, setup, OLD_PROJECT, **BY_HAND)
-    refused = commit(client, setup, offload["uuid"], OLD_PROJECT).json()["error"]
-    assert (refused["code"], refused["details"]["count"]) == ("untagged_files", 3)
-    skipped = preview(client, setup, OLD_PROJECT, exclude=["Audio", "Edit", "Graphics"])
-    assert skipped["untagged"] == []
+def waiting(result: dict) -> dict:
+    """A preview's files that no job takes, by tag."""
+    return {w["asset_type"]: w["paths"] for w in result["waiting"]}
+
+
+def test_camera_files_need_no_tag_and_the_rest_waits(client: TestClient, setup: Setup) -> None:
+    rest = ["Audio", "Edit", "Graphics"]
+    untagged = waiting(preview(client, setup, OLD_PROJECT))
+    assert (untagged[None], untagged.keys()) == (rest, {None, "ocf", "ocf_sidecar"})
+    footage = {"Footage": project_tags(setup)["Footage"]}  # its day and camera
+    offload = register(client, setup, OLD_PROJECT, **BY_HAND, tags=footage)["offload"]
+    assert (offload["planned_file_count"], offload["waiting_file_count"]) == (4, 4)
+    assert waiting(preview(client, setup, OLD_PROJECT, exclude=[*rest, "Footage"])) == {}
 
 
 def test_a_tagged_file_needs_a_path(client: TestClient, setup: Setup) -> None:
@@ -144,9 +149,15 @@ def test_a_tagged_file_needs_a_path(client: TestClient, setup: Setup) -> None:
         {"asset_type": "audio", "paths": ["Audio"]},
         {"asset_type": "graphics", "paths": ["Art"]},
     ]
-    result = preview(client, setup, card, tags=tags)
+    assert waiting(preview(client, setup, card, tags=tags)) == {
+        "audio": ["Audio"],
+        "graphics": ["Art"],
+    }, "no job takes them"
+    rows = [tag_row("Art/**", "graphics"), tag_row("Audio/**", "audio")]
+    workflow = add_workflow(client, setup.producer, "tags_only", rows, [])
+    result = preview(client, setup, card, workflows=[workflow["uuid"]])
     assert (result["ready"], result["unplaced"]) == (False, unplaced)
-    offload = start_and_upload(client, setup, card, **{**BY_HAND, "copy_rows": []}, tags=tags)
+    offload = start_and_upload(client, setup, card, jobs=[job_body(workflow)])
     refused = commit(client, setup, offload["uuid"], card)
     error = refused.json()["error"]
     assert (refused.status_code, error["code"]) == (422, "path_needed")
@@ -167,9 +178,11 @@ def test_who_decides_what_a_file_is(client: TestClient, setup: Setup) -> None:
     card += [("Mine/Mine.sidecar", 1), ("Row/Row.sidecar", 1)]  # they get their clip's tag
     rows = [tag_row(f"{folder}/**", "graphics") for folder in folders[:3]]
     copies = [copy_row(tag, tag, keep="together") for tag in TAGS]
-    workflow = add_workflow(client, setup.producer, "everything", rows, copies)["uuid"]
+    workflow = add_workflow(client, setup.producer, "everything", rows, copies)
     tags = {folder: {"asset_type": "projects"} for folder in folders[:2]}
-    offload = register(client, setup, card, workflow=workflow, tags=tags, exclude=["Skipped"])
+    offload = register(
+        client, setup, card, jobs=[job_body(workflow)], tags=tags, exclude=["Skipped"]
+    )
     plan = types_and_targets(client, setup, offload["offload"])
     assert plan == {
         "Skipped/Skipped.braw": ("projects", None),
@@ -184,10 +197,10 @@ def test_who_decides_what_a_file_is(client: TestClient, setup: Setup) -> None:
 def test_a_tag_beats_a_workflows_skip(client: TestClient, setup: Setup) -> None:
     rows = [tag_row("**")]
     copies = [copy_row("graphics", "graphics")]
-    workflow = add_workflow(client, setup.producer, "nothing", rows, copies)["uuid"]
+    workflow = add_workflow(client, setup.producer, "nothing", rows, copies)
     card = [("Art/a.png", 1), ("Art/b.png", 1)]
     tags = {"Art/a.png": {"asset_type": "graphics"}}
-    offload = register(client, setup, card, workflow=workflow, tags=tags)["offload"]
+    offload = register(client, setup, card, jobs=[job_body(workflow)], tags=tags)["offload"]
     plan = types_and_targets(client, setup, offload)
     assert plan == {"Art/a.png": ("graphics", "03_GFX/Art/a.png"), "Art/b.png": (None, None)}
 
@@ -196,7 +209,7 @@ def test_who_decides_where_a_file_goes(client: TestClient, setup: Setup) -> None
     """The path picked for the file, then the user's copy rows, then the workflow's."""
     rows = [tag_row("**", "graphics")]
     copies = [copy_row("graphics", "graphics")]
-    workflow = add_workflow(client, setup.producer, "graphics", rows, copies)["uuid"]
+    workflow = add_workflow(client, setup.producer, "graphics", rows, copies)
     card = [("Picked/a.png", 1), ("Left/b.png", 1), ("Moved/c.png", 1), ("d.png", 1)]
     mine = [
         {"match": {"path": "Moved/**"}, "path_template": "projects"},
@@ -204,7 +217,7 @@ def test_who_decides_where_a_file_goes(client: TestClient, setup: Setup) -> None
         {"match": {"path": "Left/**"}, "in_place": True},
     ]
     tags = {"Picked": {"path_template": "projects"}}
-    offload = register(client, setup, card, workflow=workflow, copy_rows=mine, tags=tags)
+    offload = register(client, setup, card, jobs=[job_body(workflow)], copy_rows=mine, tags=tags)
     lines = plan_lines(client, setup, offload["offload"]["uuid"])
     assert {path: (line["action"], line["target"]) for path, line in lines.items()} == {
         "Picked/a.png": ("copy", "04_PROJECTS/a.png"),
@@ -266,7 +279,12 @@ def test_what_belongs_together_is_never_split(client: TestClient, setup: Setup, 
 
 CLIPS = [f"A001.RDM/C00{n}.RDC" for n in (1, 2)]
 INDEX = "A001.RDM/digital_magazine.bdm"
-RED_MAGAZINE = [*((f"{c}/x_001.R3D", 9) for c in CLIPS), (INDEX, 1), ("A001.RDM/.DS_Store", 1)]
+RED_MAGAZINE = [
+    *((f"{c}/x_001.R3D", 9) for c in CLIPS),
+    (INDEX, 1),
+    ("A001.RDM/.DS_Store", 1),
+    ("b.wav", 1),
+]
 
 
 @pytest.mark.parametrize(
@@ -298,13 +316,13 @@ def test_the_automatic_tags_can_be_edited(client: TestClient, setup: Setup) -> N
     def save(rows: list[dict]) -> int:
         return client.put(url, json={"rows": rows}, headers=setup.producer).status_code
 
-    assert preview(client, setup, card)["untagged"] == ["b.mov"]
+    assert waiting(preview(client, setup, card)) == {None: ["b.mov"], "ocf": ["a.braw"]}
     seeded = client.get(url, headers=setup.producer).json()["rows"]
     mov = {"match": {"path": "**/*.mov"}, "asset_type": "ocf"}
     assert save([mov, *seeded]) == 200
-    assert preview(client, setup, card)["untagged"] == []
+    assert waiting(preview(client, setup, card)) == {"ocf": ["a.braw", "b.mov"]}
     assert save([mov]) == 200
-    assert preview(client, setup, card)["untagged"] == ["a.braw"]
+    assert waiting(preview(client, setup, card)) == {None: ["a.braw"], "ocf": ["b.mov"]}
 
     types = client.get("/api/v1/asset-types", headers=setup.producer).json()
     graphics = next(t["uuid"] for t in types if t["key"] == "graphics")
@@ -343,7 +361,8 @@ def test_wrong_tags_are_refused(
 def test_tags_can_change_until_the_commit(
     client: TestClient, setup: Setup, admin_headers: H
 ) -> None:
-    offload = start_and_upload(client, setup, RED_CARD)
+    jobs = [job_body(setup.workflow), job_body(None)]
+    offload = start_and_upload(client, setup, RED_CARD, jobs=jobs)
     url = f"/api/v1/offloads/{offload['uuid']}"
     tags = {"SOUND": {"asset_type": "audio", "path_template": "audio"}}
     patched = client.patch(url, json={"tags": tags}, headers=setup.assistant)
@@ -377,7 +396,8 @@ def test_a_rows_folder_counts_for_sequences_and_packages_are_no_footage(
     result = preview(client, setup, [*frames, *package], tags=tags, copy_rows=rows)
     assert result["untagged"] == ["Show.dra"]
     tags["Show.dra"]["asset_type"] = "projects"
-    offload = register(client, setup, [*frames, *package], tags=tags, copy_rows=rows)["offload"]
+    by_hand = {**BY_HAND, "tags": tags, "copy_rows": rows}
+    offload = register(client, setup, [*frames, *package], **by_hand)["offload"]
     plan = types_and_targets(client, setup, offload)
     assert plan["Old/VFX/shot.0001.exr"][1] == "03_GFX/VFX/shot.0001.exr"
 

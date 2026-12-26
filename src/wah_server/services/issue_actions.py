@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Issue, Offload, OffloadStatus, Project, Resolution, Severity
+from wah_server.models import CopyJob, Issue, Offload, OffloadStatus, Project, Resolution, Severity
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, get_by_uuid, paginate
+from wah_server.services.copy_job_status import RETRYABLE, transition
 from wah_server.services.issues import open_counts
-from wah_server.services.offload_status import recompute_card, transition
+from wah_server.services.offload_status import recompute_card
 
 AUDITED_FIELDS = [
     "kind",
@@ -22,7 +23,6 @@ AUDITED_FIELDS = [
     "resolution",
     "resolution_note",
 ]
-SETTLED_BY_PEOPLE = {OffloadStatus.FAILED, OffloadStatus.COMPLETED_WITH_WARNINGS}
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ def acknowledge(db: Session, actor: Actor, uuid: str) -> Issue:
 
 
 def resolve(db: Session, actor: Actor, uuid: str, resolution: Resolution, note: str) -> Issue:
-    """Accept (can't be fixed) or ignore (false positive); the offload and roll re-settle."""
+    """Accept (can't be fixed) or ignore (false positive); its copy job and card re-settle."""
     issue = get_by_uuid(db, Issue, uuid)
     if issue.resolved_at is not None:
         raise AppError(409, "issue_resolved", "This issue is already resolved.")
@@ -79,20 +79,19 @@ def resolve(db: Session, actor: Actor, uuid: str, resolution: Resolution, note: 
     db.flush()
     change = audit.diff(before, audit.snapshot(issue, AUDITED_FIELDS))
     audit.record(db, actor, f"offload.issue.{resolution.value}", issue, change)
-    offload = db.get_one(Offload, issue.offload_id)
-    resettle(db, offload)
+    resettle(db, db.get_one(CopyJob, issue.copy_job_id))
     return issue
 
 
-def resettle(db: Session, offload: Offload) -> None:
-    """A failed offload whose errors are all resolved completes (with warnings if any open)."""
-    if offload.status in SETTLED_BY_PEOPLE:
-        counts = open_counts(db, offload)
+def resettle(db: Session, job: CopyJob) -> None:
+    """A failed copy job whose errors are all resolved completes (with warnings if any open)."""
+    if job.status in RETRYABLE:
+        counts = open_counts(db, job)
         if not counts[Severity.ERROR]:
             target = (
                 OffloadStatus.COMPLETED_WITH_WARNINGS
                 if counts[Severity.WARNING]
                 else OffloadStatus.COMPLETED
             )
-            transition(offload, target)
-    recompute_card(db, offload)
+            transition(job, target)
+    recompute_card(db, job.offload)

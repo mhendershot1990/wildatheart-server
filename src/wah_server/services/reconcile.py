@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 from wah_server.db.types import utcnow
 from wah_server.models import (
     AssetFile,
+    CopyJob,
     CopyStatus,
     FileRole,
     IssueKind,
-    Offload,
     OffloadDestination,
     PlanState,
     Severity,
@@ -28,62 +28,57 @@ FAILURE_KINDS = {
 
 
 @dataclass(frozen=True)
-class JobContext:
-    """Which wah-copyd job a log belongs to and its destinations, by copy destination id."""
+class Run:
+    """The copy job a log is about, and its destinations by wah-copyd's ids."""
 
-    job_id: str
+    job: CopyJob
     is_index: bool
     destinations: dict[str, OffloadDestination]
 
 
-def reconcile_lines(
-    db: Session, offload: Offload, job: JobContext, lines: list[dict[str, Any]]
-) -> list[AssetFile]:
+def reconcile_lines(db: Session, run: Run, lines: list[dict[str, Any]]) -> list[AssetFile]:
     """Apply one page of file lines; returns the media files touched."""
     paths = [line["path"] for line in lines]
     known = {
         str(m.card_relative_path): m
         for m in db.scalars(
             select(AssetFile).where(
-                AssetFile.offload_id == offload.id, AssetFile.card_relative_path.in_(paths)
+                AssetFile.offload_id == run.job.offload_id, AssetFile.card_relative_path.in_(paths)
             )
         )
     }
     touched = []
     for line in lines:
-        media = known.get(line["path"]) or _unexpected(db, offload, line)
-        if job.is_index:
+        media = known.get(line["path"]) or _unexpected(db, run.job, line)
+        if run.is_index:
             _mark_indexed(media, line)
         else:
-            _apply_copy_line(db, offload, job, media, line)
+            _apply_copy_line(db, run, media, line)
         touched.append(media)
     return touched
 
 
-def _apply_copy_line(
-    db: Session, offload: Offload, job: JobContext, media: AssetFile, line: dict[str, Any]
-) -> None:
+def _apply_copy_line(db: Session, run: Run, media: AssetFile, line: dict[str, Any]) -> None:
     if line.get("state") == "failed":
-        _fail(db, offload, media, line)
+        _fail(db, run.job, media, line)
         return
-    if line.get("state") != "done":
-        return  # stopped before it ran; settled when the log ends
     if line.get("size") != media.size_bytes:
         _flag(
-            db, offload, media, IssueKind.SIZE_MISMATCH, f"{media.card_relative_path}: size changed"
+            db, run.job, media, IssueKind.SIZE_MISMATCH, f"{media.card_relative_path}: size changed"
         )
         return
     source = line.get("source") or {}
     digest = source.get("xxh64")
-    if media.checksum is not None and digest != media.checksum:
+    if digest and media.checksum and digest != media.checksum:
         message = f"{media.card_relative_path}: copies disagree with an earlier copy"
-        _flag(db, offload, media, IssueKind.CHECKSUM_MISMATCH, message)
+        _flag(db, run.job, media, IssueKind.CHECKSUM_MISMATCH, message)
         return
-    media.checksum, media.checksum_algo = digest, "xxh64"
+    if digest:
+        media.checksum, media.checksum_algo = digest, "xxh64"
     media.extra_checksums = {k: v for k, v in source.items() if k != "xxh64"} or None
     for destination_id, result in (line.get("destinations") or {}).items():
-        destination = job.destinations.get(destination_id)
-        if destination is not None and result.get("state") == "verified":
+        destination = run.destinations.get(destination_id)
+        if destination is not None and result.get("state") in {"verified", "written"}:
             _record_copy(db, media, destination, result, line)
 
 
@@ -94,7 +89,8 @@ def _record_copy(
     result: dict[str, Any],
     line: dict[str, Any],
 ) -> None:
-    if result.get("xxh64") != media.checksum:
+    verified = result.get("state") == "verified"
+    if verified and result.get("xxh64") != media.checksum:
         return
     existing = db.scalar(
         select(AssetFile.id).where(
@@ -104,12 +100,16 @@ def _record_copy(
     )
     if existing is None:
         target = str(line.get("target") or line["path"])
-        db.add(_copy(media, destination, f"{destination.destination_path}/{target}"))
+        path = f"{destination.destination_path}/{target}"
+        db.add(_copy(media, destination, path, verified=verified))
     if media.copy_status in {CopyStatus.EXPECTED, CopyStatus.FAILED, CopyStatus.MISSING}:
         media.copy_status = CopyStatus.COPIED
 
 
-def _copy(media: AssetFile, destination: OffloadDestination, path: str) -> AssetFile:
+def _copy(
+    media: AssetFile, destination: OffloadDestination, path: str, *, verified: bool
+) -> AssetFile:
+    """Only a verified copy gets a checksum, so only that counts as safe."""
     return AssetFile(
         asset_id=media.asset_id,
         project_id=media.project_id,
@@ -123,22 +123,20 @@ def _copy(media: AssetFile, destination: OffloadDestination, path: str) -> Asset
         offload_destination_id=destination.id,
         storage_root_id=destination.storage_root_id,
         path=path,
-        checksum=media.checksum,
-        checksum_algo=media.checksum_algo,
-        verified_at=utcnow(),
+        checksum=media.checksum if verified else None,
+        checksum_algo=media.checksum_algo if verified else None,
+        verified_at=utcnow() if verified else None,
     )
 
 
-def _fail(db: Session, offload: Offload, media: AssetFile, line: dict[str, Any]) -> None:
+def _fail(db: Session, job: CopyJob, media: AssetFile, line: dict[str, Any]) -> None:
     kind = FAILURE_KINDS.get(line.get("failureKind") or "", IssueKind.VERIFICATION_ISSUE)
-    _flag(
-        db, offload, media, kind, f"{media.card_relative_path}: {line.get('error') or kind.value}"
-    )
+    _flag(db, job, media, kind, f"{media.card_relative_path}: {line.get('error') or kind.value}")
 
 
-def _flag(db: Session, offload: Offload, media: AssetFile, kind: IssueKind, message: str) -> None:
+def _flag(db: Session, job: CopyJob, media: AssetFile, kind: IssueKind, message: str) -> None:
     media.copy_status = CopyStatus.FAILED
-    raise_issue(db, offload, IssueSpec(kind, Severity.ERROR, message, media=media))
+    raise_issue(db, job, IssueSpec(kind, Severity.ERROR, message, media=media))
 
 
 def _mark_indexed(media: AssetFile, line: dict[str, Any]) -> None:
@@ -148,8 +146,9 @@ def _mark_indexed(media: AssetFile, line: dict[str, Any]) -> None:
         media.checksum_algo = "xxh64"
 
 
-def _unexpected(db: Session, offload: Offload, line: dict[str, Any]) -> AssetFile:
+def _unexpected(db: Session, job: CopyJob, line: dict[str, Any]) -> AssetFile:
     """A file in the log that was never in the manifest: recorded, and flagged as a warning."""
+    offload = job.offload
     name = line["path"].rsplit("/", 1)[-1]
     media = AssetFile(
         project_id=offload.project_id,
@@ -168,6 +167,6 @@ def _unexpected(db: Session, offload: Offload, line: dict[str, Any]) -> AssetFil
     db.flush()
     message = f"{media.card_relative_path} was copied but isn't in the manifest"
     raise_issue(
-        db, offload, IssueSpec(IssueKind.UNEXPECTED_FILE, Severity.WARNING, message, media=media)
+        db, job, IssueSpec(IssueKind.UNEXPECTED_FILE, Severity.WARNING, message, media=media)
     )
     return media

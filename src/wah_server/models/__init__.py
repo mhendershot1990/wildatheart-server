@@ -16,6 +16,7 @@ from wah_server.models.config_kinds import (
     ResolveProject,
     Workflow,
 )
+from wah_server.models.copy_jobs import CopyJob, OffloadDestination
 from wah_server.models.enums import (
     AssetStatus,
     CardFormat,
@@ -42,13 +43,14 @@ from wah_server.models.enums import (
     SoftwarePackage,
     SoftwareStatus,
     TokenKind,
+    VerifyMode,
     WorkstationOS,
 )
 from wah_server.models.identity import AccessToken, User, Workstation
 from wah_server.models.inbox import InboxItem
 from wah_server.models.issues import Issue
 from wah_server.models.media import Asset, AssetFile
-from wah_server.models.offloads import Offload, OffloadDestination
+from wah_server.models.offloads import Offload
 from wah_server.models.projects import Project
 from wah_server.models.resolve_enums import (
     AudioMatch,
@@ -96,6 +98,7 @@ __all__ = [
     "CardStatus",
     "CloudSyncMode",
     "Config",
+    "CopyJob",
     "CopyStatus",
     "DestinationState",
     "FieldType",
@@ -145,6 +148,7 @@ __all__ = [
     "SyncMode",
     "TokenKind",
     "User",
+    "VerifyMode",
     "WorkerKind",
     "Workflow",
     "Workstation",

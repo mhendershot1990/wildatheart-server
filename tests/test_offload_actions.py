@@ -11,7 +11,7 @@ from tests.copyd_sim import Copyd
 from tests.offload_helpers import Setup, make_setup, register
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import InboxItem, InboxKind, Issue, Offload, Role
+from wah_server.models import CopyJob, InboxItem, InboxKind, Issue, Role
 from wah_server.services.watchdog import run_watchdog
 
 H = dict[str, str]
@@ -41,14 +41,13 @@ def _fail_shuttle(copyd: Copyd) -> None:
 
 def test_b_retry_fixes_the_failed_destination(client: TestClient, copyd: Copyd) -> None:
     _fail_shuttle(copyd)
-    url = f"/api/v1/offloads/{copyd.offload['uuid']}/retry"
+    url = f"/api/v1/copy-jobs/{copyd.copy_job['uuid']}/retry"
     retried = client.post(url, json={}, headers=copyd.headers).json()
     assert retried["status"] == "queued"
     attempts = sorted((d["label"], d["attempt"]) for d in retried["destinations"])
     assert attempts == [("NAS", 1), ("Shuttle 1", 1), ("Shuttle 1", 2)]
 
     # wah-copyd's `retry` reruns the same job; only the shuttle copies happen again.
-    copyd.offload = retried
     copyd.event("job.state", state="running")
     copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
     copyd.upload_log(copyd.log_lines())
@@ -72,7 +71,7 @@ def test_helper_retry_that_beats_post_retry(client: TestClient, copyd: Copyd) ->
     assert copyd.roll()["status"] == "secured"
     assert _issues(client, copyd.headers, copyd) == []
     late = client.post(
-        f"/api/v1/offloads/{copyd.offload['uuid']}/retry", json={}, headers=copyd.headers
+        f"/api/v1/copy-jobs/{copyd.copy_job['uuid']}/retry", json={}, headers=copyd.headers
     )
     assert late.json()["error"]["code"] == "not_retryable", "nothing left to retry"
 
@@ -131,14 +130,15 @@ def test_cancel(client: TestClient, copyd: Copyd) -> None:
     assert client.post(url, headers=copyd.headers).json()["status"] == "canceled"
     assert client.post(url, headers=copyd.headers).json()["status"] == "canceled"
     retry = client.post(
-        f"/api/v1/offloads/{copyd.offload['uuid']}/retry", json={}, headers=copyd.headers
+        f"/api/v1/copy-jobs/{copyd.copy_job['uuid']}/retry", json={}, headers=copyd.headers
     )
     assert retry.json()["error"]["code"] == "not_retryable"
 
 
-def _age(offload_uuid: str, **columns: object) -> None:
+def _age(copyd: Copyd, **columns: object) -> None:
     with transaction(write=True) as db:
-        db.execute(update(Offload).where(Offload.uuid == offload_uuid).values(**columns))
+        job = CopyJob.uuid == copyd.copy_job["uuid"]
+        db.execute(update(CopyJob).where(job).values(**columns))
 
 
 def _watchdog() -> dict[str, int]:
@@ -147,14 +147,14 @@ def _watchdog() -> dict[str, int]:
 
 
 def test_watchdog_not_started_and_stalled(copyd: Copyd) -> None:
-    _age(copyd.offload["uuid"], committed_at=utcnow() - timedelta(minutes=3))
+    _age(copyd, committed_at=utcnow() - timedelta(minutes=3))
     assert _watchdog()["not_started"] == 1
     assert copyd.state()["status"] == "not_started"
     copyd.accept_and_run()  # late accept clears not_started
-    _age(copyd.offload["uuid"], last_event_at=utcnow() - timedelta(minutes=11))
+    _age(copyd, last_event_at=utcnow() - timedelta(minutes=11))
     assert _watchdog()["stalled"] == 1
     assert copyd.state()["status"] == "stalled"
-    _age(copyd.offload["uuid"], last_event_at=utcnow() - timedelta(minutes=25))
+    _age(copyd, last_event_at=utcnow() - timedelta(minutes=25))
     _watchdog()
     with transaction(write=False) as db:
         open_issues = {
@@ -172,7 +172,7 @@ def test_watchdog_flags_missing_metadata_once(copyd: Copyd) -> None:
     copyd.accept_and_run()
     copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
     copyd.upload_log(copyd.log_lines())
-    _age(copyd.offload["uuid"], last_event_at=utcnow() - timedelta(minutes=31))
+    _age(copyd, last_event_at=utcnow() - timedelta(minutes=31))
     assert _watchdog()["metadata_failed"] == 1
     assert _watchdog()["metadata_failed"] == 0
 
@@ -180,10 +180,9 @@ def test_watchdog_flags_missing_metadata_once(copyd: Copyd) -> None:
 def test_unmatched_event_can_be_replayed(
     client: TestClient, admin_headers: H, copyd: Copyd
 ) -> None:
-    real = copyd.offload["uuid"]
-    copyd.offload = {**copyd.offload, "uuid": "not-yet"}
+    real = copyd.copy_job["uuid"]
+    copyd.copy_job["uuid"] = "not-yet"
     copyd.event("job.accepted", spool_id="early", mode="offload", destinations=copyd.destinations())
-    copyd.offload = {**copyd.offload, "uuid": real}
     unprocessed = client.get(
         "/api/v1/admin/transfer-events?unprocessed=true", headers=admin_headers
     )

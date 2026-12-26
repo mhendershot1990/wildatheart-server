@@ -2,13 +2,14 @@
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.models import (
     Asset,
     AssetFile,
+    CopyJob,
     Issue,
     IssueKind,
     MetadataStatus,
@@ -18,8 +19,9 @@ from wah_server.models import (
     Severity,
 )
 from wah_server.services.assets import expire_reservations
+from wah_server.services.copy_job_status import transition
 from wah_server.services.issues import IssueSpec, raise_issue
-from wah_server.services.offload_status import recompute_card, transition
+from wah_server.services.offload_status import recompute_card
 from wah_server.services.resolve_sweeper import sweep_leases
 
 NOT_STARTED_AFTER = timedelta(minutes=2)
@@ -27,6 +29,13 @@ METADATA_AFTER = timedelta(minutes=30)
 MIN_STALL = timedelta(minutes=10)
 ASSUMED_BYTES_PER_SECOND = 100_000_000
 FINISHED = {OffloadStatus.COMPLETED, OffloadStatus.COMPLETED_WITH_WARNINGS, OffloadStatus.FAILED}
+
+BUSY = {
+    OffloadStatus.COPYING,
+    OffloadStatus.SUSPENDED,
+    OffloadStatus.STALLED,
+    OffloadStatus.RECONCILING,
+}
 
 
 def run_watchdog(db: Session, now: datetime | None = None) -> dict[str, int]:
@@ -42,66 +51,79 @@ def run_watchdog(db: Session, now: datetime | None = None) -> dict[str, int]:
     }
 
 
-def stall_limit(offload: Offload) -> timedelta:
+def stall_limit(job: CopyJob) -> timedelta:
     """3x the time the planned bytes should take at 100 MB/s, at least 10 minutes."""
-    expected = timedelta(seconds=offload.planned_bytes / ASSUMED_BYTES_PER_SECOND)
+    expected = timedelta(seconds=job.planned_bytes / ASSUMED_BYTES_PER_SECOND)
     return max(MIN_STALL, 3 * expected)
 
 
+def _current_jobs(db: Session, statuses: set[OffloadStatus]) -> list[CopyJob]:
+    """Jobs in these states, except those of earlier attempts."""
+    stmt = select(CopyJob).join(Offload).where(CopyJob.attempt == Offload.attempt)
+    return list(db.scalars(stmt.where(CopyJob.status.in_(statuses)).order_by(CopyJob.id)))
+
+
 def _not_started(db: Session, now: datetime) -> int:
-    stuck = db.scalars(
-        select(Offload).where(
-            Offload.status == OffloadStatus.PENDING, Offload.committed_at < now - NOT_STARTED_AFTER
-        )
-    ).all()
-    for offload in stuck:
-        transition(offload, OffloadStatus.NOT_STARTED)
+    pending = _current_jobs(db, {OffloadStatus.PENDING})
+    stuck = [job for job in pending if (job.committed_at or now) < now - NOT_STARTED_AFTER]
+    for job in stuck:
+        transition(job, OffloadStatus.NOT_STARTED)
         message = "wah-copyd never reported the job as accepted"
-        raise_issue(db, offload, IssueSpec(IssueKind.NOT_STARTED, Severity.ERROR, message))
-        recompute_card(db, offload)
+        raise_issue(db, job, IssueSpec(IssueKind.NOT_STARTED, Severity.ERROR, message))
+        recompute_card(db, job.offload)
     return len(stuck)
 
 
 def _stalled(db: Session, now: datetime) -> int:
-    watched = {OffloadStatus.QUEUED, OffloadStatus.COPYING, OffloadStatus.STALLED}
     count = 0
-    for offload in db.scalars(select(Offload).where(Offload.status.in_(watched))):
-        quiet = now - (offload.last_event_at or offload.committed_at or now)
-        limit = stall_limit(offload)
+    watched = {OffloadStatus.QUEUED, OffloadStatus.COPYING, OffloadStatus.STALLED}
+    for job in _current_jobs(db, watched):
+        quiet = now - _last_word(db, job, now)
+        limit = stall_limit(job)
         if quiet <= limit:
             continue
-        if offload.status is not OffloadStatus.STALLED:
-            transition(offload, OffloadStatus.STALLED)
+        if job.status is not OffloadStatus.STALLED:
+            transition(job, OffloadStatus.STALLED)
         severity = Severity.ERROR if quiet > 2 * limit else Severity.WARNING
         message = f"No word from wah-copyd for {int(quiet.total_seconds() // 60)} min"
-        issue = raise_issue(db, offload, IssueSpec(IssueKind.STALLED, severity, message))
+        issue = raise_issue(db, job, IssueSpec(IssueKind.STALLED, severity, message))
         issue.severity = severity  # escalates an open warning to an error
         count += 1
     return count
 
 
+def _last_word(db: Session, job: CopyJob, now: datetime) -> datetime:
+    """When wah-copyd last said something about it. It runs one job at a time, so a queued
+    job waits its turn while another one on its workstation is busy, or just was."""
+    heard = job.last_event_at or job.committed_at or now
+    if job.status is not OffloadStatus.QUEUED:
+        return heard
+    on_station = Offload.workstation_id == job.offload.workstation_id
+    if any(db.scalars(select(CopyJob.id).join(Offload).where(on_station, _is_busy()).limit(1))):
+        return now
+    last = db.scalar(select(func.max(CopyJob.last_event_at)).join(Offload).where(on_station))
+    return max(heard, last or heard)
+
+
+def _is_busy() -> ColumnElement[bool]:
+    return CopyJob.status.in_(BUSY) & (CopyJob.attempt == Offload.attempt)
+
+
 def _metadata_missing(db: Session, now: datetime) -> int:
-    finished = db.scalars(
-        select(Offload).where(
-            Offload.status.in_(FINISHED), Offload.last_event_at < now - METADATA_AFTER
-        )
-    ).all()
     count = 0
-    for offload in finished:
-        if _has_pending_clips(db, offload) and not _already_flagged(db, offload):
+    for job in _current_jobs(db, FINISHED):
+        if job.last_event_at is None or job.last_event_at >= now - METADATA_AFTER:
+            continue
+        if _has_pending_clips(db, job) and not _already_flagged(db, job):
             message = "No clip metadata arrived within 30 minutes"
-            raise_issue(
-                db, offload, IssueSpec(IssueKind.METADATA_FAILED, Severity.WARNING, message)
-            )
+            raise_issue(db, job, IssueSpec(IssueKind.METADATA_FAILED, Severity.WARNING, message))
             count += 1
     return count
 
 
-def _has_pending_clips(db: Session, offload: Offload) -> bool:
+def _has_pending_clips(db: Session, job: CopyJob) -> bool:
     planned_clips = select(AssetFile.asset_id).where(
-        AssetFile.offload_id == offload.id,
-        AssetFile.attempt == offload.attempt,
-        AssetFile.plan_state == PlanState.PLANNED,
+        AssetFile.copy_job_id == job.id, AssetFile.plan_state == PlanState.PLANNED
     )
     pending = select(Asset.id).where(
         Asset.id.in_(planned_clips), Asset.metadata_status == MetadataStatus.PENDING
@@ -109,17 +131,9 @@ def _has_pending_clips(db: Session, offload: Offload) -> bool:
     return db.scalar(pending.limit(1)) is not None
 
 
-def _already_flagged(db: Session, offload: Offload) -> bool:
-    """Once per attempt, even after someone acknowledged or resolved it."""
-    return (
-        db.scalar(
-            select(Issue.id)
-            .where(
-                Issue.offload_id == offload.id,
-                Issue.kind == IssueKind.METADATA_FAILED,
-                Issue.detected_at >= offload.committed_at,
-            )
-            .limit(1)
-        )
-        is not None
+def _already_flagged(db: Session, job: CopyJob) -> bool:
+    """Once per job, even after someone acknowledged or resolved it."""
+    flagged = select(Issue.id).where(
+        Issue.copy_job_id == job.id, Issue.kind == IssueKind.METADATA_FAILED
     )
+    return db.scalar(flagged.limit(1)) is not None

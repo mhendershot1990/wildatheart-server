@@ -1,6 +1,7 @@
 """Shared shapes and helpers for the per-format grouping rules."""
 
-from dataclasses import dataclass, field
+from collections.abc import Container
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
 from wah_server.models import FileRole
@@ -63,6 +64,16 @@ class Grouping:
     loose: dict[str, FileRole]  # a card's own index files, and clutter
     clutter: set[str] = field(default_factory=set)  # .DS_Store and the like, part of `loose`
     card_roots: set[str] = field(default_factory=set)  # top folders of the card layouts found
+    planned: list[ClipGroup] = field(default_factory=list)  # clips that have their copy job
+
+    def only(self, paths: Container[str]) -> Grouping:
+        """Just the assets of these files. A clip comes whole if any of its files does."""
+        clips, planned = [], []
+        for clip in self.clips:
+            wanted = any(path in paths for path, _ in clip.members)
+            (clips if wanted else planned).append(clip)
+        loose = {path: role for path, role in self.loose.items() if path in paths}
+        return replace(self, clips=clips, loose=loose, planned=planned)
 
 
 def parts(path: str) -> PurePosixPath:

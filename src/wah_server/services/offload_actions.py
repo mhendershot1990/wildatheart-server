@@ -1,6 +1,6 @@
-"""Cancelling and retrying an offload (dev-docs/03 Resolving issues: Retry)."""
+"""Cancelling and retrying copy jobs (dev-docs/03 Resolving issues: Retry)."""
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
@@ -8,98 +8,153 @@ from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
+    CopyJob,
     CopyStatus,
     DestinationState,
     Issue,
+    IssueKind,
     Offload,
     OffloadDestination,
     OffloadStatus,
+    PlanState,
     Resolution,
+    VerifyMode,
 )
 from wah_server.services import audit, event_feed
 from wah_server.services.common import get_by_uuid
-from wah_server.services.copy_destinations import current_attempt
+from wah_server.services.copy_destinations import newest_tries
+from wah_server.services.copy_job_status import ALLOWED, RETRYABLE, transition
 from wah_server.services.file_status import recompute_assets
+from wah_server.services.issues import auto_clear
 from wah_server.services.offload_reopen import withdraw
-from wah_server.services.offload_status import ALLOWED, recompute_card, transition
-from wah_server.services.verified_copies import UNTOUCHED_OR_SKIPPED, restore_verified
+from wah_server.services.offload_status import recompute_card
+from wah_server.services.verified_copies import restore_verified
 
-RETRYABLE = {OffloadStatus.FAILED, OffloadStatus.COMPLETED_WITH_WARNINGS}
+# About a run that is over: they would block the card for good.
+ENDED = {
+    IssueKind.NOT_STARTED,
+    IssueKind.STALLED,
+    IssueKind.TRANSFER_FAILED,
+    IssueKind.VOLUME_REMOVED,
+}
 
 
 def cancel_offload(db: Session, actor: Actor, uuid: str) -> Offload:
-    """Stop an offload that hasn't finished; its files stay registered."""
+    """Stop every copy job that hasn't finished; the files stay registered."""
     offload = get_by_uuid(db, Offload, uuid)
-    stop(db, offload)
+    unfinished = [job for job in offload.jobs if OffloadStatus.CANCELED in ALLOWED[job.status]]
+    if not unfinished and offload.status is not OffloadStatus.CANCELED:
+        raise AppError(
+            409, "illegal_transition", f"A {offload.status.value} offload can't be canceled."
+        )
+    stop(db, offload, unfinished)
     audit.record(db, actor, "offload.cancel", offload)
     return offload
 
 
-def stop(db: Session, offload: Offload) -> bool:
-    """End this attempt; earlier verified copies still count. True if it never copied anything
-    and the offload is back to its last finished attempt."""
-    if OffloadStatus.CANCELED not in ALLOWED[offload.status]:
-        transition(offload, OffloadStatus.CANCELED)  # refuses, or does nothing
+def cancel_job(db: Session, actor: Actor, uuid: str) -> CopyJob:
+    """Stop one copy job; what it didn't copy waits for another job."""
+    job = current_job(db, uuid)
+    stop(db, job.offload, [job])
+    audit.record(db, actor, "copy_job.cancel", job)
+    return job
+
+
+def stop(db: Session, offload: Offload, jobs: list[CopyJob]) -> bool:
+    """End these jobs; earlier verified copies still count. True if the whole attempt never
+    copied anything and the offload is back to its last finished one."""
+    stopped = [job for job in jobs if transition(job, OffloadStatus.CANCELED)]
+    if not stopped:
         return False
-    withdrawn = withdraw(db, offload)
-    if not withdrawn:
-        transition(offload, OffloadStatus.CANCELED)
-    restore_verified(db, offload, UNTOUCHED_OR_SKIPPED)
+    db.flush()
+    withdrawn = offload.status is OffloadStatus.CANCELED and withdraw(db, offload)
+    for job in stopped:
+        auto_clear(db, job, ENDED)
+        if not withdrawn:
+            _release_files(db, job)
     recompute_assets(db, offload)
     recompute_card(db, offload)
     return withdrawn
 
 
-def retry_offload(db: Session, actor: Actor, uuid: str, label: str | None) -> Offload:
-    """A new attempt for the failed destinations (or the named one), same roots."""
-    offload = get_by_uuid(db, Offload, uuid)
-    if offload.status not in RETRYABLE:
-        raise AppError(409, "not_retryable", f"A {offload.status.value} offload can't be retried.")
-    targets = [d for d in current_attempt(offload) if _needs_retry(d, label)]
+def _release_files(db: Session, job: CopyJob) -> None:
+    """What it left unsafe is as safe as earlier copies made it, or waits for another job."""
+    done = {CopyStatus.SECURED, CopyStatus.INDEXED}
+    if job.verify_mode is VerifyMode.NONE:
+        done.add(CopyStatus.COPIED)
+    left = (AssetFile.copy_job_id == job.id) & AssetFile.copy_status.not_in(done)
+    restore_verified(db, job.offload, left, secured_only=True)
+    db.execute(
+        update(AssetFile)
+        .where(left)
+        .values(
+            plan_state=PlanState.WAITING,
+            copy_status=CopyStatus.WAITING,
+            copy_job_id=None,
+            relative_path=None,
+            path_template_id=None,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    db.expire_all()
+
+
+def retry_job(db: Session, actor: Actor, uuid: str, label: str | None) -> CopyJob:
+    """Another try for the failed destinations (or the named one), same roots."""
+    job = current_job(db, uuid)
+    if job.status not in RETRYABLE:
+        raise AppError(409, "not_retryable", f"A {job.status.value} copy job can't be retried.")
+    targets = [d for d in newest_tries(job) if _needs_retry(d, label)]
     if not targets:
         raise AppError(422, "nothing_to_retry", "No failed destination matches.")
     for old in targets:
-        db.add(
-            OffloadDestination(
-                offload=offload,
-                offload_attempt=offload.attempt,
-                label=old.label,
-                storage_root_id=old.storage_root_id,
-                destination_path=old.destination_path,
-                absolute_destination_path=old.absolute_destination_path,
-                attempt=old.attempt + 1,
-            )
+        again = OffloadDestination(
+            label=old.label,
+            storage_root_id=old.storage_root_id,
+            destination_path=old.destination_path,
+            absolute_destination_path=old.absolute_destination_path,
+            attempt=old.attempt + 1,
         )
-    transition(offload, OffloadStatus.QUEUED)
+        job.destinations.append(again)
+    transition(job, OffloadStatus.QUEUED)
     db.flush()
     after = {"destinations": [d.label for d in targets], "attempt": targets[0].attempt + 1}
-    audit.record(db, actor, "offload.retry", offload, audit.Change(after=after))
-    recompute_card(db, offload)
-    return offload
+    audit.record(db, actor, "copy_job.retry", job, audit.Change(after=after))
+    recompute_card(db, job.offload)
+    return job
 
 
-def resolve_retried(db: Session, offload: Offload) -> None:
-    """After a good attempt: close issues on destinations it redid and on files now secured."""
-    # Not only attempt > 1: a wah-copyd `retry` that finished before POST /retry reran the
-    # destinations under their old attempt rows.
-    completed = {d.label for d in current_attempt(offload) if d.state is DestinationState.COMPLETED}
+def current_job(db: Session, uuid: str) -> CopyJob:
+    """A copy job of its offload's current attempt."""
+    job = get_by_uuid(db, CopyJob, uuid)
+    if not job.is_current:
+        raise AppError(409, "old_copy_job", "This card was offloaded again since.")
+    return job
+
+
+def resolve_retried(db: Session, job: CopyJob) -> None:
+    """After a good try: close issues on destinations it redid and on files now secured."""
+    completed = {d.label for d in newest_tries(job) if d.state is DestinationState.COMPLETED}
     open_issues = db.scalars(
-        select(Issue).where(Issue.offload_id == offload.id, Issue.resolved_at.is_(None))
+        select(Issue).where(Issue.offload_id == job.offload_id, Issue.resolved_at.is_(None))
     ).all()
     for issue in open_issues:
-        if _fixed(db, issue, completed):
+        if _fixed(db, job, issue, completed):
             issue.resolved_at = utcnow()
             issue.resolution = Resolution.RETRIED
             event_feed.issue_changed(db, issue)
 
 
-def _fixed(db: Session, issue: Issue, redone_labels: set[str]) -> bool:
+def _fixed(db: Session, job: CopyJob, issue: Issue, redone_labels: set[str]) -> bool:
     if issue.asset_file_id is not None:
         media = db.get_one(AssetFile, issue.asset_file_id)
+        if job.verify_mode is VerifyMode.NONE and media.copy_job_id == job.id:
+            return media.copy_status is CopyStatus.COPIED  # all it can be without a check
         return media.copy_status is CopyStatus.SECURED
     if issue.offload_destination_id is not None:
         destination = db.get_one(OffloadDestination, issue.offload_destination_id)
-        return destination.label in redone_labels
+        another = destination.job.is_current and destination.job is not job
+        return destination.label in redone_labels and not another
     return False
 
 

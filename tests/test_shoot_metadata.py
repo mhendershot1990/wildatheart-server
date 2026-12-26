@@ -156,7 +156,7 @@ def test_children_of_an_archived_project_are_read_only(
         "project": project["uuid"],
         "roll_name": "A002",
         "source_root": "/Volumes/A002",
-        "destinations": [{"label": "NAS", "kind": "nas"}],
+        "jobs": [{"workflow": None, "destinations": [{"label": "NAS", "kind": "nas"}]}],
         "file_count": 0,
         "bytes": 0,
     }

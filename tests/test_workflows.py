@@ -10,6 +10,7 @@ from tests.offload_helpers import (
     add_workflow,
     commit,
     copy_row,
+    job_body,
     make_setup,
     override_ocf,
     plan_lines,
@@ -46,8 +47,8 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
 
 
 def _plan(client: TestClient, setup: Setup, workflow: dict, **extra: object) -> dict:
-    offload = register(client, setup, DRIVE, workflow=workflow["uuid"], **extra)["offload"]
-    assert offload["workflow"] == workflow["uuid"]
+    offload = register(client, setup, DRIVE, jobs=[job_body(workflow)], **extra)["offload"]
+    assert [job["workflow"] for job in offload["jobs"]] == [workflow["uuid"]]
     lines = plan_lines(client, setup, offload["uuid"])
     return {path: (line["asset_type"], line["target"]) for path, line in lines.items()}
 
@@ -70,16 +71,15 @@ def test_files_outside_the_filter_are_left_alone(client: TestClient, setup: Setu
     rows = [copy_row("graphics", "gfx"), copy_row("ocf", "gfx")]
     red_only = {"card_format": "red"}
     workflow = add_workflow(client, setup.producer, "red", everything, rows, filter=red_only)
-    offload = start_and_upload(client, setup, DRIVE, workflow=workflow["uuid"])
-    refused = commit(client, setup, offload["uuid"], DRIVE).json()["error"]
-    assert (refused["code"], refused["details"]["paths"]) == ("untagged_files", ["Old"])
+    offload = start_and_upload(client, setup, DRIVE, jobs=[job_body(workflow)])
     url = f"/api/v1/offloads/{offload['uuid']}"
-    client.patch(url, json={"exclude": ["Old"]}, headers=setup.assistant)
-    refused = commit(client, setup, offload["uuid"], DRIVE).json()["error"]
-    unplaced = [{"asset_type": "ocf", "paths": ["Footage/A001_0001.braw"]}]
-    assert (refused["code"], refused["details"]["unplaced"]) == ("path_needed", unplaced)
     client.patch(url, json={"copy_rows": [OCF]}, headers=setup.assistant)
-    assert commit(client, setup, offload["uuid"], DRIVE).status_code == 200
+    refused = commit(client, setup, offload["uuid"], DRIVE).json()["error"]
+    assert (refused["code"], refused["details"]) == ("hand_job_needed", {"count": 1})
+    jobs = [job_body(workflow), job_body(None)]
+    client.patch(url, json={"jobs": jobs}, headers=setup.assistant)
+    committed = commit(client, setup, offload["uuid"], DRIVE).json()
+    assert committed["files_by_plan_state"] == {"planned": 2, "waiting": 3}
     plan = plan_lines(client, setup, offload["uuid"])
     assert plan["Footage/A001_0001.braw"]["target"] == "01_ORIGINALS/A001_0001.braw"
     assert (plan[R3D]["asset_type"], plan[R3D]["target"]) == ("graphics", f"03_GFX/{R3D}")
@@ -96,24 +96,27 @@ def test_a_row_copies_only_into_the_project(client: TestClient, setup: Setup) ->
     add_path_template(client, setup, "shared", "Shared/GFX")
     rows = [{"match": {"path": "**"}, "path_template": "shared"}]
     workflow = add_workflow(client, setup.producer, "outside", TAGS, rows)
-    offload = start_and_upload(client, setup, DRIVE, workflow=workflow["uuid"])
+    offload = start_and_upload(client, setup, DRIVE, jobs=[job_body(workflow)])
     refused = commit(client, setup, offload["uuid"], DRIVE)
     assert (refused.status_code, refused.json()["error"]["code"]) == (422, "path_not_offloadable")
 
 
 def test_changing_the_workflow_before_the_commit(client: TestClient, setup: Setup) -> None:
     drive = add_workflow(client, setup.producer, "drive", TAGS, COPIES)
-    offload = start_and_upload(client, setup, DRIVE, workflow=None)
+    offload = start_and_upload(client, setup, DRIVE, jobs=[job_body(None)])
     url = f"/api/v1/offloads/{offload['uuid']}"
-    assert commit(client, setup, offload["uuid"], DRIVE).json()["error"]["code"] == "untagged_files"
-    patched = client.patch(url, json={"workflow": drive["uuid"]}, headers=setup.assistant).json()
-    assert patched["workflow"] == drive["uuid"]
+    assert commit(client, setup, offload["uuid"], DRIVE).json()["error"]["code"] == "empty_copy_job"
+    jobs = [job_body(drive, verify_mode="none", extra_checksums=["md5"])]
+    patched = client.patch(url, json={"jobs": jobs}, headers=setup.assistant).json()
+    assert [(j["workflow"], j["verify_mode"]) for j in patched["jobs"]] == [(drive["uuid"], "none")]
+    options = {"verifyMode": "none", "hashAlgos": ["xxh64", "md5"]}
+    assert patched["jobs"][0]["copyd_options"] == options
     assert commit(client, setup, offload["uuid"], DRIVE).status_code == 200
 
 
 def test_only_usable_workflows_can_be_picked(client: TestClient, setup: Setup) -> None:
-    def start(workflow: str) -> tuple[int, str]:
-        body = start_body(setup, DRIVE, workflow=workflow)
+    def start(workflow: dict) -> tuple[int, str]:
+        body = start_body(setup, DRIVE, jobs=[job_body(workflow)])
         refused = client.post("/api/v1/offloads", json=body, headers=setup.assistant)
         return refused.status_code, refused.json()["error"]["code"]
 
@@ -125,10 +128,10 @@ def test_only_usable_workflows_can_be_picked(client: TestClient, setup: Setup) -
         json={"key": "theirs", "label": "Theirs", "steps": steps(TAGS, COPIES)},
         headers=setup.producer,
     ).json()
-    assert start(theirs["uuid"]) == (422, "wrong_project")
+    assert start(theirs) == (422, "wrong_project")
     url = f"/api/v1/workflows/{setup.workflow['uuid']}/archive"
     assert client.post(url, headers=setup.producer).json()["archived_at"] is not None
-    assert start(setup.workflow["uuid"]) == (409, "workflow_archived")
+    assert start(setup.workflow) == (409, "workflow_archived")
 
 
 def test_a_projects_own_workflows_are_listed_first(client: TestClient, setup: Setup) -> None:
@@ -143,7 +146,7 @@ def test_a_projects_own_workflows_are_listed_first(client: TestClient, setup: Se
 
 def test_editing_needs_the_right_role_and_version(client: TestClient, setup: Setup) -> None:
     url = f"/api/v1/workflows/{setup.workflow['uuid']}"
-    body = {"destinations": ["NAS"], "verify_mode": "paranoid"}
+    body = {"destinations": ["NAS"], "verify_mode": "none"}
     assert client.patch(url, json=body, headers=setup.assistant).status_code == 403
     make_user("vic", Role.VIEWER)
     viewer = login(client, "vic")
@@ -151,7 +154,7 @@ def test_editing_needs_the_right_role_and_version(client: TestClient, setup: Set
     stale = client.patch(url, json=body, headers={**setup.producer, "If-Match": "99"})
     assert stale.status_code in {409, 412}
     saved = client.patch(url, json=body, headers=setup.producer).json()
-    assert saved["destinations"] == ["NAS"]
+    assert (saved["destinations"], saved["verify_mode"]) == (["NAS"], "none")
     assert saved["steps"] == setup.workflow["steps"], "what isn't sent stays"
 
 

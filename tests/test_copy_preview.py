@@ -29,7 +29,7 @@ def _preview(client: TestClient, setup: Setup, **body: object) -> dict:
     """With the setup's workflow, unless it is an offload's own."""
     url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
     if "offload" not in body:
-        body["workflow"] = setup.workflow["uuid"]
+        body["workflows"] = [setup.workflow["uuid"]]
     response = client.post(url, json=body, headers=setup.assistant)
     assert response.status_code == 200, response.text
     return response.json()
@@ -97,6 +97,7 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
         "action": "copy",
         "asset_type": "ocf",
         "path_template": "ocf",
+        "workflow": setup.workflow["uuid"],
         "source": "automatic",
         "target_folder": "01_ORIGINALS/A/03/A001",
         "file_count": 2,
@@ -127,7 +128,7 @@ def test_preview_of_a_registering_offload(client: TestClient, setup: Setup) -> N
         json={"offload": offload["uuid"]},
         headers=setup.assistant,
     )
-    assert again.json()["error"]["code"] == "offload_already_committed"
+    assert again.json()["error"]["code"] == "nothing_waiting"
 
 
 def commit_after_patch(client: TestClient, setup: Setup, uuid: str) -> int:

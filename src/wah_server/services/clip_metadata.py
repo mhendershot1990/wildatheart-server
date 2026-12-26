@@ -10,6 +10,7 @@ from wah_server.errors import AppError
 from wah_server.models import (
     Asset,
     AssetFile,
+    CopyJob,
     InboxKind,
     IssueKind,
     MetadataSource,
@@ -51,11 +52,12 @@ EDITABLE = list(ClipUpdate.model_fields)
 
 def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
     """Apply one page of wah-metadata/1 records; the summary page settles the rest."""
-    offload = get_by_uuid(db, Offload, uuid)
+    job = get_by_uuid(db, CopyJob, uuid)
+    offload = job.offload
     header = next((line for line in page.lines if "schema" in line), None)
     if header is not None and header.get("schema") != SCHEMA:
         raise AppError(422, "unknown_metadata", f"Expected {SCHEMA}.")
-    stream = stream_for(db, offload, "clip_metadata", _identity(header))
+    stream = stream_for(db, offload, f"clip_metadata:{job.id}", _identity(header))
     if not record_page(db, offload, PageRef(InboxKind.CLIP_METADATA, stream, page.page)):
         return MetadataResult(result="duplicate", matched=0, unmatched=[])
     records = [line for line in page.lines if isinstance(line.get("path"), str)]
@@ -70,7 +72,7 @@ def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
     event_feed.metadata_filled(db, offload, matched)
     if not any("summary" in line for line in page.lines):
         return MetadataResult(result="stored", matched=matched, unmatched=unmatched)
-    _finish(db, offload)
+    _finish(db, job)
     return MetadataResult(result="completed", matched=matched, unmatched=unmatched)
 
 
@@ -152,12 +154,10 @@ def _apply_frames(clip: Asset, sequence: object) -> None:
             setattr(clip, column, sequence[source_key])
 
 
-def _finish(db: Session, offload: Offload) -> None:
-    """Clips with no record failed; one warning per offload if anything couldn't be read."""
+def _finish(db: Session, job: CopyJob) -> None:
+    """Clips with no record failed; one warning per copy job if anything couldn't be read."""
     planned = select(AssetFile.asset_id).where(
-        AssetFile.offload_id == offload.id,
-        AssetFile.attempt == offload.attempt,
-        AssetFile.plan_state != PlanState.NOT_PLANNED,
+        AssetFile.copy_job_id == job.id, AssetFile.plan_state != PlanState.NOT_PLANNED
     )
     clips = db.scalars(select(Asset).where(Asset.id.in_(planned), is_clip())).all()
     for clip in clips:
@@ -169,10 +169,10 @@ def _finish(db: Session, offload: Offload) -> None:
         if c.metadata_status in {MetadataStatus.FAILED, MetadataStatus.UNSUPPORTED}
     ]
     if not unreadable:
-        auto_clear(db, offload, {IssueKind.METADATA_FAILED})
+        auto_clear(db, job, {IssueKind.METADATA_FAILED})
         return
     message = f"No metadata for {len(unreadable)} clip(s): fill it in by hand"
     spec = IssueSpec(
         IssueKind.METADATA_FAILED, Severity.WARNING, message, details={"clips": unreadable[:50]}
     )
-    raise_issue(db, offload, spec)
+    raise_issue(db, job, spec)

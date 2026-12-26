@@ -8,17 +8,19 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Principal
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import InboxItem, InboxKind, IssueKind, Offload, Severity
+from wah_server.models import CopyJob, InboxItem, InboxKind, IssueKind, OffloadStatus, Severity
 from wah_server.schemas.transfers import IngestResult, TransferEventIn
+from wah_server.services.copy_destinations import newest_tries
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
-from wah_server.services.transfer_handlers import HANDLERS, is_from_past_attempt
+from wah_server.services.transfer_handlers import HANDLERS
 
 LATE_AFTER = timedelta(minutes=10)
+PROGRESS = {"job.accepted", "job.state", "volume.removed"}
 IS_EVENT = InboxItem.kind == InboxKind.EVENT
 
 
 class UnmatchedEventError(LookupError):
-    """The event names no offload this server knows (e.g. wah-copyd used by hand)."""
+    """The event names no copy job this server knows (e.g. wah-copyd used by hand)."""
 
 
 def ingest(db: Session, principal: Principal, event: TransferEventIn) -> IngestResult:
@@ -33,7 +35,7 @@ def ingest(db: Session, principal: Principal, event: TransferEventIn) -> IngestR
         received_at=utcnow(),
         workstation_id=principal.actor.workstation_id,
         copyd_version=(event.source or "").removeprefix("wah-copyd/") or None,
-        copy_job_id=_text(event.payload.get("jobId")),
+        copyd_job_id=_text(event.payload.get("jobId")),
         payload_json=event.payload,
     )
     db.add(row)
@@ -45,25 +47,28 @@ def process(db: Session, row: InboxItem) -> IngestResult:
     """Apply a stored event; a failure is recorded on the row (replayable), never raised."""
     try:
         with db.begin_nested():
-            offload = _offload_for(db, row)
-            _apply(db, offload, row)
+            job = _job_for(db, row)
+            _apply(db, job, row)
     except (AppError, UnmatchedEventError, KeyError, ValueError) as error:
         row.process_error = _describe(error)
         return "stored_unmatched"
-    row.offload_id = offload.id
+    row.offload_id = job.offload_id
     row.processed_at = utcnow()
     row.process_error = None
     return "processed"
 
 
-def _apply(db: Session, offload: Offload, row: InboxItem) -> None:
+def _apply(db: Session, job: CopyJob, row: InboxItem) -> None:
     handler = HANDLERS[row.event_type or ""]
-    if is_from_past_attempt(offload, row.copy_job_id):
+    if not job.is_current or job.status is OffloadStatus.CANCELED:
         return
-    handler(db, offload, row.payload_json or {})
-    offload.last_event_at = row.received_at
-    auto_clear(db, offload, {IssueKind.STALLED})  # word from wah-copyd again
-    _flag_if_late(db, offload, row)
+    if row.copyd_version:
+        job.copyd_version = row.copyd_version
+    if not _is_old_news(job, row):
+        handler(db, job, row.payload_json or {})
+    job.last_event_at = row.received_at
+    auto_clear(db, job, {IssueKind.STALLED})  # word from wah-copyd again
+    _flag_if_late(db, job, row)
 
 
 def list_events(db: Session, *, unprocessed: bool) -> list[InboxItem]:
@@ -75,7 +80,7 @@ def list_events(db: Session, *, unprocessed: bool) -> list[InboxItem]:
 
 
 def replay(db: Session, spool_id: str) -> IngestResult:
-    """Process a stored event again (after a fix, or once its offload exists)."""
+    """Process a stored event again (after a fix, or once its copy job exists)."""
     row = db.scalar(select(InboxItem).where(InboxItem.spool_id == spool_id))
     if row is None:
         raise AppError(404, "not_found", "No stored event with that spool id.")
@@ -84,19 +89,27 @@ def replay(db: Session, spool_id: str) -> IngestResult:
     return process(db, row)
 
 
-def _offload_for(db: Session, row: InboxItem) -> Offload:
+def _job_for(db: Session, row: InboxItem) -> CopyJob:
     ref = _text((row.payload_json or {}).get("externalRef"))
-    offload = db.scalar(select(Offload).where(Offload.uuid == ref)) if ref else None
-    if offload is None:
-        raise UnmatchedEventError("no_matching_offload")
-    return offload
+    job = db.scalar(select(CopyJob).where(CopyJob.uuid == ref)) if ref else None
+    if job is None:
+        raise UnmatchedEventError("no_matching_copy_job")
+    return job
 
 
-def _flag_if_late(db: Session, offload: Offload, row: InboxItem) -> None:
+def _is_old_news(job: CopyJob, row: InboxItem) -> bool:
+    """The run it is about already ended here: its transfer log arrived first."""
+    logs = [d.transfer_log_received_at for d in newest_tries(job)]
+    if row.event_type not in PROGRESS or row.occurred_at is None or not logs or None in logs:
+        return False
+    return row.occurred_at < min(log for log in logs if log is not None)
+
+
+def _flag_if_late(db: Session, job: CopyJob, row: InboxItem) -> None:
     delay = row.received_at - (row.occurred_at or row.received_at)
     if delay > LATE_AFTER:
         message = f"{row.event_type} arrived {int(delay.total_seconds() // 60)} min late"
-        raise_issue(db, offload, IssueSpec(IssueKind.EVENT_SPOOLED_LATE, Severity.WARNING, message))
+        raise_issue(db, job, IssueSpec(IssueKind.EVENT_SPOOLED_LATE, Severity.WARNING, message))
 
 
 def _describe(error: Exception) -> str:

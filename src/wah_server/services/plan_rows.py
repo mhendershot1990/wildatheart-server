@@ -1,11 +1,10 @@
 """Matching the rows of automatic tags and workflow steps (dev-docs/03 Workflows)."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from wah_server.models import CardFormat, FileRole, MatchRole
-from wah_server.models.config_bodies import WorkflowBody
 from wah_server.models.config_bodies.workflows import AutomaticTag, CopyRow, Match, TagRow
 from wah_server.services.clip_grouping import ClipGroup, camera_format
 from wah_server.services.plan_exclusions import with_folders
@@ -29,31 +28,6 @@ class Subject:
 
     def tagged(self, asset_type: str | None) -> Subject:
         return replace(self, asset_type=asset_type)
-
-
-class RowLookup:
-    """The user's own copy rows, and the rows of the workflow picked, if any."""
-
-    def __init__(self, workflow: WorkflowBody | None, copy_rows: Sequence[CopyRow]) -> None:
-        self.workflow = workflow
-        self.copy_rows = copy_rows
-
-    def takes(self, subject: Subject) -> bool:
-        """Whether the workflow works on it: there is one, and its filter fits."""
-        if self.workflow is None:
-            return False
-        return self.workflow.filter is None or matches(self.workflow.filter, subject)
-
-    def tag_row(self, subject: Subject) -> TagRow | None:
-        """The workflow's first matching tag row."""
-        return first_row(self.workflow.tag_rows, subject) if self.workflow else None
-
-    def copy_row(self, subject: Subject, *, taken: bool) -> CopyRow | None:
-        """The first matching copy row: the user's own, then the workflow's."""
-        row = first_row(self.copy_rows, subject)
-        if row is None and taken and self.workflow is not None:
-            row = first_row(self.workflow.copy_rows, subject)
-        return row
 
 
 def clip_subject(clip: ClipGroup) -> Subject:

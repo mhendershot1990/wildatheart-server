@@ -3,12 +3,13 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.models import (
     AssetFile,
+    CopyJob,
     Issue,
     IssueKind,
     Offload,
@@ -29,13 +30,13 @@ class IssueSpec:
     details: dict[str, Any] = field(default_factory=dict)
 
 
-def raise_issue(db: Session, offload: Offload, spec: IssueSpec) -> Issue:
+def raise_issue(db: Session, job: CopyJob, spec: IssueSpec) -> Issue:
     """Open an issue, unless the same one (kind, destination, file) is already open."""
     destination_id = spec.destination.id if spec.destination else None
     media_id = spec.media.id if spec.media else None
     existing = db.scalar(
         select(Issue).where(
-            Issue.offload_id == offload.id,
+            Issue.copy_job_id == job.id,
             Issue.kind == spec.kind,
             Issue.offload_destination_id.is_(destination_id)
             if destination_id is None
@@ -49,7 +50,8 @@ def raise_issue(db: Session, offload: Offload, spec: IssueSpec) -> Issue:
     if existing is not None:
         return existing
     issue = Issue(
-        offload_id=offload.id,
+        offload_id=job.offload_id,
+        copy_job_id=job.id,
         offload_destination_id=destination_id,
         asset_file_id=media_id,
         asset_id=spec.media.asset_id if spec.media else None,
@@ -65,15 +67,9 @@ def raise_issue(db: Session, offload: Offload, spec: IssueSpec) -> Issue:
     return issue
 
 
-def auto_clear(db: Session, offload: Offload, kinds: set[IssueKind]) -> int:
+def auto_clear(db: Session, owner: CopyJob | Offload, kinds: set[IssueKind]) -> int:
     """Resolve open issues of these kinds as `auto_cleared` (the missing signal arrived)."""
-    open_issues = db.scalars(
-        select(Issue).where(
-            Issue.offload_id == offload.id,
-            Issue.kind.in_(kinds),
-            Issue.resolved_at.is_(None),
-        )
-    ).all()
+    open_issues = db.scalars(select(Issue).where(_open_on(owner), Issue.kind.in_(kinds))).all()
     for issue in open_issues:
         issue.resolved_at = utcnow()
         issue.resolution = Resolution.AUTO_CLEARED
@@ -81,12 +77,15 @@ def auto_clear(db: Session, offload: Offload, kinds: set[IssueKind]) -> int:
     return len(open_issues)
 
 
-def open_counts(db: Session, offload: Offload) -> dict[Severity, int]:
-    """Open issues on an offload, by severity."""
+def open_counts(db: Session, owner: CopyJob | Offload) -> dict[Severity, int]:
+    """Open issues on a copy job, or on every job an offload ever had, by severity."""
     counts = dict.fromkeys(Severity, 0)
-    rows = db.scalars(
-        select(Issue.severity).where(Issue.offload_id == offload.id, Issue.resolved_at.is_(None))
-    )
+    rows = db.scalars(select(Issue.severity).where(_open_on(owner)))
     for severity in rows:
         counts[severity] += 1
     return counts
+
+
+def _open_on(owner: CopyJob | Offload) -> ColumnElement[bool]:
+    column = Issue.copy_job_id if isinstance(owner, CopyJob) else Issue.offload_id
+    return (column == owner.id) & Issue.resolved_at.is_(None)

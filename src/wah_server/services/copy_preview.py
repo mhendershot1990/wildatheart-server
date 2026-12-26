@@ -7,32 +7,37 @@ one is uploaded once as a registering offload's manifest pages and previewed fro
 
 from collections import Counter
 from dataclasses import replace
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Principal
 from wah_server.errors import AppError
-from wah_server.models import Offload, OffloadStatus, Project
+from wah_server.models import CopyJob, Offload, OffloadStatus, Project
 from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.offload_jobs import waiting_files
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import ensure_known
-from wah_server.services.plan_model import PlanInputs
+from wah_server.services.plan_model import Plan, PlanInputs
 from wah_server.services.plan_requirements import describe_missing, describe_unplaced
 from wah_server.services.plan_summary import (
+    clash_summary,
     conflicting_targets,
     folder_summary,
+    job_summary,
     tag_summary,
     untagged_paths,
+    waiting_summary,
 )
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
 from wah_server.services.project_variables import username
-from wah_server.services.staged_manifest import read_manifest
+from wah_server.services.staged_manifest import ManifestLine, SourceFiles, read_manifest
 from wah_server.services.workflows import usable_workflow
 
 
@@ -41,55 +46,91 @@ def preview_plan(
 ) -> PlanPreview:
     """The plan a manifest would get with these values, and the values it still needs."""
     project = get_by_uuid(db, Project, project_uuid)
-    offload = _registering_offload(db, project, data.offload)
-    sizes = _manifest_sizes(db, offload, data)
+    offload = _offload(db, project, data.offload)
+    source = _source(db, offload, data)
+    sizes = {path: line.size_bytes for path, line in source.lines.items()}
+    # A registered offload's own jobs have their files already.
+    jobs = offload.jobs if offload and source.waiting is None else []
     user = username(db, principal)
-    base = offload_inputs(offload, user) if offload else PlanInputs(None, None, None, user)
-    inputs = _inputs(db, project, base, data)
-    ensure_known(inputs.excluded, sizes)
-    ensure_known_paths(inputs.tags, sizes)
-    ensure_usable(db, project, inputs.tags, inputs.copy_rows)
+    base = offload_inputs(offload, jobs, user) if offload else PlanInputs(None, None, None, user)
+    inputs = _checked(db, project, _inputs(db, project, base, data), sizes)
     grouping = group_files(sizes, load_file_types(db))
+    if source.waiting is not None:
+        grouping = grouping.only(source.waiting)
     plan = build_plan(db, project, inputs, grouping)
-    missing = describe_missing(db, project, plan.missing)
     offload_id = _offload_id(db, project, offload, inputs.roll_name)
-    conflicts = conflicting_targets(db, project.id, offload_id, plan)
-    untagged = untagged_paths(plan)
-    unplaced = describe_unplaced(plan)
-    return PlanPreview(
+    preview = PlanPreview(
         roll_name=inputs.roll_name,
         card_format=grouping.card_format,
         clip_count=sum(clip.is_clip for clip in grouping.clips),
-        file_count=len(sizes),
-        bytes=sum(sizes.values()),
-        files_by_plan_state=dict(Counter(f.decision.state for f in plan.files())),
+        **_totals(plan, sizes),
+        jobs=job_summary(plan, sizes, inputs.workflows),
         folders=folder_summary(plan, sizes),
         tags=tag_summary(plan, sizes),
-        untagged=untagged,
-        unplaced=unplaced,
-        missing_variables=missing,
-        conflicts=conflicts,
-        ready=not (missing or conflicts or untagged or unplaced),
+        untagged=untagged_paths(plan),
+        waiting=waiting_summary(plan),
+        clashes=clash_summary(plan),
+        unplaced=describe_unplaced(plan),
+        missing_variables=describe_missing(db, project, plan.missing),
+        conflicts=conflicting_targets(db, project.id, offload_id, plan),
+        ready=False,
     )
+    only_skips = source.waiting is not None and not preview.waiting
+    preview.ready = _is_ready(preview, only_skips=only_skips)
+    if jobs and data.workflows is None:
+        preview.ready &= _has_hand_job_if_needed(preview, jobs)
+    return preview
 
 
-def _registering_offload(db: Session, project: Project, uuid: str | None) -> Offload | None:
+def _checked(
+    db: Session, project: Project, inputs: PlanInputs, sizes: dict[str, int]
+) -> PlanInputs:
+    """The inputs, if what they name exists."""
+    ensure_known(inputs.excluded, sizes)
+    ensure_known_paths(inputs.tags, sizes)
+    ensure_usable(db, project, inputs.tags, inputs.copy_rows)
+    return inputs
+
+
+def _totals(plan: Plan, sizes: dict[str, int]) -> dict[str, Any]:
+    files = list(plan.files())
+    return {
+        "file_count": len(files),
+        "bytes": sum(sizes[file.path] for file in files),
+        "files_by_plan_state": dict(Counter(file.decision.state for file in files)),
+    }
+
+
+def _is_ready(plan: PlanPreview, *, only_skips: bool) -> bool:
+    """Whether a commit with exactly these jobs would succeed."""
+    stuck = plan.missing_variables or plan.conflicts or plan.untagged or plan.unplaced
+    all_have_files = all(job.file_count for job in plan.jobs) and bool(plan.jobs or only_skips)
+    return all_have_files and not (stuck or plan.clashes)
+
+
+def _has_hand_job_if_needed(plan: PlanPreview, jobs: list[CopyJob]) -> bool:
+    """The offload has a job for files placed by hand just when there are any."""
+    by_hand = any(job.workflow is None for job in plan.jobs)
+    return by_hand == any(job.workflow is None for job in jobs)
+
+
+def _offload(db: Session, project: Project, uuid: str | None) -> Offload | None:
     if uuid is None:
         return None
     offload = get_by_uuid(db, Offload, uuid)
     if offload.project_id != project.id:
         raise AppError(422, "wrong_project", "That offload belongs to another project.")
-    if offload.status is not OffloadStatus.REGISTERING:
-        raise AppError(409, "offload_already_committed", "This offload's manifest is complete.")
     return offload
 
 
-def _manifest_sizes(
-    db: Session, offload: Offload | None, data: PlanPreviewRequest
-) -> dict[str, int]:
+def _source(db: Session, offload: Offload | None, data: PlanPreviewRequest) -> SourceFiles:
+    """The files sent, the pages uploaded so far, or a registered offload's waiting files."""
     if offload is None:
-        return {line.path: line.size for line in data.lines or []}
-    return {path: line.size_bytes for path, line in read_manifest(db, offload).items()}
+        lines = data.lines or []
+        return SourceFiles({line.path: ManifestLine(line.path, line.size, None) for line in lines})
+    if offload.status is OffloadStatus.REGISTERING:
+        return SourceFiles(read_manifest(db, offload))
+    return waiting_files(db, offload)
 
 
 def _inputs(
@@ -98,9 +139,9 @@ def _inputs(
     """The offload's own values (if any), with whatever the request proposes instead."""
     sent = data.model_fields_set
     changes: dict[str, object] = {}
-    if "workflow" in sent:
-        workflow = usable_workflow(db, project, data.workflow)
-        changes["workflow"] = workflow.data if workflow else None
+    if data.workflows is not None:
+        picked = [usable_workflow(db, project, uuid) for uuid in data.workflows]
+        changes["workflows"] = {w.uuid: w.data for w in picked if w}
     if "roll_name" in sent:
         changes["roll_name"] = data.roll_name
     if "camera_uuid" in sent:

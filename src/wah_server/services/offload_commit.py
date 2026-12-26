@@ -1,11 +1,9 @@
-"""Committing a manifest: group, plan, write clips and files; then serving the plan."""
+"""Committing a manifest: group, plan, write clips and files (dev-docs/03 §2)."""
 
-import math
 from collections import Counter
 from dataclasses import dataclass
 from typing import cast
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Principal
@@ -14,34 +12,41 @@ from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
     CardFormat,
-    CardStatus,
+    CopyJob,
+    CopyStatus,
     Offload,
     OffloadStatus,
     PlanState,
 )
 from wah_server.models.config_bodies import WorkflowBody
 from wah_server.models.config_bodies.workflows import CopyRow
-from wah_server.schemas.offloads import PAGE_LINES, ManifestCommit, PlanLine, PlanPage
+from wah_server.schemas.offloads import JobsAdded, ManifestCommit, OffloadUpdate
 from wah_server.schemas.tags import FileTag
 from wah_server.services import audit
 from wah_server.services.clip_grouping import group_files
-from wah_server.services.common import get_by_uuid
+from wah_server.services.copy_job_plan import page_count
+from wah_server.services.copy_job_setup import give_files
+from wah_server.services.copy_job_status import transition
 from wah_server.services.copy_plan import build_plan
+from wah_server.services.file_status import recompute_assets
 from wah_server.services.file_types import load_file_types
 from wah_server.services.media_writer import write_plan
+from wah_server.services.offload_status import recompute_card
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_model import PlanInputs
 from wah_server.services.plan_requirements import refuse_incomplete
-from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
-from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
+from wah_server.services.plan_summary import refuse_conflicts
+from wah_server.services.plan_tags import ensure_known_paths, ensure_usable, stored
 from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import (
     ManifestLine,
+    SourceFiles,
     count_pages,
     discard_manifest,
     get_registering,
     read_manifest,
 )
+from wah_server.services.verified_copies import restore_verified
 
 
 @dataclass(frozen=True)
@@ -60,47 +65,77 @@ def commit_manifest(
     offload = get_registering(db, uuid)
     manifest = read_manifest(db, offload)
     _check_totals(db, offload, manifest, data)
+    offload.committed_at = utcnow()
+    done = register_plan(db, principal, offload, offload.jobs, SourceFiles(manifest))
+    discard_manifest(db, offload)
+    counts = {state.value: n for state, n in done.by_state.items()}
+    after = {"card_format": done.card_format, "clips": done.clip_count, "files": counts}
+    audit.record(db, principal.actor, "offload.register", offload, audit.Change(after=after))
+    return done
+
+
+def register_plan(
+    db: Session,
+    principal: Principal,
+    offload: Offload,
+    jobs: list[CopyJob],
+    source: SourceFiles,
+) -> Committed:
+    """Plan the source's files with these jobs, register them, and release the jobs."""
+    manifest = source.lines
+    inputs = offload_inputs(offload, jobs, username(db, principal))
     ensure_known(offload.excluded_paths, manifest)
-    inputs = offload_inputs(offload, username(db, principal))
     ensure_known_paths(inputs.tags, manifest)
     ensure_usable(db, offload.project, inputs.tags, inputs.copy_rows)
     grouping = group_files(manifest, load_file_types(db))
     offload.card_format = CardFormat(grouping.card_format)
+    if source.waiting is not None:
+        grouping = grouping.only(source.waiting)
     plan = build_plan(db, offload.project, inputs, grouping)
     refuse_incomplete(db, offload.project, plan)
     refuse_conflicts(db, offload.project_id, offload.id, plan)
-    written = write_plan(db, offload, plan, manifest)
-    discard_manifest(db, offload)
-    offload.planned_file_count = written.planned_files
-    offload.planned_bytes = written.planned_bytes
-    offload.status = OffloadStatus.PENDING
-    offload.committed_at = utcnow()
-    offload.card_status = CardStatus.OFFLOADING
-    db.flush()
-    counts = {state.value: n for state, n in written.by_state.items()}
-    after = {"card_format": grouping.card_format, "clips": written.clips, "files": counts}
-    audit.record(db, principal.actor, "offload.register", offload, audit.Change(after=after))
+    takes = give_files(jobs, plan, {path: line.size_bytes for path, line in manifest.items()})
+    by_state = write_plan(db, offload, plan, manifest, takes)
+    # A file nobody took this time is as safe as its earlier copies made it.
+    restore_verified(db, offload, AssetFile.copy_status == CopyStatus.WAITING, secured_only=True)
+    for job in jobs:
+        job.committed_at = utcnow()
+        transition(job, OffloadStatus.PENDING)
+    recompute_assets(db, offload)
+    recompute_card(db, offload)
     return Committed(
         offload=offload,
-        card_format=grouping.card_format,
-        clip_count=written.clips,
-        by_state=written.by_state,
-        plan_pages=max(1, math.ceil(len(manifest) / PAGE_LINES)),
+        card_format=offload.card_format,
+        clip_count=sum(planned.group.is_clip for planned in plan.clips),
+        by_state=by_state,
+        plan_pages=page_count(db, offload),
     )
 
 
-def offload_inputs(offload: Offload, user: str) -> PlanInputs:
-    """What the offload says about the plan."""
+def offload_inputs(offload: Offload, jobs: list[CopyJob], user: str) -> PlanInputs:
+    """What the offload and these copy jobs say about the plan."""
     return PlanInputs(
         roll_name=offload.name,
         camera=offload.camera,
         day=offload.day,
         user=user,
-        workflow=cast(WorkflowBody, offload.workflow.data) if offload.workflow else None,
+        workflows={
+            job.workflow.uuid: cast(WorkflowBody, job.workflow.data) for job in jobs if job.workflow
+        },
         copy_rows=read_copy_rows(offload),
         excluded=frozenset(offload.excluded_paths),
         tags=read_tags(offload),
     )
+
+
+def apply_choices(offload: Offload, data: OffloadUpdate | JobsAdded) -> None:
+    """Replace the copy rows, exclusions and tags that were sent."""
+    if data.copy_rows is not None:
+        offload.copy_rows = [row.model_dump(mode="json") for row in data.copy_rows]
+    if data.exclude is not None:
+        offload.excluded_paths = data.exclude
+    if data.tags is not None:
+        offload.tags = stored(data.tags)
 
 
 def read_tags(offload: Offload) -> dict[str, FileTag]:
@@ -111,38 +146,6 @@ def read_tags(offload: Offload) -> dict[str, FileTag]:
 def read_copy_rows(offload: Offload) -> tuple[CopyRow, ...]:
     """The user's own copy rows saved with the offload."""
     return tuple(CopyRow.model_validate(row) for row in offload.copy_rows)
-
-
-def plan_page(db: Session, uuid: str, page: int) -> PlanPage:
-    """One page of the committed plan, for the launcher to hand to wah-copyd."""
-    offload = get_by_uuid(db, Offload, uuid)
-    if offload.committed_at is None:
-        raise AppError(409, "offload_not_committed", "Commit the manifest first.")
-    files = (AssetFile.offload_id == offload.id) & (AssetFile.attempt == offload.attempt)
-    total = db.scalar(select(func.count()).where(files)) or 0
-    rows = db.scalars(
-        select(AssetFile)
-        .where(files)
-        .order_by(AssetFile.card_relative_path)
-        .offset((page - 1) * PAGE_LINES)
-        .limit(PAGE_LINES)
-    )
-    lines = [_plan_line(f) for f in rows]
-    return PlanPage(page=page, pages=max(1, math.ceil(total / PAGE_LINES)), lines=lines)
-
-
-def _plan_line(media: AssetFile) -> PlanLine:
-    path = media.card_relative_path or ""
-    target = media.relative_path
-    keeps_path = target is not None and f"/{target}".endswith(f"/{path}")
-    return PlanLine(
-        path=path,
-        clip=None,
-        action=ACTIONS[media.plan_state or PlanState.NOT_PLANNED],
-        asset_type=media.asset_type_key,
-        target_folder=target[: -len(path) - 1] if target is not None and keeps_path else None,
-        target=target,
-    )
 
 
 def _check_totals(

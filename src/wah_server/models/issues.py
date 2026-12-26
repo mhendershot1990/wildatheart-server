@@ -18,7 +18,7 @@ class Issue(IdMixin, PublicIdMixin, TimestampMixin, Base):
         # The same open problem is never raised twice (NULLs compared as 0).
         Index(
             "uq_issues_open",
-            "offload_id",
+            "copy_job_id",
             "kind",
             func.coalesce(text("offload_destination_id"), 0),
             func.coalesce(text("asset_file_id"), 0),
@@ -28,6 +28,7 @@ class Issue(IdMixin, PublicIdMixin, TimestampMixin, Base):
     )
 
     offload_id: Mapped[int] = mapped_column(ForeignKey("offloads.id", ondelete="RESTRICT"))
+    copy_job_id: Mapped[int] = mapped_column(ForeignKey("copy_jobs.id", ondelete="RESTRICT"))
     offload_destination_id: Mapped[int | None] = mapped_column(
         ForeignKey("offload_destinations.id", ondelete="RESTRICT")
     )

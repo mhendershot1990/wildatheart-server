@@ -188,7 +188,8 @@ path_templates:
 
 # Optional: saved choices for one kind of offload. Without one, the user tags the files and
 # picks their paths by hand; with one, everything can still be changed for that offload.
-# In each step the first matching row wins. What has no tag or path is listed for the user.
+# In each step the first matching row wins. Files no row matches wait, listed for the user.
+# Several workflows can be picked for one card; each one copies its own files.
 workflows:
   - key: podcast_day
     label: Podcast day

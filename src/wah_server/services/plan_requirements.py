@@ -11,7 +11,7 @@ from wah_server.schemas.copy_preview import MissingVariable, Source, Unplaced, V
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_folders import Missing
 from wah_server.services.plan_model import Plan
-from wah_server.services.plan_summary import untagged_paths, whole_folders
+from wah_server.services.plan_summary import clash_summary, untagged_paths, whole_folders
 from wah_server.services.project_variables import DATE_PARTS
 
 LABELS: dict[str, tuple[Source, str]] = {
@@ -48,7 +48,15 @@ def describe_unplaced(plan: Plan) -> list[Unplaced]:
 
 
 def refuse_incomplete(db: Session, project: Project, plan: Plan) -> None:
-    """422 until every file has a type, a path, and every path its values."""
+    """422 until every file a job takes has one job, a type and a path, and each path its values."""
+    clashes = clash_summary(plan)
+    if clashes:
+        raise AppError(
+            422,
+            "workflow_clash",
+            "Several workflows want the same files. Pick one for them, or change the filters.",
+            {"clashes": [clash.model_dump() for clash in clashes]},
+        )
     untagged = untagged_paths(plan)
     if untagged:
         raise AppError(
