@@ -1,9 +1,9 @@
-"""A new project's empty folders: the project folder plus every profile flagged
+"""A new project's empty folders: the project folder plus every path template flagged
 `create_on_project_start` (dev-docs/03 Project skeleton).
 
-A profile's folder template may use variables only known later (`{session}`, `{roll}`), so
+A path template's folder template may use variables only known later (`{session}`, `{roll}`), so
 the skeleton folder is the template's leading segments that need nothing but the project:
-`01_ORIGINALS/VIDEO/{session}` gives `01_ORIGINALS/VIDEO`.
+`{project_path}/VIDEO/{session}` gives the project's `VIDEO`.
 """
 
 from dataclasses import dataclass
@@ -14,13 +14,12 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import PathProfile, ProfileScope, Project
-from wah_server.models.assets import PROJECT_ROOT
+from wah_server.models import PathTemplate, Project
 from wah_server.paths import UnsafePathError
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
-from wah_server.services.path_profiles import effective_profiles
-from wah_server.services.path_resolve import root_relative
+from wah_server.services.path_templates import effective_path_templates
+from wah_server.services.project_root import project_folder_template
 from wah_server.services.project_variables import check_used, project_values
 from wah_server.services.storage_roots import find_root
 from wah_server.services.workstation_mounts import mount_path
@@ -29,7 +28,7 @@ from wah_server.templates import fill, template_fields
 
 @dataclass(frozen=True)
 class SkeletonFolder:
-    profile: str
+    path_template: str
     storage_root: str
     root_relative_path: str
     absolute_path: str | None  # on the calling workstation, if it mounts the root
@@ -47,11 +46,12 @@ def project_skeleton(
 ) -> list[SkeletonFolder]:
     """The folders a new project needs, project folder first, without duplicates."""
     project = get_by_uuid(db, Project, project_uuid)
-    folders = [SkeletonFolder(PROJECT_ROOT, project.storage_root.key, project.root_path, None)]
+    top = project_folder_template(db).key
+    folders = [SkeletonFolder(top, project.storage_root.key, project.root_path, None)]
     values = project_values(db, project)
-    for profile in effective_profiles(db, project.uuid, None):
-        if profile.create_on_project_start:
-            folders.append(_folder(profile, project, values))
+    for path_template in effective_path_templates(db, project.uuid, None):
+        if path_template.create_on_project_start:
+            folders.append(_folder(path_template, values))
     unique: dict[tuple[str, str], SkeletonFolder] = {}
     for folder in folders:
         if folder.root_relative_path:
@@ -100,16 +100,12 @@ def fixed_part(template: str, values: dict[str, Any]) -> str:
     return "/".join(kept)
 
 
-def _folder(profile: PathProfile, project: Project, values: dict[str, Any]) -> SkeletonFolder:
+def _folder(path_template: PathTemplate, values: dict[str, Any]) -> SkeletonFolder:
     try:
-        relative = fixed_part(profile.folder_template, values)
+        path = fixed_part(path_template.folder, values)
     except UnsafePathError as error:
-        raise AppError(422, "invalid_variable", f"{profile.key}: {error}") from error
-    if relative:
-        on_root = root_relative(profile, project, relative)
-    else:  # nothing fixed: the project folder itself, or (root scope) nothing at all
-        on_root = project.root_path if profile.scope is ProfileScope.PROJECT else ""
-    return SkeletonFolder(profile.key, profile.storage_root_key, on_root, None)
+        raise AppError(422, "invalid_variable", f"{path_template.key}: {error}") from error
+    return SkeletonFolder(path_template.key, path_template.storage_root_key, path, None)
 
 
 def _with_absolute(
@@ -121,4 +117,6 @@ def _with_absolute(
     if mount is None:
         return folder
     absolute = f"{mount.rstrip('/')}/{folder.root_relative_path}"
-    return SkeletonFolder(folder.profile, folder.storage_root, folder.root_relative_path, absolute)
+    return SkeletonFolder(
+        folder.path_template, folder.storage_root, folder.root_relative_path, absolute
+    )

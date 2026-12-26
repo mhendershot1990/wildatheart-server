@@ -31,7 +31,7 @@ def find_root(db: Session, key: str) -> StorageRoot:
 
 
 def get_active_root(db: Session, key: str) -> StorageRoot:
-    """A storage root new profiles and mounts may use (404 unknown, 409 archived)."""
+    """A storage root new path templates and mounts may use (404 unknown, 409 archived)."""
     root = find_root(db, key)
     if root.archived_at is not None:
         raise AppError(409, "storage_root_archived", f"Storage root '{key}' is archived.")
@@ -66,7 +66,7 @@ def update_root(
 
 
 def archive_root(db: Session, actor: Actor, uuid: str, expected_version: int | None) -> StorageRoot:
-    """Stop new profiles using a root. Files and profiles already on it keep it."""
+    """Stop new path templates using a root. Files and path templates already on it keep it."""
     root = get_by_uuid(db, StorageRoot, uuid)
     if root.archived_at is not None:
         return root

@@ -10,22 +10,26 @@ from wah_server.admin_ui.rendering import build, checked, record_version, render
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import RenderPreset
+from wah_server.models import PathType, RenderPreset
 from wah_server.schemas.resolve_config import PresetCreate, PresetUpdate
-from wah_server.services import asset_types, path_profiles, render_presets
+from wah_server.services import asset_types, path_templates, render_presets
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(prefix="/render-presets")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
-TEXT_FIELDS = ["label", "resolve_preset_name", "asset_type", "path_profile"]
+TEXT_FIELDS = ["label", "resolve_preset_name", "asset_type", "path_template"]
 
 
 def _choices() -> dict[str, Any]:
     with transaction(write=False) as db:
         return {
             "asset_types": [t.key for t in asset_types.list_asset_types(db)],
-            "profiles": [p.key for p in path_profiles.list_global_profiles(db)],
+            "path_templates": [
+                p.key
+                for p in path_templates.list_studio_path_templates(db)
+                if p.type is PathType.RENDER
+            ],
         }
 
 
@@ -47,7 +51,7 @@ def _edit_page(
         "label": preset.label,
         "resolve_preset_name": preset.resolve_preset_name,
         "asset_type": preset.asset_type_key,
-        "path_profile": preset.path_profile,
+        "path_template": preset.path_template,
         "link_as_proxy": preset.link_as_proxy,
         "version": str(preset.version),
     }

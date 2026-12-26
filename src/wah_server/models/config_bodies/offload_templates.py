@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import Field, field_validator, model_validator
 
-from wah_server.models.config_bodies.base import KEY, PROFILE_KEY, Body, Label
+from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Body, Label
 from wah_server.models.enums import (
     CardFormat,
     ExtraChecksum,
@@ -32,8 +32,8 @@ class OffloadRule(Body):
     asset_type: str | None = Field(default=None, pattern=KEY)
     folder: str | None = Field(
         default=None,
-        pattern=PROFILE_KEY,
-        description="Path profile to copy into. Default: the asset type's own.",
+        pattern=PATH_TEMPLATE_KEY,
+        description="Path template to copy into. Default: the asset type's own.",
     )
     keep_subfolders: bool = Field(default=False, description="Used by layout sort only.")
 

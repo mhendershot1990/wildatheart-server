@@ -50,7 +50,7 @@ STEPS: list[Json] = [
         "type": "render",
         "options": {"preset": "proxy", "per": "clip", "preset_uuid": "p-uuid"}
         | {"resolve_preset_name": "WAH Proxy", "preset_file_sha256": None}
-        | {"asset_type": "proxy", "path_profile": "proxy", "link_as_proxy": True},
+        | {"asset_type": "proxy", "path_template": "proxy", "link_as_proxy": True},
     },
 ]
 

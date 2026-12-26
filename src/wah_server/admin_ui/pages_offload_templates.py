@@ -17,6 +17,8 @@ from wah_server.models import (
     Offload,
     OffloadLayout,
     OffloadTemplate,
+    PathTemplate,
+    PathType,
     PlanAction,
     Project,
     ProjectStatus,
@@ -27,7 +29,7 @@ from wah_server.services import (
     asset_types,
     config_store,
     offload_templates,
-    path_profiles,
+    path_templates,
     projects,
     template_check,
 )
@@ -83,9 +85,9 @@ def _active_projects(db: Session) -> list[Project]:
 
 
 def _choices(db: Session, template: OffloadTemplate) -> dict[str, Any]:
-    profiles = path_profiles.list_global_profiles(db)
+    folders = path_templates.list_studio_path_templates(db)
     if template.project is not None:
-        profiles += config_store.rows(db, path_profiles.PathProfile, template.project)
+        folders += config_store.rows(db, PathTemplate, template.project)
     offloads = template_check.recent_offloads(db)
     own = template.project_id
     return {
@@ -94,7 +96,7 @@ def _choices(db: Session, template: OffloadTemplate) -> dict[str, Any]:
         "roles": [r for r in FileRole if r not in {FileRole.SIDECAR, FileRole.SYSTEM}],
         "actions": list(PlanAction),
         "asset_types": asset_types.list_asset_types(db),
-        "folders": sorted({p.key for p in profiles if p.asset_type_key}),
+        "folders": sorted({p.key for p in folders if p.type is PathType.COPY}),
         "verify_modes": list(VerifyMode),
         "checksums": list(ExtraChecksum),
         "projects": [p for p in _active_projects(db) if own in {None, p.id}],

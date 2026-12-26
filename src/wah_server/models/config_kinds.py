@@ -14,7 +14,7 @@ from wah_server.models.config_bodies import (
     FileTypesBody,
     JobRecipeBody,
     OffloadTemplateBody,
-    PathProfileBody,
+    PathTemplateBody,
     ProjectFieldBody,
     RenderPresetBody,
     ResolveProjectBody,
@@ -24,8 +24,7 @@ from wah_server.models.enums import (
     ExtraChecksum,
     FieldType,
     OffloadLayout,
-    ProfileApp,
-    ProfileScope,
+    PathType,
     VerifyMode,
 )
 from wah_server.models.projects import Project
@@ -33,22 +32,18 @@ from wah_server.models.resolve_enums import CloudSyncMode, ResolveDbType, Resolv
 from wah_server.models.storage import StorageRoot
 
 
-class PathProfile(Config):
-    """Where one kind of file is written: a folder (and file name) template on a root."""
+class PathTemplate(Config):
+    """Where files go: a folder (and file name) from the top of a storage root."""
 
-    KIND = ConfigKind.PATH_PROFILE
-    Body = PathProfileBody
+    KIND = ConfigKind.PATH_TEMPLATE
+    Body = PathTemplateBody
 
+    type = BodyValue[PathType]()
     label = BodyValue[str]()
-    # Null for folder-only profiles (the project folder, skeleton folders): no files are
-    # registered through them, so they can't have a file name template.
     asset_type_key = BodyValue[str | None]("asset_type")
-    folder_template = BodyValue[str]()
-    filename_template = BodyValue[str | None]()
-    version_padding = BodyValue[int]()
-    app = BodyValue[ProfileApp]()
+    folder = BodyValue[str]()
+    file_name = BodyValue[str | None]()
     storage_root_key = BodyValue[str]("storage_root")
-    scope = BodyValue[ProfileScope]()
     create_on_project_start = BodyValue[bool]()
 
     @property
@@ -161,8 +156,8 @@ class RenderPreset(Config):
     label = BodyValue[str]()
     resolve_preset_name = BodyValue[str]()
     asset_type_key = BodyValue[str]("asset_type")
-    # A profile key, resolved per project (a project may override the profile).
-    path_profile = BodyValue[str]()
+    # A path template key, resolved per project (a project may override the path template).
+    path_template = BodyValue[str]()
     link_as_proxy = BodyValue[bool]()
     preset_file = BodyValue[str | None]()  # base64
     preset_file_name = BodyValue[str | None]()
@@ -200,9 +195,9 @@ class ResolveProject(Config):
     db_name = BodyValue[str | None]()
     db_ip = BodyValue[str | None]()
     folder_path = BodyValue[str | None]()
-    # A path profile key, resolved on each worker from its own mounts, so each machine
+    # A path template key, resolved on each worker from its own mounts, so each machine
     # points at its own copy of the media.
-    cloud_media_profile = BodyValue[str | None]()
+    cloud_media_template = BodyValue[str | None]()
     cloud_sync_mode = BodyValue[CloudSyncMode]()
     cloud_is_collab = BodyValue[bool]()
 

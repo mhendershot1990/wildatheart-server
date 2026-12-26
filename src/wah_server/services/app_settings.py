@@ -15,7 +15,8 @@ from wah_server.services import audit, config_store
 from wah_server.services.common import ensure_version
 
 PROJECT_CODE_TEMPLATE = "project_code_template"
-KEYS = frozenset({PROJECT_CODE_TEMPLATE})
+PROJECT_FOLDER = "project_folder"  # key of the path template naming new project folders
+KEYS = frozenset({PROJECT_CODE_TEMPLATE, PROJECT_FOLDER})
 
 
 def get_row(db: Session, key: str) -> AppSetting | None:

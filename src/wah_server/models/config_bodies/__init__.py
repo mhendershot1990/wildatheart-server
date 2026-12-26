@@ -11,7 +11,7 @@ from wah_server.models.config_bodies.fields import (
     ProjectFieldBody,
 )
 from wah_server.models.config_bodies.offload_templates import OffloadTemplateBody
-from wah_server.models.config_bodies.paths import PathProfileBody
+from wah_server.models.config_bodies.paths import PathTemplateBody
 from wah_server.models.config_bodies.resolve import (
     JobRecipeBody,
     RenderPresetBody,
@@ -26,7 +26,7 @@ __all__ = [
     "FileTypesBody",
     "JobRecipeBody",
     "OffloadTemplateBody",
-    "PathProfileBody",
+    "PathTemplateBody",
     "ProjectFieldBody",
     "RenderPresetBody",
     "ResolveProjectBody",

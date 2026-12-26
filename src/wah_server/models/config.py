@@ -2,7 +2,7 @@
 
 Each kind of item is a class below. They share the table; `body` holds what differs, checked
 by the class's Pydantic model whenever it is set. Read values as attributes
-(`profile.folder_template`); write them through services/config_store.py.
+(`path template.folder`); write them through services/config_store.py.
 """
 
 from datetime import datetime
@@ -28,7 +28,7 @@ from wah_server.models.storage import StorageRoot
 
 
 class ConfigKind(StrEnum):
-    PATH_PROFILE = "path_profile"
+    PATH_TEMPLATE = "path_template"
     OFFLOAD_TEMPLATE = "offload_template"
     PROJECT_FIELD = "project_field"
     RENDER_PRESET = "render_preset"

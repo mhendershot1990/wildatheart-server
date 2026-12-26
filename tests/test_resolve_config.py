@@ -25,7 +25,7 @@ PRESET = {
     "label": "Proxy",
     "resolve_preset_name": "WAH Proxy",
     "asset_type": "proxy",
-    "path_profile": "proxy",
+    "path_template": "proxy",
     "link_as_proxy": True,
 }
 RECIPE = {
@@ -98,9 +98,9 @@ def test_unknown_preset_or_audio_type_is_refused(client: TestClient, producer: H
     unknown = client.post("/api/v1/job-recipes", json=RECIPE, headers=producer)
     assert unknown.json()["error"]["code"] == "unknown_render_preset"
     bad_profile = client.post(
-        "/api/v1/render-presets", json={**PRESET, "path_profile": "nope"}, headers=producer
+        "/api/v1/render-presets", json={**PRESET, "path_template": "nope"}, headers=producer
     )
-    assert bad_profile.json()["error"]["code"] == "unknown_profile"
+    assert bad_profile.json()["error"]["code"] == "unknown_path_template"
 
 
 def test_preset_file_upload_and_download(client: TestClient, producer: H) -> None:
@@ -136,7 +136,7 @@ def test_resolve_project_references(client: TestClient, producer: H) -> None:
         "key": "dailies",
         "label": "Dailies",
         "kind": "cloud",
-        "cloud_media_profile": "ocf",
+        "cloud_media_template": "ocf",
         "is_main": True,
     }
     second = client.post(url, json=cloud, headers=producer).json()
@@ -151,7 +151,7 @@ def test_resolve_project_references(client: TestClient, producer: H) -> None:
     )
     patch = client.patch(
         f"/api/v1/resolve-projects/{first['uuid']}",
-        json={"cloud_media_profile": "ocf"},
+        json={"cloud_media_template": "ocf"},
         headers=producer,
     )
     assert patch.status_code == 422, "a local project can't have a cloud media path"

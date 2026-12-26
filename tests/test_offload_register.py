@@ -60,15 +60,17 @@ def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Se
 
 
 def _add_distribution_rules(client: TestClient, setup: Setup) -> None:
-    """A podcast profile, and rules: WAVs → podcast, skip stills, skip any clip with an RMD."""
-    profile = {
+    """A podcast path template, and rules: WAVs → podcast, skip stills, skip any clip with an RMD."""
+    path_template = {
         "key": "podcast_audio",
         "label": "Podcast audio",
         "asset_type": "podcast_audio",
-        "folder_template": "Audio/Podcast/D{day:02}",
+        "folder": "Audio/Podcast/D{day:02}",
     }
     assert (
-        client.post("/api/v1/path-profiles", json=profile, headers=setup.producer).status_code
+        client.post(
+            "/api/v1/path-templates", json=path_template, headers=setup.producer
+        ).status_code
         == 201
     )
     rules = [

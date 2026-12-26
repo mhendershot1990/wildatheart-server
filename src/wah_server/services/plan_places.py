@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
-from wah_server.models import AssetType, Camera, PathProfile, Project, ProjectDay
-from wah_server.models.assets import CARD_EXTRAS
+from wah_server.models import AssetType, Camera, PathTemplate, Project, ProjectDay
+from wah_server.models.assets import CARD_EXTRAS, OCF
 from wah_server.models.config_bodies.offload_templates import OffloadRule
-from wah_server.services.path_profiles import OCF, effective_profile, offload_profiles
+from wah_server.services.path_templates import effective_path_template, offload_path_templates
 from wah_server.services.plan_folders import FolderResolver, ShotWith
 from wah_server.services.plan_tags import Covering
 from wah_server.services.roll_names import sanitize
@@ -16,38 +16,38 @@ from wah_server.services.roll_names import sanitize
 
 @dataclass
 class FolderChoice:
-    """An asset type without one clear folder: the profiles to choose from, and for what."""
+    """An asset type without one clear folder: the path templates to choose from, and for what."""
 
-    profiles: list[str]
+    path_templates: list[str]
     paths: set[str] = field(default_factory=set)
 
 
 class Places:
-    """Picks profiles and fills their folders; collects what the user still has to choose."""
+    """Picks path templates and fills their folders; collects what the user still has to choose."""
 
-    def __init__(self, db: Session, project: Project) -> None:
+    def __init__(self, db: Session, project: Project, user: str | None) -> None:
         self.db = db
         self.project = project
-        self.profiles = offload_profiles(db, project)
-        self.folders = FolderResolver(db, project)
+        self.path_templates = offload_path_templates(db, project)
+        self.folders = FolderResolver(db, project, user)
         self.choices: dict[str, FolderChoice] = {}  # by asset type
 
-    def profile(
+    def path_template(
         self, asset_type: AssetType, rule: OffloadRule | None, cover: Covering, where: str
-    ) -> PathProfile | None:
+    ) -> PathTemplate | None:
         """The tag's folder, else the rule's, else the asset type's; None if it isn't clear."""
         chosen = cover.text("folder")
         if chosen is not None:
-            return self.profiles[chosen]
+            return self.path_templates[chosen]
         if rule is not None and rule.folder:
-            return effective_profile(self.db, self.project, rule.folder)
-        if asset_type.key in {OCF, CARD_EXTRAS}:  # a card's index files stay with its clips
-            return effective_profile(self.db, self.project, OCF)
-        fitting = [p for p in self.profiles.values() if p.asset_type_key == asset_type.key]
+            return effective_path_template(self.db, self.project, rule.folder)
+        # A card's index files stay with its clips.
+        kind = OCF if asset_type.key == CARD_EXTRAS else asset_type.key
+        fitting = [p for p in self.path_templates.values() if p.asset_type_key == kind]
         if len(fitting) == 1:
             return fitting[0]
-        options = [p.key for p in fitting] or list(self.profiles)
-        self.choices.setdefault(asset_type.key, FolderChoice(options)).paths.add(where)
+        options = [p.key for p in fitting] or list(self.path_templates)
+        self.choices.setdefault(kind, FolderChoice(options)).paths.add(where)
         return None
 
 

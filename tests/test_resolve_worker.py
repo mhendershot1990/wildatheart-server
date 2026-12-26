@@ -106,7 +106,7 @@ def test_headless_and_headed_claim_rules(studio: Studio, worker: H, client: Test
 
 def _cloud_project(studio: Studio) -> None:
     url = f"/api/v1/projects/{studio.project['uuid']}/resolve-projects"
-    cloud = {"key": "cloud", "label": "Cloud", "kind": "cloud", "cloud_media_profile": "ocf"}
+    cloud = {"key": "cloud", "label": "Cloud", "kind": "cloud", "cloud_media_template": "ocf"}
     response = studio.client.post(url, json=cloud, headers=studio.producer)
     assert response.status_code == 201, response.text
 
@@ -148,19 +148,19 @@ def test_lease_expiry_requeues_then_fails(studio: Studio, worker: H) -> None:
 
 
 def _versioned_dailies(client: TestClient, studio: Studio) -> None:
-    """A preset whose profile names files `{clip}_v{version}`, and a recipe rendering it."""
-    profile = {
+    """A preset whose path template names files `{clip}_v{version}`, and a recipe rendering it."""
+    path_template = {
         "key": "dailies",
         "label": "Dailies",
         "asset_type": "proxy",
-        "folder_template": "DAILIES/{session}",
-        "filename_template": "{clip}_v{version}.{ext}",
+        "folder": "DAILIES/{session}",
+        "file_name": "{clip}_v{version}.{ext}",
     }
     preset = {"key": "dailies", "label": "D", "resolve_preset_name": "H264", "asset_type": "proxy"}
     steps = [{"type": "open_project"}, {"type": "import"}, {"type": "render", "preset": "dailies"}]
     for url, body in [
-        ("/api/v1/path-profiles", profile),
-        ("/api/v1/render-presets", {**preset, "path_profile": "dailies"}),
+        ("/api/v1/path-templates", path_template),
+        ("/api/v1/render-presets", {**preset, "path_template": "dailies"}),
         ("/api/v1/job-recipes", {"key": "dailies", "label": "Dailies", "steps": steps}),
     ]:
         assert client.post(url, json=body, headers=studio.producer).status_code == 201

@@ -38,9 +38,11 @@ def _new_episode(client: TestClient, setup: Setup) -> dict:
     return response.json()
 
 
-def _resolve(client: TestClient, setup: Setup, project: dict, profile: str, **variables: object):
+def _resolve(
+    client: TestClient, setup: Setup, project: dict, path_template: str, **variables: object
+):
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
-    body = {"profile": profile, "variables": variables}
+    body = {"path_template": path_template, "variables": variables}
     # Producers may resolve paths; the assistant's header names the workstation.
     station = {"X-WAH-Workstation": setup.assistant["X-WAH-Workstation"]}
     response = client.post(url, json=body, headers={**setup.producer, **station})

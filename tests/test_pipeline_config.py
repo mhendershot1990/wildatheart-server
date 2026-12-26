@@ -30,12 +30,12 @@ SMALL = {
             "options": [{"value": "CAP", "label": "Cap", "attributes": {"category": "02_X"}}],
         }
     ],
-    "path_profiles": [
+    "path_templates": [
         {
             "key": "graphics",
             "label": "Graphics",
             "asset_type": "graphics",
-            "folder_template": "{program.category}/GRAPHICS",
+            "folder": "{program.category}/GRAPHICS",
         }
     ],
     "offload_templates": [
@@ -63,7 +63,7 @@ def test_export_of_a_fresh_database_reimports_as_no_change() -> None:
     exported = _exported()
     assert [t["key"] for t in exported["asset_types"]] == ["ocf", "proxy"]
     assert [r["key"] for r in exported["storage_roots"]] == ["primary"]
-    assert [p["key"] for p in exported["path_profiles"]] == ["ocf", "project_root", "proxy"]
+    assert [p["key"] for p in exported["path_templates"]] == ["ocf", "project_root", "proxy"]
     assert _import(exported) == []
 
 
@@ -81,13 +81,13 @@ def test_import_is_idempotent_and_dry_run_changes_nothing() -> None:
 def test_updates_restores_and_archive_missing() -> None:
     _import(SMALL)
     changed = copy.deepcopy(SMALL)
-    changed["path_profiles"][0]["folder_template"] = "GFX"
+    changed["path_templates"][0]["folder"] = "GFX"
     changed["project_fields"][0]["options"][0]["attributes"] = {"category": "03_Y"}
     lines = _import(changed)
     assert lines == [
         "update project_field_option program.CAP: attributes {'category': '02_X'} → "
         "{'category': '03_Y'}",
-        "update path_profile graphics: folder_template '{program.category}/GRAPHICS' → 'GFX'",
+        "update path_template graphics: folder '{program.category}/GRAPHICS' → 'GFX'",
     ]
     lean = {**changed, "asset_types": [], "offload_templates": []}
     assert _import(lean) == [], "leaving things out archives nothing by default"
@@ -113,7 +113,7 @@ def test_bad_files_are_rejected_before_anything_runs() -> None:
     with pytest.raises(ValueError, match="duplicate"):
         PipelineConfig.model_validate(duplicated)
     unknown_var = copy.deepcopy(SMALL)
-    unknown_var["path_profiles"][0]["folder_template"] = "{program.nope}"
+    unknown_var["path_templates"][0]["folder"] = "{program.nope}"
     with pytest.raises(AppError) as error:
         _import(unknown_var)
     assert error.value.code == "invalid_template"

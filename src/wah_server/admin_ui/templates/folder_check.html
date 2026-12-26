@@ -2,7 +2,7 @@
 {% block title %}Folder check{% endblock %}
 {% block content %}
 <h1>Folder check</h1>
-<p class="hint">New projects are filed by the <a href="/admin/path-profiles">project folder template</a> <code>{{ template }}</code>. Its first levels come from lists ({% for s in levels.segments %}<code>{{ s }}</code>{% if not loop.last %} / {% endif %}{% endfor %}), so every option gives a folder that should already be on the share. This compares them with what is really there. It only reads; nothing is created or moved.</p>
+<p class="hint">New projects are filed by the <a href="/admin/path-templates">project folder template</a> <code>{{ template }}</code>. Its first levels come from lists ({% for s in levels.segments %}<code>{{ s }}</code>{% if not loop.last %} / {% endif %}{% endfor %}), so every option gives a folder that should already be on the share. This compares them with what is really there. It only reads; nothing is created or moved.</p>
 
 {% if not levels.segments %}
 <p class="message notice">The project folder template doesn't start with a list field (such as <code>{program.category}/{program}</code>), so there is nothing fixed to check.</p>

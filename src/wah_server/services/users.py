@@ -43,7 +43,7 @@ def create_user(db: Session, actor: Actor, data: UserCreate, action: str = "user
 def update_user(
     db: Session, actor: Actor, user_uuid: str, data: UserUpdate, expected_version: int | None
 ) -> User:
-    """Edit profile, role or active flag. Refuses to remove the last active admin."""
+    """Edit path template, role or active flag. Refuses to remove the last active admin."""
     user = get_by_uuid(db, User, user_uuid)
     ensure_version(user, expected_version)
     before = audit.snapshot(user, AUDITED_FIELDS)

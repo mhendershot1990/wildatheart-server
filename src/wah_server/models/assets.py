@@ -8,13 +8,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 
 # Code relies on these keys, so they can't be renamed or archived.
-SYSTEM_ASSET_TYPES = ("ocf", "proxy")
+OCF = "ocf"
+SYSTEM_ASSET_TYPES = (OCF, "proxy")
 # Files that belong to a camera clip but aren't its picture or sound.
 OCF_SIDECAR = "ocf_sidecar"
 # The type of the asset holding a card's index files.
 CARD_EXTRAS = "card_extras"
-# The reserved global profile whose folder template names a new project's folder.
-PROJECT_ROOT = "project_root"
 
 
 class AssetType(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):

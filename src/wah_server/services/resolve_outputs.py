@@ -1,7 +1,7 @@
 """Render outputs: server-resolved paths, registered as assets (dev-docs/10).
 
 The worker asks where to write each render; the path comes from the render preset's path
-profile, resolved like any tool's (`path_resolve`: versions, storage roots, the worker's
+template, resolved like any tool's (`path_resolve`: versions, storage roots, the worker's
 own mounts). The asset is reserved then, with its source clip, and marked written when
 the worker reports it. A written render of a
 preset with `link_as_proxy` is its clip's proxy.
@@ -31,8 +31,8 @@ from wah_server.services import audit
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.common import get_by_uuid
 from wah_server.services.output_files import NewOutput, output_at, output_file, reserve_output
-from wah_server.services.path_profiles import effective_profile
 from wah_server.services.path_resolve import Resolved, resolve_path
+from wah_server.services.path_templates import effective_path_template
 from wah_server.services.project_variables import day_values
 from wah_server.services.shoot_columns import day_columns, shoot_columns
 
@@ -50,7 +50,7 @@ def reserve_render(
     """Allocate where one render goes and reserve it as an asset."""
     render = _render(db, job, request)
     wanted = ResolveRequest(
-        profile=render.options["path_profile"],
+        path_template=render.options["path_template"],
         variables=_variables(render, request.ext),
         tool=_tool(job),
     )
@@ -182,22 +182,22 @@ class _Where:
 def _asset(
     db: Session, principal: Principal, render: _Render, resolved: Resolved, ext: str
 ) -> tuple[Asset, str]:
-    """path_resolve's reservation (versioned profiles), else an asset at the resolved path.
+    """path_resolve's reservation (versioned path templates), else an asset at the resolved path.
     Re-rendering to the same unversioned path reuses its asset."""
     if resolved.asset_uuid is not None:
         return get_by_uuid(db, Asset, resolved.asset_uuid), resolved.absolute_path or ""
     where = _unversioned(render, resolved, ext)
     asset = output_at(db, render.job.project, where.relative)
     if asset is None:
-        profile = effective_profile(db, render.job.project, resolved.profile)
+        path_template = effective_path_template(db, render.job.project, resolved.path_template)
         new = NewOutput(
             project=render.job.project,
             asset_type=get_active_type(db, render.options["asset_type"]),
-            storage_root=profile.storage_root,
+            storage_root=path_template.storage_root,
             relative_path=where.relative,
             root_relative_path=where.root_relative,
             folder=resolved.folder,
-            profile=profile,
+            path_template=path_template,
             tool=_tool(render.job),
         )
         asset = reserve_output(db, principal.actor, new)
@@ -205,7 +205,7 @@ def _asset(
 
 
 def _unversioned(render: _Render, resolved: Resolved, ext: str) -> _Where:
-    """A profile without a file name template gives a folder: name the file after the clip
+    """A path template without a file name gives a folder: name the file after the clip
     (per-clip renders) or the day's timeline."""
     absolute = resolved.absolute_path or ""
     if resolved.relative_path != resolved.folder:
@@ -215,9 +215,10 @@ def _unversioned(render: _Render, resolved: Resolved, ext: str) -> _Where:
     else:
         stem = _timeline_name(render.job) or f"day{render.job.project_day:02}"
     name = f"{stem}.{ext}"
+    on_root = f"{resolved.root_relative_path}/{name}"
     return _Where(
-        f"{resolved.relative_path}/{name}",
-        f"{resolved.root_relative_path}/{name}",
+        render.job.project.relative(resolved.storage_root, on_root),
+        on_root,
         f"{absolute}/{name}",
     )
 

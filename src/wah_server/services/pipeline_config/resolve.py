@@ -17,7 +17,7 @@ def preset_section(db: Session, actor: Actor) -> Section:
     return Section(
         entity="render_preset",
         rows=rows,
-        editable=["label", "resolve_preset_name", "asset_type", "path_profile", "link_as_proxy"],
+        editable=["label", "resolve_preset_name", "asset_type", "path_template", "link_as_proxy"],
         create=lambda item: render_presets.create_preset(db, actor, item),
         update=lambda row, diff: render_presets.update_preset(
             db, actor, row.uuid, PresetUpdate(**diff), None
@@ -47,7 +47,7 @@ def export_preset(row: RenderPreset) -> Any:
         "label": row.label,
         "resolve_preset_name": row.resolve_preset_name,
         "asset_type": row.asset_type_key,
-        "path_profile": row.path_profile,
+        "path_template": row.path_template,
         "link_as_proxy": row.link_as_proxy,
     }
 

@@ -1,4 +1,4 @@
-"""Asset type endpoints (dev-docs/04 Asset types and path profiles)."""
+"""Asset type endpoints (dev-docs/04 Asset types and path templates)."""
 
 from typing import Annotated
 

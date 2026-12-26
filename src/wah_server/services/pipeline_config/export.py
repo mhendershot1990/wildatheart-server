@@ -4,16 +4,17 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from wah_server.models import AssetType, OffloadTemplate, PathProfile, ProjectField, StorageRoot
+from wah_server.models import AssetType, OffloadTemplate, PathTemplate, ProjectField, StorageRoot
 from wah_server.models.assets import CARD_EXTRAS, OCF_SIDECAR
 from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig, PipelineSettings
 from wah_server.services import (
     asset_types,
     job_recipes,
     offload_templates,
-    path_profiles,
+    path_templates,
     project_code,
     project_fields,
+    project_root,
     render_presets,
     storage_roots,
 )
@@ -31,7 +32,7 @@ def export_config(db: Session) -> PipelineConfig:
         ],
         storage_roots=[_root(r) for r in storage_roots.list_roots(db)],
         project_fields=[_field(f) for f in project_fields.list_fields(db)],
-        path_profiles=[_profile(p) for p in path_profiles.list_global_profiles(db)],
+        path_templates=[_path_template(p) for p in path_templates.list_studio_path_templates(db)],
         offload_templates=[_template(t) for t in offload_templates.list_templates(db)],
         render_presets=[export_preset(p) for p in render_presets.list_presets(db)],
         job_recipes=[export_recipe(r) for r in job_recipes.list_recipes(db)],
@@ -45,8 +46,11 @@ def export_dict(db: Session) -> dict[str, Any]:
 
 
 def _settings(db: Session) -> PipelineSettings | None:
-    template = project_code.code_template(db)
-    return PipelineSettings(project_code_template=template) if template else None
+    code = project_code.code_template(db) or None
+    folder = project_root.describe_project_folder(db).path_template
+    if code is None and folder is None:
+        return None
+    return PipelineSettings(project_code_template=code, project_folder=folder)
 
 
 def _asset_type(row: AssetType) -> Any:
@@ -87,17 +91,15 @@ def _field(row: ProjectField) -> Any:
     }
 
 
-def _profile(row: PathProfile) -> Any:
+def _path_template(row: PathTemplate) -> Any:
     return {
         "key": row.key,
         "label": row.label,
+        "type": row.type,
         "asset_type": row.asset_type_key,
-        "folder_template": row.folder_template,
-        "filename_template": row.filename_template,
-        "version_padding": row.version_padding,
-        "app": row.app,
         "storage_root": row.storage_root_key,
-        "scope": row.scope,
+        "folder": row.folder,
+        "file_name": row.file_name,
         "create_on_project_start": row.create_on_project_start,
     }
 

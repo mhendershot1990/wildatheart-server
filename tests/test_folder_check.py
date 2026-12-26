@@ -29,10 +29,10 @@ def producer(client: TestClient) -> H:
     add_option(client, headers, program, "CAP", attributes={"category": "02_PODCASTS"})
     add_field(client, headers, key="publish_date", field_type="date")
     add_field(client, headers, key="short_title", field_type="text", pattern="[A-Za-z0-9-]+")
-    profiles = client.get("/api/v1/path-profiles", headers=headers).json()
-    root = next(p for p in profiles if p["key"] == "project_root")
-    patch = {"folder_template": TEMPLATE}
-    client.patch(f"/api/v1/path-profiles/{root['uuid']}", json=patch, headers=headers)
+    path_templates = client.get("/api/v1/path-templates", headers=headers).json()
+    root = next(p for p in path_templates if p["key"] == "project_root")
+    patch = {"folder": TEMPLATE}
+    client.patch(f"/api/v1/path-templates/{root['uuid']}", json=patch, headers=headers)
     return headers
 
 

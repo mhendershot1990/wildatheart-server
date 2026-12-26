@@ -1,7 +1,6 @@
-"""The path-template tokens explained for people: meaning, example, where each one works.
+"""The path-template tokens explained for people: meaning, example, when each has a value.
 
-Where a token works comes from the same sets the checks use (`templates.py`), so the help
-can't drift from what the server accepts. Examples are the preview's sample values.
+Every path template may use every token. Examples are the preview's sample values.
 """
 
 from dataclasses import dataclass
@@ -13,7 +12,7 @@ from sqlalchemy.orm import Session
 from wah_server.models import FieldType, ProjectField
 from wah_server.services import project_fields
 from wah_server.services.project_variables import DATE_PARTS
-from wah_server.templates import OFFLOAD_FIELDS, ROOT_FIELDS, SAMPLE_VALUES
+from wah_server.templates import SAMPLE_VALUES
 
 SAMPLE_DATE = date(2026, 1, 31)
 SAMPLE_TEXT = "Sample"
@@ -24,15 +23,12 @@ class Token:
     name: str
     meaning: str
     example: str
-    in_project_folder: bool  # usable in the project_root profile (naming a new project)
-    in_offloads: bool  # known when the launcher copies a card
-    in_tools: bool = True  # Resolve plugin, worker and scripts: always
 
 
 @dataclass(frozen=True)
 class TokenGroup:
     title: str
-    intro: str
+    has_value: str  # when these tokens have a value
     tokens: list[Token]
 
 
@@ -47,8 +43,8 @@ _PROJECT = [
     ),
     (
         "project_path",
-        "The project's whole folder path, several folders deep. Use it to mirror the "
-        "project's folders on another drive, e.g. proxies on LucidLink.",
+        "The project's whole folder path, several folders deep. Start a folder with it to stay "
+        "in the project, or use it on another drive to mirror the project there.",
     ),
 ]
 _SHOOT = [
@@ -58,22 +54,22 @@ _SHOOT = [
     ("unit", "The shoot day's unit, e.g. Main or 2nd Unit (Main unless set)."),
     ("camera", "The camera label on the roll, e.g. A."),
     ("roll", "The card or roll name, e.g. A001."),
+    ("lang", "The language set on the tag or sent by the tool, e.g. for subtitles."),
 ]
 _TOOL = [
     ("clip", "The clip's name."),
     ("timeline", "The Resolve timeline's name."),
     ("preset", "The render preset's key."),
-    ("lang", "A language code, for subtitles."),
     ("ext", "The file extension, without the dot."),
 ]
 _SERVER = [
-    ("date", "Today's date (UTC) when the path is made. Not the shoot date: see {day_date}."),
-    ("user", "The username of whoever asks for the path."),
-    ("asset_type", "This profile's asset type key."),
+    ("date", "The day the path is made (UTC). Not the shoot date: see {day_date}."),
+    ("user", "The username of whoever starts the copy or render."),
+    ("asset_type", "This path template's asset type key."),
     (
         "version",
-        "The next free version number in that folder: 1, 2, 3 …, padded to "
-        "“Version digits”. File names only.",
+        "The next free version number in that folder: 1, 2, 3 … Write {version:03} for 001. "
+        "File names only.",
     ),
 ]
 
@@ -81,21 +77,34 @@ _SERVER = [
 def token_groups(db: Session) -> list[TokenGroup]:
     """Every token a template may use, grouped by where its value comes from."""
     return [
-        TokenGroup("From the project", "Filled in from the project record.", _built(_PROJECT)),
+        TokenGroup(
+            "From the project",
+            "Always, except {project_path} while a new project's folder is being named.",
+            _built(_PROJECT),
+        ),
         TokenGroup(
             "From project fields",
-            "One per project field (Project fields page); dotted parts give a choice's "
-            "label or attributes and a date's year, month or day.",
+            "When the project has that field filled in. Dotted parts give a choice's label or "
+            "attributes and a date's year, month or day.",
             _field_tokens(db),
         ),
         TokenGroup(
             "From the shoot day and card",
-            "Known when a card is copied (from its roll and shoot day), or sent by the tool.",
+            "When files are copied or rendered for a shoot day; camera and roll when known.",
             _built(_SHOOT),
         ),
-        TokenGroup("From Resolve and other tools", "Sent by the tool asking.", _built(_TOOL)),
-        TokenGroup("Filled in by the server", "Set when the path is made.", _built(_SERVER)),
+        TokenGroup("From Resolve and other tools", "When a tool sends it.", _built(_TOOL)),
+        TokenGroup(
+            "Filled in by the server",
+            "When files are copied or rendered. A new project's folder only has {date}.",
+            _built(_SERVER),
+        ),
     ]
+
+
+def tool_tokens() -> frozenset[str]:
+    """The tokens only a tool sends: copied files never have them."""
+    return frozenset(name for name, _ in _TOOL)
 
 
 def field_samples(db: Session) -> dict[str, Any]:
@@ -107,22 +116,7 @@ def field_samples(db: Session) -> dict[str, Any]:
 
 
 def _built(entries: list[tuple[str, str]]) -> list[Token]:
-    return [
-        Token(
-            name=name,
-            meaning=meaning,
-            example=_example(name),
-            in_project_folder=name in ROOT_FIELDS,
-            in_offloads=name in OFFLOAD_FIELDS,
-        )
-        for name, meaning in entries
-    ]
-
-
-def _example(name: str) -> str:
-    if name == "version":
-        return "001"
-    return str(SAMPLE_VALUES.get(name, ""))
+    return [Token(name, meaning, str(SAMPLE_VALUES[name])) for name, meaning in entries]
 
 
 def _field_tokens(db: Session) -> list[Token]:
@@ -130,7 +124,7 @@ def _field_tokens(db: Session) -> list[Token]:
     for field in project_fields.list_fields(db):
         for name, example in _field_sample(field).items():
             meaning = _field_meaning(field, name)
-            tokens.append(Token(name, meaning, str(example), True, True))
+            tokens.append(Token(name, meaning, str(example)))
     return tokens
 
 

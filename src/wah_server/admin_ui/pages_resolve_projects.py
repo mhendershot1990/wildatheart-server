@@ -25,11 +25,11 @@ TEXT_FIELDS = [
     "db_name",
     "db_ip",
     "folder_path",
-    "cloud_media_profile",
+    "cloud_media_template",
     "cloud_sync_mode",
 ]
 FLAGS = ["is_main", "create_if_missing", "cloud_is_collab"]
-OPTIONAL = {"db_type", "db_name", "db_ip", "folder_path", "cloud_media_profile"}
+OPTIONAL = {"db_type", "db_name", "db_ip", "folder_path", "cloud_media_template"}
 
 
 def _submitted(post: UiPost, names: list[str]) -> dict[str, Any]:

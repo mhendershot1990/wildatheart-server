@@ -1,7 +1,7 @@
 """Trying an offload template on a list of files, for its admin page (dev-docs/03)."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_summary import ACTIONS
 
 SAMPLE_ROLL = "A001"
+SAMPLE_USER = "editor"
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,7 @@ def check_pasted(
     """What the template does with these paths, on the project's first camera and day."""
     camera = next(iter(CAMERAS.entries(project)), None)
     day = next(iter(DAYS.entries(project)), None)
-    return _check(db, template, project, PlanInputs(SAMPLE_ROLL, camera, day), paths)
+    return _check(db, template, project, PlanInputs(SAMPLE_ROLL, camera, day, SAMPLE_USER), paths)
 
 
 def check_offload(db: Session, template: OffloadTemplate, offload: Offload) -> TemplateCheck:
@@ -50,7 +51,7 @@ def check_offload(db: Session, template: OffloadTemplate, offload: Offload) -> T
             AssetFile.card_relative_path.is_not(None),
         )
     )
-    inputs = PlanInputs(offload.name, offload.camera, offload.day)
+    inputs = PlanInputs(offload.name, offload.camera, offload.day, SAMPLE_USER)
     return _check(db, template, offload.project, inputs, [str(p) for p in paths])
 
 
@@ -68,7 +69,7 @@ def _check(
     paths: Iterable[str],
 ) -> TemplateCheck:
     rules = tuple(template.rules)
-    inputs = PlanInputs(card.roll_name, card.camera, card.day, layout=template.layout, rules=rules)
+    inputs = replace(card, layout=template.layout, rules=rules)
     grouping = group_files(paths, load_file_types(db), mixed=inputs.mixed)
     plan = build_plan(db, project, inputs, grouping)
     return TemplateCheck(_files(plan, inputs), sorted(plan.missing), sorted(plan.folder_choices))

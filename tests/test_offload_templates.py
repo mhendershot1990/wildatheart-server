@@ -36,8 +36,8 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
     setup = make_setup(client, admin_headers)
     make_asset_types("graphics")
     override_ocf(client, setup, "01_ORIGINALS")
-    profile = {"key": "gfx", "label": "GFX", "asset_type": "graphics", "folder_template": "03_GFX"}
-    made = client.post("/api/v1/path-profiles", json=profile, headers=setup.producer)
+    path_template = {"key": "gfx", "label": "GFX", "asset_type": "graphics", "folder": "03_GFX"}
+    made = client.post("/api/v1/path-templates", json=path_template, headers=setup.producer)
     assert made.status_code == 201, made.text
     return setup
 

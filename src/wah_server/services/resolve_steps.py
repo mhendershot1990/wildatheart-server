@@ -8,11 +8,10 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import JobRecipe, Project, ProjectDay, StepStatus, StepType
 from wah_server.paths import UnsafePathError
-from wah_server.services.project_variables import day_values, project_values
+from wah_server.services.project_variables import day_values, project_values, today
 from wah_server.services.render_presets import get_active_preset
 from wah_server.templates import fill
 
@@ -46,10 +45,8 @@ def job_steps(db: Session, recipe: JobRecipe, context: StepContext) -> list[dict
 
 
 def day_variables(db: Session, project: Project, day: ProjectDay) -> dict[str, Any]:
-    """Project and day variables; {date} is the shoot day's date when it has one."""
-    values = {**project_values(db, project), **day_values(day)}
-    values["date"] = (day.date or utcnow().date()).isoformat()
-    return values
+    """Project and day variables, and today's {date}."""
+    return {**project_values(db, project), **day_values(day), "date": today()}
 
 
 def _options(db: Session, step: dict[str, Any], context: StepContext) -> dict[str, Any]:
@@ -75,7 +72,7 @@ def _preset(db: Session, key: str) -> dict[str, Any]:
         "resolve_preset_name": preset.resolve_preset_name,
         "preset_file_sha256": preset.preset_file_sha256,
         "asset_type": preset.asset_type_key,
-        "path_profile": preset.path_profile,
+        "path_template": preset.path_template,
         "link_as_proxy": preset.link_as_proxy,
     }
 

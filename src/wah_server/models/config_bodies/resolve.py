@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, model_validator
 
-from wah_server.models.config_bodies.base import KEY, PROFILE_KEY, Body, Label
+from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Body, Label
 from wah_server.models.resolve_enums import (
     AudioMatch,
     AudioSources,
@@ -70,7 +70,7 @@ class BuildTimelineStep(Body):
     """One timeline per shoot day, laid out by timecode. A rebuild makes a new version."""
 
     type: Literal["build_timeline"]
-    name: Template = "{session}_{date}"
+    name: Template = "{session}_{day_date}"
     bin: Template = "Timelines/{session}"
 
 
@@ -118,7 +118,7 @@ class RenderPresetFields(Body):
     label: Label
     resolve_preset_name: str = Field(min_length=1, max_length=200)
     asset_type: str = Field(pattern=KEY, description="What the output is.")
-    path_profile: str = Field(pattern=PROFILE_KEY, description="Where the output goes.")
+    path_template: str = Field(pattern=PATH_TEMPLATE_KEY, description="Where the output goes.")
     link_as_proxy: bool = False
 
 
@@ -151,10 +151,10 @@ class ResolveProjectBody(Body):
     folder_path: str | None = Field(
         default=None, min_length=1, max_length=500, description="Project manager folder."
     )
-    cloud_media_profile: str | None = Field(
+    cloud_media_template: str | None = Field(
         default=None,
-        pattern=PROFILE_KEY,
-        description="Cloud only: profile whose folder is the media path on each worker.",
+        pattern=PATH_TEMPLATE_KEY,
+        description="Cloud only: path template whose folder is the media path on each worker.",
     )
     cloud_sync_mode: CloudSyncMode = CloudSyncMode.NONE
     cloud_is_collab: bool = False
@@ -173,13 +173,13 @@ def _check_local(fields: ResolveProjectBody) -> None:
         raise ValueError("a local Resolve project needs db_type and db_name")
     if fields.db_type is ResolveDbType.POSTGRESQL and fields.db_ip is None:
         raise ValueError("a PostgreSQL project library needs db_ip")
-    if fields.cloud_media_profile is not None:
-        raise ValueError("cloud_media_profile is for cloud projects only")
+    if fields.cloud_media_template is not None:
+        raise ValueError("cloud_media_template is for cloud projects only")
 
 
 def _check_cloud(fields: ResolveProjectBody) -> None:
-    if fields.cloud_media_profile is None:
-        raise ValueError("a cloud Resolve project needs cloud_media_profile")
+    if fields.cloud_media_template is None:
+        raise ValueError("a cloud Resolve project needs cloud_media_template")
     local = [name for name in LOCAL_ONLY if getattr(fields, name) is not None]
     if local:
         raise ValueError(f"{', '.join(local)}: local projects only")

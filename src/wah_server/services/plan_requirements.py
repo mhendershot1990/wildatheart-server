@@ -34,7 +34,9 @@ def describe_missing(
 def describe_choices(plan: Plan) -> list[FolderNeeded]:
     """The asset types whose folder the user has to choose."""
     return [
-        FolderNeeded(asset_type=key, profiles=choice.profiles, paths=sorted(choice.paths))
+        FolderNeeded(
+            asset_type=key, path_templates=choice.path_templates, paths=sorted(choice.paths)
+        )
         for key, choice in sorted(plan.folder_choices.items())
     ]
 
@@ -72,7 +74,7 @@ def _refuse_missing(db: Session, project: Project, missing: dict[str, Missing]) 
         f"The copy plan needs: {', '.join(m.label for m in described)}.",
         {
             "missing": names,
-            "profiles": sorted({p for m in described for p in m.profiles}),
+            "path_templates": sorted({p for m in described for p in m.path_templates}),
             "variables": [m.model_dump() for m in described],
         },
     )
@@ -85,16 +87,23 @@ def _describe(
     missing: Missing,
 ) -> MissingVariable:
     key = name.split(".", maxsplit=1)[0]
-    profiles, paths = sorted(missing.profiles), sorted(missing.paths)
+    path_templates, paths = sorted(missing.path_templates), sorted(missing.paths)
     if name in LABELS:
         source, label = LABELS[name]
         options = _record_options(project, name)
         return MissingVariable(
-            name=name, label=label, source=source, options=options, profiles=profiles, paths=paths
+            name=name,
+            label=label,
+            source=source,
+            options=options,
+            path_templates=path_templates,
+            paths=paths,
         )
     if key in fields:
         return _field_variable(name, fields[key], missing)
-    return MissingVariable(name=name, label=name, source="other", profiles=profiles, paths=paths)
+    return MissingVariable(
+        name=name, label=name, source="other", path_templates=path_templates, paths=paths
+    )
 
 
 def _record_options(project: Project, name: str) -> list[VariableOption] | None:
@@ -131,6 +140,6 @@ def _field_variable(name: str, field: ProjectField, missing: Missing) -> Missing
         source="project_field",
         field=field.key,
         options=options,
-        profiles=sorted(missing.profiles),
+        path_templates=sorted(missing.path_templates),
         paths=sorted(missing.paths),
     )

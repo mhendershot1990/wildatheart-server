@@ -11,6 +11,7 @@ from dataclasses import replace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from wah_server.auth.principal import Principal
 from wah_server.errors import AppError
 from wah_server.models import Offload, OffloadStatus, Project
 from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
@@ -30,15 +31,20 @@ from wah_server.services.plan_summary import (
     untagged_paths,
 )
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
+from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import read_manifest
 
 
-def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> PlanPreview:
+def preview_plan(
+    db: Session, principal: Principal, project_uuid: str, data: PlanPreviewRequest
+) -> PlanPreview:
     """The plan a manifest would get with these values, and the values it still needs."""
     project = get_by_uuid(db, Project, project_uuid)
     offload = _registering_offload(db, project, data.offload)
     sizes = _manifest_sizes(db, offload, data)
-    inputs = _inputs(db, project, offload, data)
+    user = username(db, principal)
+    base = offload_inputs(offload, user) if offload else PlanInputs(None, None, None, user)
+    inputs = _inputs(db, project, base, data)
     ensure_known(inputs.excluded, sizes)
     ensure_known_paths(inputs.tags, sizes)
     ensure_usable(db, project, inputs.layout, inputs.tags)
@@ -87,10 +93,9 @@ def _manifest_sizes(
 
 
 def _inputs(
-    db: Session, project: Project, offload: Offload | None, data: PlanPreviewRequest
+    db: Session, project: Project, base: PlanInputs, data: PlanPreviewRequest
 ) -> PlanInputs:
     """The offload's own values (if any), with whatever the request proposes instead."""
-    base = offload_inputs(offload) if offload else PlanInputs(None, None, None)
     sent = data.model_fields_set
     changes = _template_changes(db, project, data)
     if "roll_name" in sent:

@@ -31,7 +31,7 @@ def folder_summary(plan: Plan, sizes: dict[str, int]) -> list[PlanFolder]:
         key = (
             ACTIONS[decision.state],
             file.asset_type.key if file.asset_type else None,
-            decision.profile.key if decision.profile else None,
+            decision.path_template.key if decision.path_template else None,
             decision.source,
             decision.folder,
         )
@@ -41,7 +41,7 @@ def folder_summary(plan: Plan, sizes: dict[str, int]) -> list[PlanFolder]:
         PlanFolder(
             action=key[0],
             asset_type=key[1],
-            profile=key[2],
+            path_template=key[2],
             source=key[3],
             target_folder=key[4],
             file_count=files[key],
