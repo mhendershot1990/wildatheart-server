@@ -4,7 +4,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Principal
@@ -14,11 +14,9 @@ from wah_server.models import (
     AssetFile,
     CardFormat,
     CardStatus,
-    ManifestLine,
     Offload,
     OffloadStatus,
     PlanState,
-    UploadPage,
 )
 from wah_server.schemas.offloads import PAGE_LINES, ManifestCommit, PlanLine, PlanPage
 from wah_server.services import audit
@@ -27,12 +25,17 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import PlanInputs, build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.media_writer import write_plan
-from wah_server.services.offload_register import get_registering
-from wah_server.services.offload_reopen import MANIFEST
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_overrides import ensure_known_paths, ensure_usable
 from wah_server.services.plan_requirements import refuse_missing
 from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
+from wah_server.services.staged_manifest import (
+    ManifestLine,
+    count_pages,
+    discard_manifest,
+    get_registering,
+    read_manifest,
+)
 
 
 @dataclass(frozen=True)
@@ -49,11 +52,8 @@ def commit_manifest(
 ) -> Committed:
     """Group the staged manifest into clips, build the copy plan and register every file."""
     offload = get_registering(db, uuid)
-    _check_totals(db, offload, data)
-    manifest = {
-        line.path: line
-        for line in db.scalars(select(ManifestLine).where(ManifestLine.offload_id == offload.id))
-    }
+    manifest = read_manifest(db, offload)
+    _check_totals(db, offload, manifest, data)
     ensure_known(offload.excluded_paths, manifest)
     ensure_known_paths(offload.profile_overrides, manifest)
     ensure_usable(db, offload.project, offload.layout, offload.profile_overrides)
@@ -63,7 +63,7 @@ def commit_manifest(
     refuse_missing(db, offload.project, plan.missing)
     refuse_conflicts(db, offload.project_id, offload.id, plan)
     written = write_plan(db, offload, plan, manifest, grouping.loose)
-    db.execute(delete(ManifestLine).where(ManifestLine.offload_id == offload.id))
+    discard_manifest(db, offload)
     offload.planned_file_count = written.planned_files
     offload.planned_bytes = written.planned_bytes
     offload.status = OffloadStatus.PENDING
@@ -128,18 +128,12 @@ def _plan_line(media: AssetFile) -> PlanLine:
     )
 
 
-def _check_totals(db: Session, offload: Offload, data: ManifestCommit) -> None:
+def _check_totals(
+    db: Session, offload: Offload, manifest: dict[str, ManifestLine], data: ManifestCommit
+) -> None:
     """The staged manifest must be exactly what the launcher says it sent."""
-    pages = db.scalar(
-        select(func.count()).where(
-            UploadPage.offload_id == offload.id, UploadPage.stream == MANIFEST
-        )
-    )
-    files, size = db.execute(
-        select(func.count(), func.coalesce(func.sum(ManifestLine.size_bytes), 0)).where(
-            ManifestLine.offload_id == offload.id
-        )
-    ).one()
+    pages, files = count_pages(db, offload), len(manifest)
+    size = sum(line.size_bytes for line in manifest.values())
     if (pages, files, size) != (data.pages, data.file_count, data.bytes):
         raise AppError(
             422,

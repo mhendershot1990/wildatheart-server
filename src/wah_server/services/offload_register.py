@@ -1,24 +1,21 @@
-"""Registering an offload: start it, then receive the card manifest in pages (dev-docs/03 §2)."""
+"""Registering an offload: the card, its camera and day, its destinations (dev-docs/03 §2)."""
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor, Principal
 from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
-    ManifestLine,
     Offload,
     OffloadDestination,
-    OffloadStatus,
     Project,
-    UploadPage,
     Workstation,
 )
-from wah_server.schemas.offloads import DestinationRequest, ManifestPage, OffloadStart
+from wah_server.schemas.offloads import DestinationRequest, OffloadStart
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
-from wah_server.services.offload_reopen import MANIFEST, reopen
+from wah_server.services.offload_reopen import reopen
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_overrides import ensure_usable
 from wah_server.services.project_guard import ensure_active
@@ -85,59 +82,6 @@ def _add_destinations(
     for request in requests:
         db.add(_destination(offload, nas_mount, request))
     db.flush()
-
-
-def add_manifest_page(db: Session, uuid: str, page: ManifestPage) -> int:
-    """Stage one page of manifest lines; a page sent twice is ignored. Returns lines staged."""
-    offload = get_registering(db, uuid)
-    if not record_page(db, offload, MANIFEST, page.page, len(page.lines)):
-        return staged_count(db, offload)
-    _ensure_new_paths(db, offload, [entry.path for entry in page.lines])
-    for entry in page.lines:
-        line = ManifestLine(
-            offload_id=offload.id, path=entry.path, size_bytes=entry.size, mtime=entry.mtime
-        )
-        db.add(line)
-    db.flush()
-    return staged_count(db, offload)
-
-
-def _ensure_new_paths(db: Session, offload: Offload, paths: list[str]) -> None:
-    repeated = len(set(paths)) != len(paths)
-    if not repeated:
-        clash = select(ManifestLine.path).where(
-            ManifestLine.offload_id == offload.id, ManifestLine.path.in_(paths)
-        )
-        repeated = db.scalar(clash.limit(1)) is not None
-    if repeated:
-        raise AppError(422, "duplicate_manifest_path", "A file appears twice in the manifest.")
-
-
-def get_registering(db: Session, uuid: str) -> Offload:
-    """The offload, which must still be accepting manifest pages."""
-    offload = get_by_uuid(db, Offload, uuid)
-    if offload.status is not OffloadStatus.REGISTERING:
-        raise AppError(409, "offload_already_committed", "This offload's manifest is complete.")
-    return offload
-
-
-def staged_count(db: Session, offload: Offload) -> int:
-    return db.scalar(select(func.count()).where(ManifestLine.offload_id == offload.id)) or 0
-
-
-def record_page(db: Session, offload: Offload, stream: str, page: int, lines: int) -> bool:
-    """Remember that a page arrived; False if it already had (an idempotent resend)."""
-    seen = db.scalar(
-        select(UploadPage.id).where(
-            UploadPage.offload_id == offload.id,
-            UploadPage.stream == stream,
-            UploadPage.page == page,
-        )
-    )
-    if seen is not None:
-        return False
-    db.add(UploadPage(offload_id=offload.id, stream=stream, page=page, line_count=lines))
-    return True
 
 
 def _workstation(db: Session, actor: Actor) -> Workstation:

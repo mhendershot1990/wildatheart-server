@@ -12,9 +12,9 @@ from wah_server.models import AssetFile, Offload, OffloadLayout
 from wah_server.schemas.offloads import OffloadUpdate
 from wah_server.schemas.rolls import RollUpdate
 from wah_server.services import audit, rolls
-from wah_server.services.offload_register import get_registering
 from wah_server.services.plan_overrides import ensure_usable
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.staged_manifest import get_registering
 
 AUDITED = ["name", "camera_uuid", "shoot_day_uuid", "layout", "as_is_folder"]
 ROLL_KEYS = ("camera_uuid", "shoot_day_uuid")

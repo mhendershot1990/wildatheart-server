@@ -7,7 +7,7 @@ from sqlalchemy import select
 from tests.copyd_sim import Copyd
 from tests.offload_helpers import RED_CARD, Setup, make_setup, register
 from wah_server.db.engine import transaction
-from wah_server.models import Asset, AssetFile, Issue, TransferEvent
+from wah_server.models import Asset, AssetFile, InboxItem, InboxKind, Issue
 
 H = dict[str, str]
 
@@ -134,7 +134,7 @@ def test_unmatched_events_are_stored_for_replay(copyd: Copyd) -> None:
         == "stored_unmatched"
     )
     with transaction(write=False) as db:
-        row = db.scalars(select(TransferEvent)).one()
+        row = db.scalars(select(InboxItem).where(InboxItem.kind == InboxKind.EVENT)).one()
     assert row.process_error == "no_matching_offload"
     assert row.processed_at is None
 

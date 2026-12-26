@@ -200,6 +200,15 @@ class IssueKind(StrEnum):
     EVENT_SPOOLED_LATE = "event_spooled_late"
 
 
+class InboxKind(StrEnum):
+    """What a row of the inbox was received as (dev-docs/02 inbox)."""
+
+    MANIFEST = "manifest"
+    TRANSFER_LOG = "transfer_log"
+    CLIP_METADATA = "clip_metadata"
+    EVENT = "event"
+
+
 class Severity(StrEnum):
     ERROR = "error"
     WARNING = "warning"

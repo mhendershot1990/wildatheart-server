@@ -24,6 +24,7 @@ from wah_server.models.enums import (
     DestinationState,
     FieldType,
     FileRole,
+    InboxKind,
     IssueKind,
     MetadataSource,
     MetadataStatus,
@@ -44,9 +45,10 @@ from wah_server.models.enums import (
     WorkstationOS,
 )
 from wah_server.models.identity import AccessToken, User, Workstation
-from wah_server.models.issues import Issue, TransferEvent
+from wah_server.models.inbox import InboxItem
+from wah_server.models.issues import Issue
 from wah_server.models.media import Asset, AssetFile
-from wah_server.models.offloads import ManifestLine, Offload, OffloadDestination, UploadPage
+from wah_server.models.offloads import Offload, OffloadDestination
 from wah_server.models.projects import Project
 from wah_server.models.resolve_enums import (
     AudioMatch,
@@ -100,13 +102,14 @@ __all__ = [
     "FieldType",
     "FileRole",
     "FileTypeList",
+    "InboxItem",
+    "InboxKind",
     "Issue",
     "IssueKind",
     "JobItemRole",
     "JobItemStatus",
     "JobRecipe",
     "JobTarget",
-    "ManifestLine",
     "MetadataSource",
     "MetadataStatus",
     "Offload",
@@ -142,8 +145,6 @@ __all__ = [
     "StorageRoot",
     "SyncMode",
     "TokenKind",
-    "TransferEvent",
-    "UploadPage",
     "User",
     "WorkerKind",
     "Workstation",
