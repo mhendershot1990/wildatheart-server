@@ -4,8 +4,9 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from wah_server.models import FileRole
+from wah_server.models.media import NOT_CLIPS
 
-RULE_VERSION = 2  # 2: ARRIRAW and image sequences
+RULE_VERSION = 3  # 3: documents and Mac packages are assets of their own
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,11 @@ class ClipGroup:
     members: list[tuple[str, FileRole]] = field(default_factory=list)
 
     @property
+    def is_clip(self) -> bool:
+        """Not a document, project file or Mac package."""
+        return self.rule not in NOT_CLIPS
+
+    @property
     def role(self) -> FileRole:
         """The clip's own role: its essence/audio/still file's role."""
         for _, role in self.members:
@@ -53,8 +59,10 @@ class ClipGroup:
 @dataclass
 class Grouping:
     card_format: str
-    clips: list[ClipGroup]
-    loose: dict[str, FileRole]  # files in no clip: system files and unknown types
+    clips: list[ClipGroup]  # clips, single files and Mac packages: one asset each
+    loose: dict[str, FileRole]  # a card's own index files, and clutter
+    clutter: set[str] = field(default_factory=set)  # .DS_Store and the like, part of `loose`
+    card_roots: set[str] = field(default_factory=set)  # top folders of the card layouts found
 
 
 def parts(path: str) -> PurePosixPath:

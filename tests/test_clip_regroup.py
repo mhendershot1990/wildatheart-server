@@ -38,8 +38,8 @@ def _register_with_old_rules(client: TestClient, setup: Setup, mp: pytest.Monkey
     """Rule version 1: no ARRI rule, no sequences — every frame its own clip."""
     with mp.context() as patch:
         patch.setattr(clip_grouping.sequences, "stills_sequences", lambda _p, types: ([], set()))
-        patch.delitem(clip_grouping.RULES, CardFormat.ARRI)
-        register(client, setup, CARD)
+        patch.setitem(clip_grouping.RULES, CardFormat.ARRI, lambda _p: ([], set()))
+        register(client, setup, CARD, tags={"VFX": {"asset_type": "ocf"}})
     with transaction(write=True) as db:
         roll = db.scalars(select(Offload)).one()
         roll.card_format = CardFormat.GENERIC
@@ -75,12 +75,12 @@ def test_regroup_makes_arri_and_sequence_clips_and_keeps_edited_ones(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     roll_uuid = _register_with_old_rules(client, setup, monkeypatch)
-    assert sorted(_members())[:3] == ["Loose files", "T001", "plate_0001"]
+    assert "plate_0001" in _members()
     _edit(client, setup, "plate_0002")
 
     assert main(["clips", "regroup", "--roll", roll_uuid]) == 0
     out = capsys.readouterr().out
-    assert "A001 (arri): 8 -> 5 clips; 3 created, 6 removed, 1 metadata" in out
+    assert "A001 (arri): 12 -> 5 clips; 3 created, 10 removed, 1 metadata" in out
     assert "kept (edited or in use, would have vanished): plate_0002" in out
     members = _members()
     assert sorted(members) == ["C004C008_250110_R25P", "T001", "plate", "plate_0002", "shot"]
@@ -91,7 +91,7 @@ def test_regroup_makes_arri_and_sequence_clips_and_keeps_edited_ones(
         shot = db.scalars(select(Asset).where(Asset.name == "shot")).one()
         audit = db.scalars(select(AuditLog).where(AuditLog.action == "roll.regroup")).one()
         assert roll.card_format is CardFormat.ARRI
-        assert (shot.grouping_rule, shot.rule_version, shot.width) == ("sequence", 2, 4096)
+        assert (shot.grouping_rule, shot.rule_version, shot.width) == ("sequence", 3, 4096)
         assert (shot.first_frame, shot.last_frame, shot.frame_count) == (1, 3, 3)
         assert shot.metadata_json == SHOT_RECORD
         assert audit.after_json is not None and audit.after_json["created"] == 3

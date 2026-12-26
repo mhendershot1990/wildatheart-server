@@ -137,6 +137,7 @@ def add_clip(spec: ClipSpec) -> str:
         clip = Asset(
             project_id=offload.project_id,
             offload=offload,
+            roll=offload.name,
             asset_type=asset_type,
             name=spec.name,
             metadata_status=MetadataStatus.PENDING,

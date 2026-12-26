@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterable
 
 from wah_server.models import CardFormat, FileRole
-from wah_server.services.clip_grouping import detect_format, group_files
+from wah_server.services.clip_grouping import detect_formats, group_files
 
 ARRI = "C004R25P/C004C008_250110_R25P"
 
@@ -26,7 +26,7 @@ def test_arri_card_is_one_clip_per_frame_sequence_with_its_xml() -> None:
     paths = [*frames, f"{ARRI}/C004C008_250110_R25P.xml", ".DS_Store"]
     grouping = group_files(paths)
     assert grouping.card_format == "arri"
-    assert detect_format(paths) is CardFormat.ARRI
+    assert detect_formats(paths) == [CardFormat.ARRI]
     (clip,) = grouping.clips
     assert (clip.name, clip.rule, clip.role) == ("C004C008_250110_R25P", "arri", FileRole.ESSENCE)
     assert [p for p, _ in clip.members[:4]] == frames
@@ -45,7 +45,7 @@ def test_two_arri_clips_in_one_folder_take_only_their_own_sidecars() -> None:
     clips = _clips(paths)
     assert ("CARD/A_0001.xml", FileRole.SIDECAR) in clips["A_0001"]
     assert ("CARD/B_0002.xml", FileRole.SIDECAR) in clips["B_0002"]
-    assert group_files(paths).loose == {"CARD/notes.txt": FileRole.OTHER}
+    assert clips["notes.txt"] == [("CARD/notes.txt", FileRole.OTHER)]
 
 
 def test_frame_naming_patterns() -> None:
@@ -128,8 +128,9 @@ def test_mixed_folder_keeps_sequences_singles_and_other_files_apart() -> None:
         "reference": ("generic", FileRole.STILL),
         "take1": ("generic", FileRole.ESSENCE),
         "still": ("generic", FileRole.STILL),
+        "notes.txt": ("file", FileRole.OTHER),
     }
-    assert grouping.loose == {"MIX/notes.txt": FileRole.OTHER}
+    assert grouping.loose == {}
 
 
 def test_other_formats_are_unaffected_by_sequences() -> None:

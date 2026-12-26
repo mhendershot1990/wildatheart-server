@@ -120,7 +120,7 @@ def _asset(asset: Asset) -> dict[str, Any]:
     return {
         "uuid": asset.uuid,
         "project": asset.project_uuid,
-        "asset_type": asset.asset_type.key,
+        "asset_type": asset.asset_type_key,
         "status": asset.status.value,
     }
 

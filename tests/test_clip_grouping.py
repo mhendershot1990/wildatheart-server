@@ -1,7 +1,7 @@
 """Grouping card files into clips (dev-docs/03 Grouping files into clips)."""
 
 from wah_server.models import CardFormat, FileRole
-from wah_server.services.clip_grouping import detect_format, group_files
+from wah_server.services.clip_grouping import detect_formats, group_files
 
 
 def _clips(paths: list[str]) -> dict[str, list[tuple[str, FileRole]]]:
@@ -56,10 +56,10 @@ def test_braw_canon_and_xocn() -> None:
     assert _clips(["A001_0101.braw", "A001_0101.sidecar"]) == {
         "A001_0101": [("A001_0101.braw", FileRole.ESSENCE), ("A001_0101.sidecar", FileRole.SIDECAR)]
     }
-    assert detect_format(["CONTENTS/CLIPS001/AA0001.MXF"]) is CardFormat.CANON
-    assert detect_format(["DCIM/100CANON/A001C001.CRM"]) is CardFormat.CANON
-    assert detect_format(["XDROOT/Clip/A001C001.mxf"]) is CardFormat.SONY_XOCN
-    assert detect_format(["clip.mov"]) is CardFormat.GENERIC
+    assert detect_formats(["CONTENTS/CLIPS001/AA0001.MXF"]) == [CardFormat.CANON]
+    assert detect_formats(["DCIM/100CANON/A001C001.CRM"]) == [CardFormat.CANON]
+    assert detect_formats(["XDROOT/Clip/A001C001.mxf"]) == [CardFormat.SONY_XOCN]
+    assert detect_formats(["clip.mov"]) == []
 
 
 def test_other_formats_fall_through_to_generic() -> None:
@@ -74,9 +74,29 @@ def test_other_formats_fall_through_to_generic() -> None:
     assert grouping.card_format == "red"
     assert clips["T001"] == [("SOUND/T001.WAV", FileRole.AUDIO)]
     assert clips["IMG_0001"] == [("DCIM/IMG_0001.JPG", FileRole.STILL)]
-    assert grouping.loose == {"notes.txt": FileRole.OTHER}
+    assert clips["notes.txt"] == [("notes.txt", FileRole.OTHER)]
+    assert grouping.loose == {}
 
 
 def test_same_named_files_get_unique_clip_names() -> None:
     clips = _clips(["A/take1.mov", "B/take1.mov"])
     assert sorted(clips) == ["A/take1", "B/take1"]
+
+
+def test_a_mixed_source_uses_every_formats_rules() -> None:
+    paths = {
+        "A/A001_0001.braw",
+        "B/B001_C001_0101XX.RDC/B001_C001_0101XX_001.R3D",
+        "Edit/Show.fcpbundle/a.plist",
+        "Edit/Show.fcpbundle/b.mov",
+        "Stills/IMG_1.jpg",
+        "Stills/IMG_1.mov",
+    }
+    grouping = group_files(paths, mixed=True)
+    assert {c.name: c.rule for c in grouping.clips} == {
+        "A001_0001": "braw",
+        "B001_C001_0101XX": "red",
+        "Show.fcpbundle": "package",
+        "Stills/IMG_1.jpg": "generic",
+        "Stills/IMG_1.mov": "generic",
+    }

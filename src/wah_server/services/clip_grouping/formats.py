@@ -18,9 +18,14 @@ from wah_server.services.clip_grouping.common import (
     stem,
     under,
 )
+from wah_server.services.clip_grouping.whole import card_roots, under_root
 
 Claimed = tuple[list[ClipGroup], set[str]]  # clips, card system files
 
+FILE = "file"  # a document, project file…: an asset, but not a clip
+# Camera originals wherever they are, even outside their card's folders.
+CAMERA_EXTENSIONS = frozenset({"r3d", "braw", "crm", "ari", "arx"})
+CAMERA_RULES = frozenset({"red", "sony_xavc", "sony_xocn", "canon", "braw", "arri"})
 SONY_SYSTEM_FOLDERS = ("PRIVATE/M4ROOT/THMBNL", "PRIVATE/M4ROOT/SUB", "PRIVATE/M4ROOT/GENERAL")
 
 
@@ -68,7 +73,8 @@ def canon(paths: set[str]) -> Claimed:
 
     clips, _ = _per_file(paths, "canon", is_essence, {"xml", "cpf"})
     claimed = {p for c in clips for p, _ in c.members}
-    system = {p for p in paths - claimed if under(p, "CONTENTS")}
+    roots = {r for r in card_roots(paths) if r.lower().endswith("contents")}
+    system = {p for p in paths - claimed if under_root(p, roots)}
     return clips, system
 
 
@@ -78,11 +84,11 @@ def braw(paths: set[str]) -> Claimed:
 
 
 def generic(paths: set[str], types: FileTypes = DEFAULT_TYPES) -> Claimed:
-    """One clip per video, audio or still file; everything else stays loose."""
+    """One clip per video, audio or still file, and per camera file its own rule didn't claim."""
     clips = []
     for path in sorted(paths):
         kind = ext(path)
-        if kind in types.video:
+        if kind in types.video or kind in CAMERA_EXTENSIONS:
             role = FileRole.ESSENCE
         elif kind in types.audio:
             role = FileRole.AUDIO
@@ -92,6 +98,19 @@ def generic(paths: set[str], types: FileTypes = DEFAULT_TYPES) -> Claimed:
             continue
         clips.append(ClipGroup(name=stem(path), rule="generic", members=[(path, role)]))
     return clips, set()
+
+
+def single_files(paths: set[str]) -> list[ClipGroup]:
+    """One group per remaining file, named with its extension."""
+    return [
+        ClipGroup(name=parts(path).name, rule=FILE, members=[(path, FileRole.OTHER)])
+        for path in sorted(paths)
+    ]
+
+
+def is_camera_clip(clip: ClipGroup) -> bool:
+    """Shot by a camera whose format the server knows."""
+    return clip.rule in CAMERA_RULES or ext(clip.members[0][0]) in CAMERA_EXTENSIONS
 
 
 def _per_file(

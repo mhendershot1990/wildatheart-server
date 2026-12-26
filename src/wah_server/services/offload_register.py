@@ -17,7 +17,7 @@ from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
 from wah_server.services.offload_reopen import reopen
 from wah_server.services.pick_lists import CAMERAS, DAYS
-from wah_server.services.plan_overrides import ensure_usable
+from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.roll_names import derived_roll_name
 from wah_server.services.shoot_columns import camera_columns, day_columns, put_on_card
@@ -32,7 +32,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     name = data.roll_name or derived_roll_name(
         db, project, data.volume_name, data.volume_uuid, data.source_root
     )
-    ensure_usable(db, project, data.layout, data.profile_overrides)
+    ensure_usable(db, project, data.layout, data.tags)
     offload = _card(db, project, station, name, data)
     offload.workstation_id = station.id
     offload.started_by_user_id = principal.actor.user_id
@@ -46,7 +46,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
         "layout": data.layout.value,
         "files": data.file_count,
         "bytes": data.bytes,
-        "overrides": len(data.profile_overrides),
+        "tags": len(data.tags),
     }
     audit.record(db, principal.actor, "offload.start", offload, audit.Change(after=after))
     return offload
@@ -60,7 +60,7 @@ def _apply_request(offload: Offload, data: OffloadStart) -> None:
     offload.layout = data.layout
     offload.as_is_folder = data.as_is_folder
     offload.excluded_paths = data.exclude
-    offload.profile_overrides = data.profile_overrides
+    offload.tags = stored(data.tags)
 
 
 def _assign(db: Session, offload: Offload, data: OffloadStart) -> None:

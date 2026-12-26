@@ -23,8 +23,10 @@ from wah_server.models.projects import Project
 from wah_server.models.shoot import ShootMixin
 from wah_server.models.storage import StorageRoot
 
-# The grouping_rule of the one asset per card that holds the files belonging to no clip.
+# The grouping_rule of the one asset per card that holds its own index files.
 LOOSE = "loose"
+# Grouping rules of assets that aren't clips: documents, project files, Mac packages.
+NOT_CLIPS = (LOOSE, "file", "package")
 
 
 class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Base):
@@ -44,7 +46,8 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     )
 
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
-    asset_type_id: Mapped[int] = mapped_column(
+    # Null only for something skipped that nobody tagged.
+    asset_type_id: Mapped[int | None] = mapped_column(
         ForeignKey("asset_types.id", ondelete="RESTRICT"), index=True
     )
     name: Mapped[str] = mapped_column(String(300))
@@ -57,6 +60,7 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     offload_id: Mapped[int | None] = mapped_column(ForeignKey("offloads.id", ondelete="RESTRICT"))
     grouping_rule: Mapped[str | None] = mapped_column(String(32))
     rule_version: Mapped[int | None]
+    roll: Mapped[str | None] = mapped_column(String(64))  # the card's, or its folder's
 
     codec: Mapped[str | None] = mapped_column(String(64))
     container: Mapped[str | None] = mapped_column(String(64))
@@ -106,7 +110,7 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
     written_at: Mapped[datetime | None]
 
     project: Mapped[Project] = relationship(lazy="joined")
-    asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    asset_type: Mapped[AssetType | None] = relationship(lazy="joined")
     offload: Mapped[Offload | None] = relationship(lazy="joined")
     path_profile: Mapped[PathProfile | None] = relationship(
         lazy="joined", foreign_keys=[path_profile_id]
@@ -127,8 +131,8 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
         return self.project.uuid
 
     @property
-    def asset_type_key(self) -> str:
-        return self.asset_type.key
+    def asset_type_key(self) -> str | None:
+        return self.asset_type.key if self.asset_type else None
 
     @property
     def path_profile_key(self) -> str | None:
@@ -140,8 +144,8 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
 
     @property
     def roll_name(self) -> str:
-        """The card it came from (empty for tool outputs)."""
-        return self.offload.name if self.offload else ""
+        """{roll} in paths (empty for tool outputs)."""
+        return self.roll or ""
 
     @property
     def source_uuid(self) -> str | None:
@@ -149,8 +153,8 @@ class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Ba
 
 
 def is_clip() -> ColumnElement[bool]:
-    """Assets that are clips: tool outputs have no grouping rule, loose files have `loose`."""
-    return Asset.grouping_rule != LOOSE
+    """Assets that are clips (tool outputs have no grouping rule)."""
+    return Asset.grouping_rule.not_in(NOT_CLIPS)
 
 
 class AssetFile(IdMixin, TimestampMixin, Base):
@@ -179,7 +183,7 @@ class AssetFile(IdMixin, TimestampMixin, Base):
 
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"), index=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
-    asset_type_id: Mapped[int] = mapped_column(
+    asset_type_id: Mapped[int | None] = mapped_column(
         ForeignKey("asset_types.id", ondelete="RESTRICT"), index=True
     )
     filename: Mapped[str] = mapped_column(String(300))
@@ -218,13 +222,13 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     verified_at: Mapped[datetime | None]
 
     asset: Mapped[Asset] = relationship(foreign_keys=[asset_id])
-    asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    asset_type: Mapped[AssetType | None] = relationship(lazy="joined")
     storage_root: Mapped[StorageRoot | None] = relationship(lazy="joined")
     offload_destination: Mapped[OffloadDestination | None] = relationship()
 
     @property
-    def asset_type_key(self) -> str:
-        return self.asset_type.key
+    def asset_type_key(self) -> str | None:
+        return self.asset_type.key if self.asset_type else None
 
     @property
     def destination(self) -> str | None:

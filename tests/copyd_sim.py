@@ -89,9 +89,9 @@ class Copyd:
         planned = [p for p, line in plan.items() if line["action"] == "copy" and p not in skip]
         lines = [header]
         for path in [*planned, *extra]:
-            folder = plan.get(path, {}).get("target_folder") or "Footage"
+            target = plan.get(path, {}).get("target") or f"Footage/{path}"
             size = (size_of or {}).get(path, self._size(path))
-            lines.append(self._file_line(path, f"{folder}/{path}", size, failed_labels))
+            lines.append(self._file_line(path, target, size, failed_labels))
         lines.append({"summary": {"files": len(lines) - 1}})
         return lines
 

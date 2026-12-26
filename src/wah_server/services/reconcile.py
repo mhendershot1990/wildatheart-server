@@ -17,7 +17,6 @@ from wah_server.models import (
     PlanState,
     Severity,
 )
-from wah_server.services.asset_types import get_active_type
 from wah_server.services.card_assets import put_loose
 from wah_server.services.issues import IssueSpec, raise_issue
 
@@ -161,7 +160,6 @@ def _unexpected(db: Session, offload: Offload, line: dict[str, Any]) -> AssetFil
         filename=name,
         extension=name.rsplit(".", 1)[-1].lower() if "." in name else "",
         role=FileRole.OTHER,
-        asset_type=get_active_type(db, "ocf"),
         plan_state=PlanState.NOT_PLANNED,
         size_bytes=int(line.get("size") or 0),
         copy_status=CopyStatus.UNEXPECTED,

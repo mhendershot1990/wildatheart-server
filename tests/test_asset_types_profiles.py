@@ -31,7 +31,7 @@ def _keys(rows: list[dict]) -> list[str]:
 
 def test_seeded_types_and_system_protection(client: TestClient, producer: H, viewer: H) -> None:
     rows = client.get("/api/v1/asset-types", headers=viewer).json()
-    assert _keys(rows) == ["card_extras", "edit", "ocf", "proxy"], "the built-in three and edit"
+    assert _keys(rows) == ["card_extras", "edit", "ocf", "ocf_sidecar", "proxy"]
     ocf = next(r for r in rows if r["key"] == "ocf")
     assert ocf["is_system"] is True
 

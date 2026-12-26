@@ -8,10 +8,11 @@ from wah_server.models.enums import OffloadLayout, PlanAction, PlanSource, PlanS
 from wah_server.schemas.offloads import MAX_EXCLUDED, AsIsFolder, ManifestEntry
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
+from wah_server.schemas.tags import Tags
 from wah_server.schemas.users import Strict
 
 PREVIEW_LINES = 20_000
-Source = Literal["roll", "camera", "shoot_day", "project_field", "other"]
+Source = Literal["roll", "camera", "shoot_day", "lang", "project_field", "other"]
 
 
 class PlanPreviewRequest(Strict):
@@ -26,10 +27,8 @@ class PlanPreviewRequest(Strict):
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
     exclude: list[RelativePath] | None = Field(default=None, max_length=MAX_EXCLUDED)
-    profile_overrides: dict[RelativePath, str] | None = Field(
-        default=None,
-        max_length=MAX_EXCLUDED,
-        description="Replaces the offload's overrides (see ProfileOverrides); {} clears them.",
+    tags: Tags | None = Field(
+        default=None, description="Replaces the offload's tags; {} clears them."
     )
 
     @model_validator(mode="after")
@@ -49,26 +48,33 @@ class MissingVariable(BaseModel):
     label: str
     source: Source
     profiles: list[str]  # path profiles that need it
+    paths: list[str]  # the tagged or source folders it is for; empty: the whole card
     field: str | None = None  # the project field's key, for source project_field
     options: list[VariableOption] | None = None  # null: free text, or edit the record
 
 
-class PlanOverride(BaseModel):
-    """What one `profile_overrides` entry did: the clips it governs and where they go."""
+class PlanTag(BaseModel):
+    """What one tagged path covers (a longer tagged path inside it counts its own files)."""
 
     path: str
-    profile: str
-    target_folder: str | None  # null: a value the profile needs is missing
-    clip_count: int
+    target_folders: list[str]
     file_count: int
     bytes: int
 
 
+class FolderNeeded(BaseModel):
+    """An asset type with no folder of its own, or several: set `folder` on the tags."""
+
+    asset_type: str
+    profiles: list[str]  # to choose from
+    paths: list[str]  # the tagged or source folders it is for
+
+
 class PlanFolder(BaseModel):
     action: PlanAction
-    asset_type: str
+    asset_type: str | None  # null: untagged
     profile: str | None
-    source: PlanSource  # who chose the profile: an override, a copy rule, or the default
+    source: PlanSource | None  # what gave the asset type; null: untagged
     target_folder: str | None  # null: not copied, or a value it needs is missing
     file_count: int
     bytes: int
@@ -83,7 +89,9 @@ class PlanPreview(BaseModel):
     bytes: int
     files_by_plan_state: dict[PlanState, int]
     folders: list[PlanFolder]
-    overrides: list[PlanOverride]  # entries that govern at least one clip, by path
+    tags: list[PlanTag]  # tagged paths that cover something, by path
+    untagged: list[str]  # files, or whole folders, that need a tag or have to be skipped
+    folders_needed: list[FolderNeeded]
     missing_variables: list[MissingVariable]
-    conflicts: list[str]  # planned targets already used by another roll's files (max 20)
-    ready: bool  # nothing missing and no conflicts: the commit would succeed
+    conflicts: list[str]  # targets another file of the plan or project has too (max 20)
+    ready: bool  # none of the four above: the commit would succeed

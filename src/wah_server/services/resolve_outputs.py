@@ -58,7 +58,7 @@ def reserve_render(
     asset, absolute = _asset(db, principal, render, resolved, request.ext)
     _describe(db, asset, render)
     file = output_file(asset)
-    file.asset_type_id = asset.asset_type.id
+    file.asset_type = asset.asset_type
     db.flush()
     return OutputOut(
         asset_uuid=asset.uuid,

@@ -85,11 +85,11 @@ class PlanAction(StrEnum):
 
 
 class PlanSource(StrEnum):
-    """Who chose a plan row's profile: the user's override, a copy rule, or the built-in default."""
+    """What gave a file its asset type: the user's tag, a copy rule, or the camera's format."""
 
-    OVERRIDE = "override"
+    TAG = "tag"
     RULE = "rule"
-    DEFAULT = "default"
+    AUTOMATIC = "automatic"
 
 
 class PlanState(StrEnum):
@@ -156,6 +156,7 @@ class OffloadLayout(StrEnum):
     """Where an offload copies to (dev-docs/03 Copy plans)."""
 
     RULES = "rules"  # copy rules and their path profiles decide each clip's folder
+    SORT = "sort"  # each asset type's folder, without the source's subfolders
     AS_IS = "as_is"  # the source's own structure, under the project root (or a folder in it)
 
 

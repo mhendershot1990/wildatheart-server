@@ -57,6 +57,8 @@ def asset_status(files: list[FileState]) -> AssetStatus:
     if {plan for _, plan, _ in files} == {PlanState.NOT_PLANNED}:
         return AssetStatus.NOT_PLANNED
     essence = {status for role, _, status in files if role in ESSENCE_ROLES}
+    if not {role for role, _, _ in files} & ESSENCE_ROLES:  # a document or Mac package
+        essence = {status for role, _, status in files if role is not FileRole.SYSTEM}
     statuses = [status for _, plan, status in files if plan is not PlanState.NOT_PLANNED]
     return _problem(essence) or _progress(statuses)
 

@@ -17,20 +17,26 @@ from wah_server.models import (
     Asset,
     AssetFile,
     CardFormat,
+    FileRole,
     Issue,
     MetadataSource,
     Offload,
+    OffloadLayout,
     ResolveJobItem,
 )
+from wah_server.models.assets import OCF_SIDECAR
 from wah_server.models.media import LOOSE
 from wah_server.services import audit
-from wah_server.services.card_assets import clips_by_name, put_clip, put_loose
+from wah_server.services.asset_types import get_active_type
+from wah_server.services.card_assets import assets_by_name, put_clip, put_loose
 from wah_server.services.clip_grouping import RULE_VERSION, Grouping, group_files
 from wah_server.services.clip_metadata import rematch_records
 from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_assets
 from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_status import recompute_card
+from wah_server.services.path_profiles import OCF
+from wah_server.services.shoot_columns import shoot_columns
 from wah_server.services.verified_copies import follow_sources
 
 BATCH = 1000
@@ -54,14 +60,15 @@ def regroup_roll(db: Session, actor: Actor, roll_uuid: str) -> Regrouped:
     """Re-run clip grouping over the roll's card files; idempotent."""
     offload = get_by_uuid(db, Offload, roll_uuid)
     files = _card_files(db, offload)
-    old = clips_by_name(db, offload)
+    old = assets_by_name(db, offload)
     types = load_file_types(db)
-    grouping = group_files(sorted(files), types)
+    mixed = offload.layout is not OffloadLayout.RULES
+    grouping = group_files(files, types, mixed=mixed)
     kept = _kept(db, [c for name, c in old.items() if name not in _names(grouping)])
     if kept:
         kept_ids = {c.id for c in kept}
         held = {path for path, (asset_id, _) in files.items() if asset_id in kept_ids}
-        grouping = group_files(sorted(set(files) - held), types)
+        grouping = group_files(set(files) - held, types, mixed=mixed)
     result = Regrouped(offload.name, grouping.card_format, len(old), 0)
     result.kept = sorted(c.name for c in kept)
     clip_at = _attach(db, offload, grouping, old, files)
@@ -81,7 +88,7 @@ def regroup_roll(db: Session, actor: Actor, roll_uuid: str) -> Regrouped:
     return result
 
 
-def _card_files(db: Session, offload: Offload) -> dict[str, tuple[int, int]]:
+def _card_files(db: Session, offload: Offload) -> dict[str, tuple[int, int | None]]:
     """Each card path's asset and asset type."""
     rows = db.execute(
         select(AssetFile.card_relative_path, AssetFile.asset_id, AssetFile.asset_type_id).where(
@@ -115,25 +122,41 @@ def _attach(
     offload: Offload,
     grouping: Grouping,
     old: dict[str, Asset],
-    files: dict[str, tuple[int, int]],
+    files: dict[str, tuple[int, int | None]],
 ) -> dict[str, Asset]:
     """Find or create each grouped clip and point its files (and the loose files) at it.
     Returns the clip each grouped path now belongs to."""
     clip_at: dict[str, Asset] = {}
     rows: list[dict[str, Any]] = []
+    ocf, sidecar = (get_active_type(db, key).id for key in (OCF, OCF_SIDECAR))
     for group in grouping.clips:
-        _, type_id = files[group.members[0][0]]
-        clip = put_clip(db, offload, old, group, type_id)
+        lead = next((p for p, role in group.members if role is not FileRole.SIDECAR), None)
+        asset_id, type_id = files[lead or group.members[0][0]]
+        clip = put_clip(db, offload, old, group)
+        if group.name not in old:
+            _take_details(clip, db.get_one(Asset, asset_id))
+        clip.asset_type_id = type_id
         db.flush()
         clip_at |= dict.fromkeys((p for p, _ in group.members), clip)
-        rows += [{"_path": p, "asset_id": clip.id, "role": role} for p, role in group.members]
+        for path, role in group.members:
+            beside_ocf = role is FileRole.SIDECAR and type_id == ocf
+            rows.append(_row(path, role, clip.id, sidecar if beside_ocf else type_id))
     if grouping.loose:
         loose_id = put_loose(db, offload).id
-        rows += [
-            {"_path": p, "asset_id": loose_id, "role": role} for p, role in grouping.loose.items()
-        ]
+        rows += [_row(p, role, loose_id, files[p][1]) for p, role in grouping.loose.items()]
     _update_files(db, offload, rows)
     return clip_at
+
+
+def _row(path: str, role: FileRole, asset_id: int, type_id: int | None) -> dict[str, Any]:
+    return {"_path": path, "asset_id": asset_id, "role": role, "asset_type_id": type_id}
+
+
+def _take_details(clip: Asset, before: Asset) -> None:
+    """A new clip was shot like the asset its main file came from."""
+    clip.roll = before.roll
+    for name, value in shoot_columns(before).items():
+        setattr(clip, name, value)
 
 
 def _update_files(db: Session, offload: Offload, rows: list[dict[str, Any]]) -> None:
@@ -142,7 +165,7 @@ def _update_files(db: Session, offload: Offload, rows: list[dict[str, Any]]) -> 
         .where(
             AssetFile.offload_id == offload.id, AssetFile.card_relative_path == bindparam("_path")
         )
-        .values(asset_id=bindparam("asset_id"), role=bindparam("role"))
+        .values({name: bindparam(name) for name in ("asset_id", "role", "asset_type_id")})
         .execution_options(synchronize_session=False)
     )
     for start in range(0, len(rows), BATCH):

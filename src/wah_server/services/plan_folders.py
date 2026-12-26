@@ -5,6 +5,7 @@ field…) isn't an error here: the name is collected in `missing`, so a preview 
 missing value at once and the commit can refuse with all of them.
 """
 
+from dataclasses import dataclass, field
 from datetime import UTC
 from typing import Any
 
@@ -18,41 +19,62 @@ from wah_server.services.project_variables import check_used, day_values, projec
 from wah_server.templates import fill, template_fields
 
 
-def offload_values(
-    db: Session,
-    project: Project,
-    roll_name: str | None,
-    camera: Camera | None,
-    day: ProjectDay | None,
-) -> dict[str, Any]:
-    """What an offload knows: the project's variables, the shoot day, camera and roll."""
-    values: dict[str, Any] = {
-        **project_values(db, project),
-        **day_values(day),
-        "date": utcnow().astimezone(UTC).date().isoformat(),
-    }
-    if roll_name:
-        values["roll"] = roll_name
-    if camera is not None:
-        values["camera"] = camera.label
-    return values
+@dataclass(frozen=True)
+class ShotWith:
+    """What fills a folder template besides the project: from a tag, else from the card."""
+
+    roll: str | None
+    camera: Camera | None
+    day: ProjectDay | None
+    lang: str | None = None
+
+    @property
+    def key(self) -> tuple[str | None, ...]:
+        camera = self.camera.uuid if self.camera else None
+        return (self.roll, camera, self.day.uuid if self.day else None, self.lang)
+
+    def values(self) -> dict[str, Any]:
+        named = {
+            "roll": self.roll,
+            "camera": self.camera.label if self.camera else None,
+            "lang": self.lang,
+        }
+        return day_values(self.day) | {name: value for name, value in named.items() if value}
+
+
+@dataclass
+class Missing:
+    """A value the plan needs: the profiles needing it, and the source folders it's for."""
+
+    profiles: set[str] = field(default_factory=set)
+    paths: set[str] = field(default_factory=set)
 
 
 class FolderResolver:
-    """Fills each profile's folder template once per plan; records what's missing."""
+    """Fills each profile's folder once per set of values; records what's missing."""
 
-    def __init__(self, project: Project, values: dict[str, Any]) -> None:
-        self.values = values
+    def __init__(self, db: Session, project: Project) -> None:
+        today = utcnow().astimezone(UTC).date().isoformat()
+        self.values = {**project_values(db, project), "date": today}
         self.storage_root_key = project.storage_root_key
-        self.cache: dict[int, str | None] = {}
-        self.missing: dict[str, set[str]] = {}  # variable → keys of the profiles needing it
+        self.cache: dict[tuple[object, ...], str | set[str]] = {}
+        self.missing: dict[str, Missing] = {}
 
-    def resolve(self, profile: PathProfile) -> str | None:
-        """The profile's folder, or None if a value it needs is missing."""
-        if profile.id not in self.cache:
+    def resolve(self, profile: PathProfile, shot: ShotWith, where: str | None) -> str | None:
+        """The profile's folder, or None if a value is missing (noted for `where`)."""
+        key = (profile.id, *shot.key)
+        if key not in self.cache:
             self._ensure_offloadable(profile)
-            self.cache[profile.id] = self._fill(profile)
-        return self.cache[profile.id]
+            self.cache[key] = self._fill(profile, {**self.values, **shot.values()})
+        found = self.cache[key]
+        if isinstance(found, str):
+            return found
+        for name in found:
+            missing = self.missing.setdefault(name, Missing())
+            missing.profiles.add(profile.key)
+            if where is not None:
+                missing.paths.add(where)
+        return None
 
     def _ensure_offloadable(self, profile: PathProfile) -> None:
         # An offload copies into one place: the project folder on the project's root.
@@ -69,14 +91,13 @@ class FolderResolver:
             {"profile": profile.key},
         )
 
-    def _fill(self, profile: PathProfile) -> str | None:
+    def _fill(self, profile: PathProfile, values: dict[str, Any]) -> str | set[str]:
+        """The folder, or the names of the values it still needs."""
         used = template_fields(profile.folder_template)
-        missing = used - {*self.values, "asset_type"}
-        for name in missing:
-            self.missing.setdefault(name, set()).add(profile.key)
+        missing = used - {*values, "asset_type"}
         if missing:
-            return None
-        values = {**self.values, "asset_type": profile.asset_type_key}
+            return missing
+        values = {**values, "asset_type": profile.asset_type_key}
         try:
             check_used(values, used)
             return normalize_relative_path(fill(profile.folder_template, values))
