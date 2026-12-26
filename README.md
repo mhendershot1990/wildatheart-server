@@ -14,6 +14,8 @@ uv run wah-server serve                   # admin pages: http://127.0.0.1:8000/a
                                           # API docs:    http://127.0.0.1:8000/api/v1/docs
 ```
 
+The schema is one baseline migration. A database made before it can't be upgraded: delete it and run `migrate` (or `dev-seed`) again.
+
 ### Quick start: a ready-to-test local setup
 
 One command wipes the dev database and seeds everything the local test plan ([`../dev-docs/12`](../dev-docs/12-local-test-plan.md)) needs: the example playbook, admin `marshall` (password `wah-dev-seed-password`, no forced change), this Mac as a render-node workstation with test mounts (`NAS`, `LUCID`, `ARCHIVE` next to the DB), the test project `CAP` "WAH Test" with its folders on disk and a local Resolve project, and API keys for the copy agent and the Resolve worker, both bound to this Mac.
@@ -46,7 +48,7 @@ python3 scripts/check_size.py
 | `wah-server backup list` / `prune` | Show / apply retention |
 | `wah-server restore FILE --test` | Verify a backup and compare row counts; touches nothing |
 | `wah-server restore FILE` | Swap a backup in (server must be stopped; old DB is kept) |
-| `wah-server pipeline export > pipeline.yaml` | Asset types, storage roots, project fields, global path profiles and copy rules as YAML |
+| `wah-server pipeline export > pipeline.yaml` | The studio's setup as YAML: asset types, storage roots, project fields, studio-wide path profiles and copy rules, render presets, job recipes |
 | `wah-server pipeline import FILE [--dry-run] [--archive-missing]` | Apply such a file: idempotent by key, never deletes, one transaction. Example: [`examples/pipeline/wah-playbook-v1.yaml`](examples/pipeline/wah-playbook-v1.yaml) (not loaded by default) |
 | `wah-server dev-seed [--force]` | Development: wipe the DB under `/tmp` and seed a ready-to-test setup (see Quick start) |
 | `wah-server selfcheck` | Database, schema, permissions, backup age, admins |
@@ -80,7 +82,7 @@ src/wah_server/
   admin_ui/   server-rendered admin pages at /admin (cookie session + CSRF, Jinja2, no JS)
   auth/       passwords, tokens, permission table, who-is-calling
   services/   all business logic and writes, one transaction each, audited
-  models/     SQLAlchemy tables      schemas/  request/response models
+  models/     SQLAlchemy tables (17, built around assets + asset_files)      schemas/  request/response models
   db/         engine, PRAGMAs, migrations helpers, server lock
   backup/     snapshot, retention, restore
   cli/        wah-server commands
