@@ -8,13 +8,15 @@ from tests.conftest import make_asset_types
 from tests.offload_helpers import (
     RED_CARD,
     Setup,
-    copy_rule,
+    add_path_template,
+    copy_row,
     make_setup,
     override_ocf,
     plan_lines,
     register,
-    set_rules,
+    set_steps,
     start_body,
+    tag_row,
 )
 from wah_server.db.engine import transaction
 from wah_server.models import AssetFile
@@ -28,14 +30,14 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
     return make_setup(client, admin_headers)
 
 
-def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Setup) -> None:
+def test_a_camera_card_is_copied_whole(client: TestClient, setup: Setup) -> None:
     committed = register(client, setup)
     offload = committed["offload"]
     assert committed["card_format"] == "red"
     assert committed["clip_count"] == 3  # RED clip, WAV, JPG
-    assert committed["files_by_plan_state"] == {"planned": 6}
+    assert committed["files_by_plan_state"] == {"planned": 5, "not_planned": 1}  # .DS_Store
     assert offload["status"] == "pending"
-    assert offload["planned_file_count"] == 6
+    assert offload["planned_file_count"] == 5
     nas, shuttle = offload["destinations"]
     assert nas["absolute_destination_path"] == "/Volumes/WAH-RAID/Projects/WAH-7"
     assert shuttle["absolute_destination_path"] == "/Volumes/SHUTTLE1/WAH-7"
@@ -56,41 +58,24 @@ def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Se
     assert roll["status"] == "offloading"
 
 
-def _add_distribution_rules(client: TestClient, setup: Setup) -> None:
-    """A podcast path template, and rules: WAVs to it, skip stills and any clip with an RMD."""
-    path_template = {
-        "key": "podcast_audio",
-        "label": "Podcast audio",
-        "type": "copy",
-        "asset_type": "podcast_audio",
-        "folder": "{project_path}/Audio/Podcast/D{day:02}",
-    }
-    assert (
-        client.post(
-            "/api/v1/path-templates", json=path_template, headers=setup.producer
-        ).status_code
-        == 201
-    )
-    rules = [
-        copy_rule("**/*.wav", "podcast_audio"),
-        {"match_role": "still", "action": "skip"},
-        {"match_glob": "**/*.RMD", "action": "skip"},
+def test_a_workflow_distributes_whole_clips(client: TestClient, setup: Setup) -> None:
+    """WAVs go to a podcast path; stills and any clip with an RMD are skipped."""
+    add_path_template(client, setup, "podcast_audio", "{project_path}/Audio/Podcast/D{day:02}")
+    tags = [
+        tag_row("**/*.wav", "podcast_audio"),
+        {"match": {"role": "still"}, "skip": True},
+        tag_row("**/*.RMD"),
     ]
-    set_rules(client, setup, rules)
-
-
-def test_rules_distribute_whole_clips(client: TestClient, setup: Setup) -> None:
-    _add_distribution_rules(client, setup)
+    set_steps(client, setup, tags, [copy_row("podcast_audio", "podcast_audio")])
     committed = register(client, setup)
-    # WAV + .DS_Store planned; the JPG and the whole RED clip (its RMD matched rule 3) skipped.
-    assert committed["files_by_plan_state"] == {"planned": 2, "not_planned": 4}
+    assert committed["files_by_plan_state"] == {"planned": 1, "not_planned": 5}
     plan = plan_lines(client, setup, committed["offload"]["uuid"])
     assert plan["SOUND/T001.WAV"]["target_folder"] == "Audio/Podcast/D03"
     assert plan["SOUND/T001.WAV"]["target"] == "Audio/Podcast/D03/SOUND/T001.WAV"
     assert plan["DCIM/IMG_0001.JPG"]["target"] is None
     assert plan["SOUND/T001.WAV"]["asset_type"] == "podcast_audio"
     assert plan["DCIM/IMG_0001.JPG"]["action"] == "skip"
-    # Rules match whole clips: the RMD rides along with its RED clip (glob matched a member).
+    # Rows match whole clips: the RED clip is skipped with its RMD.
     assert {plan[p]["action"] for p, _ in RED_CARD[:3]} == {"skip"}
     with transaction(write=False) as db:
         jpg = db.scalar(

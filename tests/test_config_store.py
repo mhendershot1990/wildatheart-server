@@ -36,7 +36,7 @@ def test_an_invalid_change_keeps_the_saved_body() -> None:
     with transaction(write=True) as db:
         row = config_store.add(db, PathTemplate, "finals", GOOD)
         with pytest.raises(AppError):
-            config_store.change(db, row, {"type": "copy"})
+            config_store.change(db, row, {"file_name": "{clip}.mov"})
         with pytest.raises(ValidationError):
             row.body = {"nonsense": True}
         with pytest.raises(AttributeError):

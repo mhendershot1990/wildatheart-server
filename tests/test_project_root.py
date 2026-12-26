@@ -107,7 +107,6 @@ def _skeleton_templates(client: TestClient, headers: H) -> None:
             "key": "video",
             "folder": "{project_path}/01_ORIGINALS/VIDEO/{session}",
             "type": "copy",
-            "asset_type": "ocf",
         },
         {"key": "docs", "folder": "{project_path}/02_OTHER ASSETS/DOCUMENTS"},
         {"key": "subs", "folder": "{project_path}/03_DELIVERABLES/FINAL/SUBTITLES/{lang}"},

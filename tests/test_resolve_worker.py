@@ -153,7 +153,6 @@ def _versioned_dailies(client: TestClient, studio: Studio) -> None:
         "key": "dailies",
         "label": "Dailies",
         "type": "render",
-        "asset_type": "proxy",
         "folder": "{project_path}/DAILIES/{session}",
         "file_name": "{clip}_v{version:03}.{ext}",
     }

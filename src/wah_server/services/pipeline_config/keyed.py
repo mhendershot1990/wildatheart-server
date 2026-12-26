@@ -19,8 +19,6 @@ from wah_server.services import audit
 READ_AS = {
     "storage_root": "storage_root_key",
     "asset_type": "asset_type_key",
-    "filter": "filter_json",
-    "steps": "steps_json",
 }
 
 
@@ -65,17 +63,19 @@ def archive_missing(section: Section, keep: set[str]) -> None:
 
 def differences(row: Any, desired: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """The editable fields whose file value differs from the row's."""
-    return {
-        name: desired[name]
-        for name in names
-        if getattr(row, READ_AS.get(name, name)) != desired[name]
-    }
+    return {name: desired[name] for name in names if _stored(row, name) != desired[name]}
 
 
 def describe(row: Any, diff: dict[str, Any]) -> str:
     """`: folder 'A' → 'B'`, appended to `update path_template ocf`."""
-    parts = [f"{n} {getattr(row, READ_AS.get(n, n))!r} → {v!r}" for n, v in diff.items()]
+    parts = [f"{n} {_stored(row, n)!r} → {v!r}" for n, v in diff.items()]
     return f": {'; '.join(parts)}"
+
+
+def _stored(row: Any, name: str) -> Any:
+    """The row's value as plain data, like the file's."""
+    plain = f"{name}_json"
+    return getattr(row, plain if hasattr(row, plain) else READ_AS.get(name, name))
 
 
 def restore(db: Session, actor: Actor, section: Section, key: str, row: Any) -> None:

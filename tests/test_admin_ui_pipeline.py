@@ -74,7 +74,6 @@ def test_add_and_edit_a_path_template(producer: TestClient) -> None:
         "key": "finals",
         "label": "Finals",
         "type": "render",
-        "asset_type": "final",
         "storage_root": "primary",
         "folder": "{project_path}/Deliverables/{date}",
         "file_name": "{project_code}_final_v{version:02}.{ext}",

@@ -102,7 +102,7 @@ def archive_workflow(
 
 
 def _check_steps(db: Session, filter_: Match | None, steps: list[Step]) -> None:
-    """The asset types and path workflows it names must exist."""
+    """The asset types and path templates it names must exist."""
     matches = [row.match for step in steps for row in step.rows]
     types = {m.asset_type for m in (filter_, *matches) if m}
     types |= {row.asset_type for step in steps if isinstance(step, TagStep) for row in step.rows}
@@ -121,4 +121,4 @@ def _ensure_copy_path(db: Session, key: str) -> None:
             404, "unknown_path_template", f"No path template '{key}'.", {"path_template": key}
         )
     if path_template.type is not PathType.COPY:
-        raise AppError(422, "wrong_path_type", f"'{key}' must be a path workflow of type copy.")
+        raise AppError(422, "wrong_path_type", f"'{key}' must be a path template of type copy.")

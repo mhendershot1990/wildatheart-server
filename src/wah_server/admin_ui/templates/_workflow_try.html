@@ -1,0 +1,42 @@
+<h2 id="try">Try it</h2>
+<form method="post" action="/admin/workflows/{{ workflow.uuid }}/try#try" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <p class="hint">Uses the saved workflow; nothing is copied. Choose a registered offload, or a project and paste file paths, one per line. Pasted paths use the project's first camera and day. Tags the user set by hand are ignored.</p>
+  <label>Registered offload
+    <select name="offload">
+      <option value="">—</option>
+      {% for o in offloads %}<option value="{{ o.uuid }}"{% if tried.offload == o.uuid %} selected{% endif %}>{{ o.project.code }} {{ o.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Project
+    <select name="project">
+      <option value="">—</option>
+      {% for p in projects %}<option value="{{ p.uuid }}"{% if tried.project == p.uuid %} selected{% endif %}>{{ p.code }} {{ p.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Files <textarea name="paths" rows="6" placeholder="Footage/CamA/A001.braw">{{ tried.paths }}</textarea></label>
+  <button type="submit">Try</button>
+</form>
+{% if check %}
+{% if check.unplaced %}<p>Tags without a path: <strong>{{ check.unplaced | join(", ") }}</strong>. Add a Copy row for them, or the user picks a path.</p>{% endif %}
+{% if check.missing %}<p>The paths still need a value for: <strong>{{ check.missing | join(", ") }}</strong>.</p>{% endif %}
+<p class="hint">Row numbers are those in the Tag and Copy tables. A tag with no Tag row comes from the <a href="/admin/automatic-tags">automatic tags</a>.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>File</th><th>Tag</th><th>Tag row</th><th>Copy row</th><th>Action</th><th>Goes to</th></tr></thead>
+  <tbody>
+  {% for f in check.files[:max_shown] %}
+    <tr>
+      <td>{{ f.path }}</td>
+      <td>{% if f.asset_type %}<code>{{ f.asset_type }}</code>{% elif f.action == "copy" %}<strong>needs a tag</strong>{% else %}—{% endif %}</td>
+      <td>{{ f.tag_row or "—" }}</td>
+      <td>{{ f.copy_row or "—" }}</td>
+      <td>{{ actions[f.action] }}</td>
+      <td>{% if f.target %}{{ f.target }}{% elif f.action != "copy" or not f.asset_type %}—{% elif f.copy_row %}<strong>needs a value</strong>{% else %}<strong>needs a path</strong>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if check.files | length > max_shown %}<p class="hint">The first {{ max_shown }} of {{ check.files | length }} files.</p>{% endif %}
+{% endif %}

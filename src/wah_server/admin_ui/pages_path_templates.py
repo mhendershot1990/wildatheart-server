@@ -11,7 +11,7 @@ from wah_server.db.engine import transaction
 from wah_server.errors import AppError
 from wah_server.models import PRIMARY_ROOT, PathTemplate, PathType
 from wah_server.schemas.assets import PathTemplateCreate, PathTemplateUpdate
-from wah_server.services import asset_types, path_templates, storage_roots
+from wah_server.services import path_templates, storage_roots
 from wah_server.services.common import get_by_uuid
 from wah_server.services.path_preview import (
     Samples,
@@ -26,26 +26,24 @@ router = APIRouter(prefix="/path-templates")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 TEMPLATE_FIELDS = ["label", "folder", "file_name", "storage_root"]
-CREATE_FIELDS = ["key", "type", "asset_type", *TEMPLATE_FIELDS]
+CREATE_FIELDS = ["key", "type", *TEMPLATE_FIELDS]
 PREVIEW_ONLY = "Preview only: nothing was saved."
 
 
 def _clean(fields: dict[str, Any]) -> dict[str, Any]:
-    """An empty file name or asset type means "none"."""
+    """An empty file name means "none"."""
     return {
-        name: None if name in {"file_name", "asset_type"} and value == "" else value
+        name: None if name == "file_name" and value == "" else value
         for name, value in fields.items()
     }
 
 
 def _choices() -> dict[str, Any]:
     with transaction(write=False) as db:
-        types = asset_types.list_asset_types(db)
         roots = storage_roots.list_roots(db)
         tokens = token_groups(db)
         samples = load_samples(db)
     return {
-        "asset_types": types,
         "roots": roots,
         "types": list(PathType),
         "token_groups": tokens,

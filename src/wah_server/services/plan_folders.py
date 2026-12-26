@@ -46,10 +46,11 @@ class ShotWith:
 
 @dataclass
 class Missing:
-    """A value the plan needs: the path templates needing it, and the source folders it's for."""
+    """A value the plan needs: the path templates needing it, and what it's for."""
 
     path_templates: set[str] = field(default_factory=set)
     paths: set[str] = field(default_factory=set)
+    whole_card: bool = False  # files at the top of the source need it too
 
 
 class FolderResolver:
@@ -75,7 +76,9 @@ class FolderResolver:
         for name in found:
             missing = self.missing.setdefault(name, Missing())
             missing.path_templates.add(path_template.key)
-            if where is not None:
+            if where is None:
+                missing.whole_card = True
+            else:
                 missing.paths.add(where)
         return None
 

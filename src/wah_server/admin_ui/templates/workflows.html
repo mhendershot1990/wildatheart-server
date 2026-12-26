@@ -1,27 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Offload templates{% endblock %}
+{% block title %}Workflows{% endblock %}
 {% block content %}
-<h1>Offload templates</h1>
-<p class="hint">An offload template is a saved setup for one kind of offload, such as “Podcast day”. The user picks one at the start of an offload and can still change anything. Its rules give files their asset type. Camera clips and their sidecars get theirs without a rule.</p>
+<h1>Workflows</h1>
+<p>A workflow is optional. It saves choices that can also be made by hand for each offload: which files get which tag, which path they go to, the destinations and the verification. The user can pick one at the start of an offload and still change anything.</p>
 <table>
-  <thead><tr><th>Key</th><th>Label</th><th>For</th><th>Copy mode</th><th>Rules</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Key</th><th>Label</th><th>For</th><th>Status</th><th></th></tr></thead>
   <tbody>
-  {% for t in templates %}
+  {% for w in workflows %}
     <tr>
-      <td><code>{{ t.key }}</code></td>
-      <td>{{ t.label }}</td>
-      <td>{{ t.project.code if t.project else "every project" }}</td>
-      <td>{{ modes[t.layout] }}</td>
-      <td>{{ t.rules | length }}</td>
-      <td>{% if t.archived_at %}archived {{ t.archived_at | when }}{% else %}active{% endif %}</td>
-      <td><a href="/admin/offload-templates/{{ t.uuid }}">Edit</a></td>
+      <td><code>{{ w.key }}</code></td>
+      <td>{{ w.label }}</td>
+      <td>{{ w.project.code if w.project else "every project" }}</td>
+      <td>{% if w.archived_at %}archived {{ w.archived_at | when }}{% else %}active{% endif %}</td>
+      <td><a href="/admin/workflows/{{ w.uuid }}">Edit</a></td>
     </tr>
+  {% else %}
+    <tr><td colspan="5" class="hint">No workflows yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 
-<h2>Add an offload template</h2>
-<form method="post" action="/admin/offload-templates" class="grid">
+<h2>Add a workflow</h2>
+<form method="post" action="/admin/workflows" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>
   <label>Label <input name="label" value="{{ values.label }}" required></label>
@@ -31,12 +31,7 @@
       {% for p in projects %}<option value="{{ p.uuid }}"{% if values.project == p.uuid %} selected{% endif %}>{{ p.code }} {{ p.name }}</option>{% endfor %}
     </select>
   </label>
-  <label>Copy mode
-    <select name="layout">
-      {% for mode, name in modes.items() %}<option value="{{ mode.value }}"{% if values.layout == mode %} selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select>
-  </label>
-  <p class="hint">The key is permanent, e.g. <code>podcast_day</code>. You add the rules on the next page.</p>
+  <p class="hint">The key can't change later, e.g. <code>podcast_day</code>. You fill in the steps on the next page.</p>
   <button type="submit">Add</button>
 </form>
 {% endblock %}

@@ -1,15 +1,17 @@
 """Describing the values a copy plan is missing, so the launcher can ask for them."""
 
+from collections import defaultdict
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import Project, ProjectDay, ProjectField
+from wah_server.models import PlanState, Project, ProjectDay, ProjectField
 from wah_server.schemas.copy_preview import MissingVariable, Source, Unplaced, VariableOption
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_folders import Missing
 from wah_server.services.plan_model import Plan
-from wah_server.services.plan_summary import untagged_paths
+from wah_server.services.plan_summary import untagged_paths, whole_folders
 from wah_server.services.project_variables import DATE_PARTS
 
 LABELS: dict[str, tuple[Source, str]] = {
@@ -33,7 +35,16 @@ def describe_missing(
 
 def describe_unplaced(plan: Plan) -> list[Unplaced]:
     """The tagged files that still need a path."""
-    return [Unplaced(asset_type=k, paths=sorted(p)) for k, p in sorted(plan.unplaced.items())]
+    planned = [f for f in plan.files() if f.decision.state is PlanState.PLANNED]
+    by_type: dict[str, list[str]] = defaultdict(list)
+    for file in planned:
+        if file.decision.asset_type and file.decision.path_template is None:
+            by_type[file.decision.asset_type.key].append(file.path)
+    everything = [f.path for f in planned]
+    return [
+        Unplaced(asset_type=key, paths=whole_folders(by_type[key], everything))
+        for key in sorted(by_type)
+    ]
 
 
 def refuse_incomplete(db: Session, project: Project, plan: Plan) -> None:
@@ -83,7 +94,7 @@ def _describe(
     missing: Missing,
 ) -> MissingVariable:
     key = name.split(".", maxsplit=1)[0]
-    path_templates, paths = sorted(missing.path_templates), sorted(missing.paths)
+    path_templates, paths = sorted(missing.path_templates), _paths(missing)
     if name in LABELS:
         source, label = LABELS[name]
         options = _record_options(project, name)
@@ -100,6 +111,10 @@ def _describe(
     return MissingVariable(
         name=name, label=name, source="other", path_templates=path_templates, paths=paths
     )
+
+
+def _paths(missing: Missing) -> list[str]:
+    return [] if missing.whole_card else sorted(missing.paths)
 
 
 def _record_options(project: Project, name: str) -> list[VariableOption] | None:
@@ -137,5 +152,5 @@ def _field_variable(name: str, field: ProjectField, missing: Missing) -> Missing
         field=field.key,
         options=options,
         path_templates=sorted(missing.path_templates),
-        paths=sorted(missing.paths),
+        paths=_paths(missing),
     )

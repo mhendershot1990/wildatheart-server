@@ -32,12 +32,14 @@ class AutomaticTags:
         return self._tag(clip_subject(clip))
 
     def for_sidecars(self, clip: ClipGroup, tag: str | None) -> str | None:
-        """A sidecar's own tag, given its clip's; else the clip's."""
+        """What a sidecar row gives them, else their clip's tag."""
         paths = tuple(path for path, role in clip.members if role is FileRole.SIDECAR)
         if not paths:
             return tag
         card_format = clip_subject(clip).card_format
-        return self._tag(Subject(paths, MatchRole.SIDECAR, card_format, tag)) or tag
+        rows = [row for row in self.rows if row.match.role is MatchRole.SIDECAR]
+        row = first_row(rows, Subject(paths, MatchRole.SIDECAR, card_format, tag))
+        return row.asset_type if row else tag
 
     def for_index_file(self, path: str) -> str | None:
         return self._tag(Subject((path,), MatchRole.CARD_INDEX))

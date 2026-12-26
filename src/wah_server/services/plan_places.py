@@ -1,6 +1,5 @@
 """Which folder an asset goes to, and how much of its source path it keeps (dev-docs/03)."""
 
-from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
@@ -18,30 +17,27 @@ from wah_server.services.roll_names import sanitize
 
 
 class Places:
-    """Fills the folder of each picked path; collects the files that have no path yet."""
+    """Fills the folder of each picked path."""
 
     def __init__(self, db: Session, project: Project, user: str | None) -> None:
         self.db = db
         self.project = project
         self.folders = FolderResolver(db, project, user)
         self.path_templates: dict[str, PathTemplate] = {}
-        self.unplaced: dict[str, set[str]] = defaultdict(set)  # tag → source folders
 
-    def placed(self, decision: Decision, cover: Covering, box: str) -> Decision:
+    def placed(self, decision: Decision, cover: Covering, box: str, path: str) -> Decision:
         """A tagged file's decision with its folder: the user's pick, else its copy row's."""
         row, tag = decision.copy_row, decision.asset_type.key if decision.asset_type else ""
         key = cover.text("path_template") or (row.path_template if row else None)
-        where = cover.entry or box
         if key is None:
-            self.unplaced[tag].add(where)
             return decision
         path_template = self._path_template(key)
         shot = replace(decision.shot, asset_type=tag)
         return replace(
             decision,
             path_template=path_template,
-            folder=self.folders.resolve(path_template, shot, where or None),
-            dropped=_dropped(cover, row, box),
+            folder=self.folders.resolve(path_template, shot, cover.entry or box or None),
+            dropped=_dropped(cover, row, box, path),
         )
 
     def _path_template(self, key: str) -> PathTemplate:
@@ -92,13 +88,13 @@ def kept_folders(cover: Covering, row: CopyRow | None) -> KeepFolders:
     return row.keep
 
 
-def _dropped(cover: Covering, row: CopyRow | None, box: str) -> str:
+def _dropped(cover: Covering, row: CopyRow | None, box: str, path: str) -> str:
     """The source folder left out of the target: everything above what is kept."""
     if kept_folders(cover, row) is KeepFolders.TOGETHER:
         return box
     if cover.keep_from is not None:
         return _outer(cover.keep_from, box)
-    return _outer(kept_from(row.match, box), box) if row else ""
+    return _outer(kept_from(row.match, path.rpartition("/")[0]), box) if row else ""
 
 
 def _outer(folder: str, box: str) -> str:

@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.copyd_sim import Copyd
-from tests.offload_helpers import Setup, copy_rule, make_setup, register, set_rules
+from tests.offload_helpers import Setup, copy_row, make_setup, register, set_steps, tag_row
 
 H = dict[str, str]
 FRAMES = [(f"VFX/shot.{n:04}.exr", 10) for n in range(1001, 1005)]
@@ -15,7 +15,7 @@ NAS_FILE = "Projects/WAH-7/Footage/D03/A/A001/A001_C001.MOV"
 @pytest.fixture
 def setup(client: TestClient, admin_headers: H) -> Setup:
     setup = make_setup(client, admin_headers)
-    set_rules(client, setup, [copy_rule("**/*.xyz")])
+    set_steps(client, setup, [tag_row("**", "ocf")], [copy_row("ocf", "ocf")])
     return setup
 
 

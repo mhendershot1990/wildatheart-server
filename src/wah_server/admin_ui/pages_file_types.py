@@ -25,8 +25,8 @@ SECTIONS = {
         "Numbered files of these types in one folder (3 or more) are one clip. Keep in step "
         "with wah-copyd's frame formats.",
     ),
-    "ignored_file": ("Ignored file names", "Copied, but never part of a clip."),
-    "ignored_folder": ("Ignored folder names", "Everything inside is copied, never in a clip."),
+    "ignored_file": ("Ignored file names", "Never copied."),
+    "ignored_folder": ("Ignored folder names", "Nothing inside is copied."),
 }
 
 

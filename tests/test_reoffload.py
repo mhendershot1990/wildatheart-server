@@ -10,8 +10,9 @@ from tests.copyd_sim import Copyd
 from tests.offload_helpers import (
     RED_CARD,
     Setup,
-    add_template,
+    add_workflow,
     commit,
+    copy_row,
     make_setup,
     plan_lines,
     register,
@@ -59,9 +60,14 @@ def cancel(copyd: Copyd) -> dict:
 
 
 def file_statuses() -> dict[str, str]:
+    """Without .DS_Store, which is never copied."""
     with transaction(write=False) as db:
         files = db.scalars(select(AssetFile).where(AssetFile.source_file_id.is_(None)))
-        return {str(f.card_relative_path): str(f.copy_status) for f in files}
+        return {
+            str(f.card_relative_path): str(f.copy_status)
+            for f in files
+            if f.filename != ".DS_Store"
+        }
 
 
 def test_a_second_offload_is_the_same_one_at_its_next_attempt(
@@ -111,13 +117,15 @@ def test_withdrawing_before_the_copy_brings_the_old_result_back(
     assert second.state() == before
 
 
-def test_withdrawing_brings_the_old_template_back(
+def test_withdrawing_brings_the_old_workflow_back(
     client: TestClient, setup: Setup, first: Copyd
 ) -> None:
-    other = add_template(client, setup.producer, "other", rules=setup.template["rules"])
-    second = again(client, setup, template=other["uuid"])
-    assert second.offload["template"] == other["uuid"]
-    assert cancel(second)["template"] == setup.template["uuid"]
+    tags, copies = (step["rows"] for step in setup.workflow["steps"])
+    other = add_workflow(client, setup.producer, "other", tags, copies)
+    second = again(client, setup, workflow=other["uuid"], copy_rows=[copy_row("ocf", "ocf")])
+    assert second.offload["workflow"] == other["uuid"]
+    withdrawn = cancel(second)
+    assert (withdrawn["workflow"], withdrawn["copy_rows"]) == (setup.workflow["uuid"], [])
 
 
 def test_starting_over_twice_still_leads_back(

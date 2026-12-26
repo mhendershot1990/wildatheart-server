@@ -81,6 +81,7 @@ def conflicting_targets(
         if name in targets:
             clash.add(targets[name])
         targets.setdefault(name, file.target)
+    clash |= {targets[d] for name in targets for d in _folders(name) if d in targets}
     sources = {file.path for file in plan.files()}
     for taken in _taken(db, project_id, offload_id, sources):
         if (name := _same_on_disk(taken)) in targets:
@@ -119,15 +120,18 @@ def refuse_conflicts(db: Session, project_id: int, offload_id: int, plan: Plan) 
 
 
 def untagged_paths(plan: Plan) -> list[str]:
-    """What still needs a tag: files, and a folder instead when all of its files do."""
-    files = [f for f in plan.files() if f.decision.state is PlanState.PLANNED]
-    untagged = [f.path for f in files if f.asset_type is None]
-    if not untagged:
-        return []
-    total = _per_folder(f.path for f in files)
-    without = _per_folder(untagged)
-    found = {next((d for d in _folders(path) if without[d] == total[d]), path) for path in untagged}
-    return sorted(found)
+    """What still needs a tag; only a skipped file can do without."""
+    files = [f for f in plan.files() if f.decision.state is not PlanState.NOT_PLANNED]
+    return whole_folders([f.path for f in files if f.asset_type is None], [f.path for f in files])
+
+
+def whole_folders(paths: Iterable[str], among: Iterable[str]) -> list[str]:
+    """These files, but a folder instead when all of its files (of `among`) are in there."""
+    paths = list(paths)
+    total, inside = _per_folder(among), _per_folder(paths)
+    return sorted(
+        {next((d for d in _folders(path) if inside[d] == total[d]), path) for path in paths}
+    )
 
 
 def _per_folder(paths: Iterable[str]) -> Counter[str]:
