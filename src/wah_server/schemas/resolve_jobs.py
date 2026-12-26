@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from wah_server.models.config_bodies.base import KEY
+from wah_server.models.config_bodies.resolve_steps import StepsByHand
 from wah_server.models.resolve_enums import (
     AudioSources,
     JobItemRole,
@@ -15,7 +17,6 @@ from wah_server.models.resolve_enums import (
     ResolveProjectKind,
     WorkerKind,
 )
-from wah_server.schemas.resolve_config import KEY
 from wah_server.schemas.users import Strict
 
 UUID = r"^[0-9a-f-]{36}$"
@@ -32,10 +33,15 @@ class TargetIn(Strict):
 
 
 class JobSend(Strict):
-    """Clips and/or whole rolls; one job is created per shoot day."""
+    """Clips and/or whole rolls, and what to do with them; one job is created per shoot day."""
 
     project: str = Field(pattern=UUID)
-    recipe: str = Field(pattern=KEY, description="Job recipe key.")
+    workflow: str | None = Field(default=None, pattern=UUID, description="Null: by hand.")
+    steps: StepsByHand | None = Field(
+        default=None,
+        description="Steps picked by hand, or changed for this run; they replace the workflow's. "
+        "`open_project` and `import` are added if left out.",
+    )
     clips: list[str] = Field(default_factory=list, max_length=5000)
     rolls: list[str] = Field(default_factory=list, max_length=200)
     target: TargetIn = Field(default_factory=TargetIn)
@@ -43,19 +49,20 @@ class JobSend(Strict):
         default=None, pattern=KEY, description="Resolve project key; default the main one."
     )
     audio_sources: AudioSources | None = Field(
-        default=None, description="Override the recipe's default (all recorders or one)."
+        default=None, description="Override the step's default (all recorders or one)."
     )
     primary_recorder: str | None = Field(
         default=None,
         max_length=100,
         description="With `primary`: a recorder's camera label (else its roll name).",
     )
-    priority: int = Field(default=0, ge=-10, le=10)
 
     @model_validator(mode="after")
     def _something_to_send(self) -> JobSend:
         if not self.clips and not self.rolls:
             raise ValueError("send at least one clip or roll")
+        if self.workflow is None and self.steps is None:
+            raise ValueError("pick a workflow or at least one step")
         return self
 
 
@@ -71,6 +78,7 @@ class JobItemOut(BaseModel):
     fps: str | None
     duration_frames: int | None
     bin: str = Field(description="Bin path: the clip's folder under the project folder.")
+    steps: list[int] = Field(description="The sync and render steps that use it.")
     files: list[str] = Field(description="Essence files, relative to the project folder.")
     status: JobItemStatus
     progress: float | None
@@ -107,7 +115,8 @@ class JobOut(BaseModel):
     day_number: int
     session: str
     day_date: dt.date | None
-    recipe_key: str
+    workflow_uuid: str | None  # null: steps picked by hand
+    workflow_label: str | None
     resolve_project_key: str
     target: JobTarget
     target_workstation_uuid: str | None
@@ -117,7 +126,7 @@ class JobOut(BaseModel):
     steps: list[dict[str, Any]]
     audio_sources: AudioSources | None
     primary_recorder: str | None
-    priority: int
+    queue_position: int  # lowest first, among unfinished jobs
     attempts: int
     max_attempts: int
     lease_expires_at: dt.datetime | None
@@ -141,3 +150,9 @@ class JobDetail(JobOut):
 
 class SendResult(BaseModel):
     jobs: list[JobOut] = Field(description="One job per shoot day.")
+
+
+class JobMove(Strict):
+    before: str | None = Field(
+        pattern=UUID, description="The queued job to go in front of; null: to the end."
+    )

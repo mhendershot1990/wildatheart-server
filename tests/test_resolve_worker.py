@@ -8,7 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
+from tests.resolve_helpers import (
+    IMPORT,
+    OPEN,
+    RENDER,
+    ClipSpec,
+    Studio,
+    add_clip,
+    add_roll,
+    make_studio,
+)
 from wah_server.auth.principal import Actor, Principal
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
@@ -93,6 +102,8 @@ def test_headless_and_headed_claim_rules(studio: Studio, worker: H, client: Test
     eve = _claim(client, studio.editor, **headed)
     assert eve.status_code == 200 and eve.json()["uuid"] == for_eve["uuid"]
     assert eve.json()["worker_kind"] == "headed"
+    assert _claim(client, worker).status_code == 204, "one job at a time on a machine"
+    client.post(f"{URL}/{for_eve['uuid']}/complete", json={}, headers=studio.editor)
     claimed = _claim(client, worker)
     assert claimed.json()["uuid"] == for_station["uuid"]
     detail = claimed.json()
@@ -148,7 +159,7 @@ def test_lease_expiry_requeues_then_fails(studio: Studio, worker: H) -> None:
 
 
 def _versioned_dailies(client: TestClient, studio: Studio) -> None:
-    """A preset naming its files `{clip}_v{version:03}`, and a recipe rendering it."""
+    """A path naming its files `{clip}_v{version:03}`, and a workflow rendering to it."""
     path_template = {
         "key": "dailies",
         "label": "Dailies",
@@ -156,19 +167,14 @@ def _versioned_dailies(client: TestClient, studio: Studio) -> None:
         "folder": "{project_path}/DAILIES/{session}",
         "file_name": "{clip}_v{version:03}.{ext}",
     }
-    preset = {"key": "dailies", "label": "D", "resolve_preset_name": "H264", "asset_type": "proxy"}
-    steps = [{"type": "open_project"}, {"type": "import"}, {"type": "render", "preset": "dailies"}]
-    for url, body in [
-        ("/api/v1/path-templates", path_template),
-        ("/api/v1/render-presets", {**preset, "path_template": "dailies"}),
-        ("/api/v1/job-recipes", {"key": "dailies", "label": "Dailies", "steps": steps}),
-    ]:
-        assert client.post(url, json=body, headers=studio.producer).status_code == 201
+    created = client.post("/api/v1/path-templates", json=path_template, headers=studio.producer)
+    assert created.status_code == 201, created.text
+    studio.add_workflow("dailies", [OPEN, IMPORT, {**RENDER, "path_template": "dailies"}])
 
 
 def test_reports_outputs_and_completion(studio: Studio, worker: H, client: TestClient) -> None:
     _versioned_dailies(client, studio)
-    job = _send(studio, recipe="dailies")
+    job = _send(studio, workflow="dailies")
     claimed = _claim(client, worker).json()
     item = claimed["items"][0]
     url = f"{URL}/{job['uuid']}"
@@ -197,7 +203,7 @@ def test_reports_outputs_and_completion(studio: Studio, worker: H, client: TestC
 
 
 def test_proxy_outputs_are_linked(studio: Studio, worker: H, client: TestClient) -> None:
-    job = _send(studio, recipe="proxies")
+    job = _send(studio, workflow="proxies")
     item = _claim(client, worker).json()["items"][0]
     url = f"{URL}/{job['uuid']}"
     out = client.post(

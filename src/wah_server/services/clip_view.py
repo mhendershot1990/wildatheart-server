@@ -45,11 +45,11 @@ def _files(db: Session, clip: Asset, workstation_id: int | None) -> list[ClipFil
 
 
 def _proxies(db: Session, clip: Asset, workstation_id: int | None) -> list[ClipProxyOut]:
-    """The newest written render of each preset that makes proxies."""
+    """The newest written proxy of each render preset."""
     renders = db.scalars(
         select(Asset)
         .where(Asset.source_asset_id == clip.id, Asset.status == AssetStatus.WRITTEN)
-        .where(Asset.render_preset.has(RenderPreset.body["link_as_proxy"].as_boolean()))
+        .where(Asset.is_proxy)
         .order_by(Asset.id)
     )
     newest = {render.render_preset_id: render for render in renders}

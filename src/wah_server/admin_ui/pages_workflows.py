@@ -19,10 +19,24 @@ from wah_server.admin_ui.match_forms import (
     read_tag_rows,
 )
 from wah_server.admin_ui.rendering import build, record_version, render, text, values
+from wah_server.admin_ui.resolve_step_forms import (
+    blank_step,
+    check_steps,
+    read_steps,
+    step_choices,
+)
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import Offload, PathType, PlanAction, Project, ProjectStatus, Workflow
+from wah_server.models import (
+    Offload,
+    PathType,
+    PlanAction,
+    Project,
+    ProjectStatus,
+    Workflow,
+    WorkflowKind,
+)
 from wah_server.models.config_bodies.workflows import CopyRow, TagRow
 from wah_server.models.enums import ExtraChecksum, VerifyMode
 from wah_server.schemas.workflows import WorkflowCreate, WorkflowUpdate
@@ -33,10 +47,17 @@ router = APIRouter(prefix="/workflows")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 MAX_SHOWN = 500
+ADDED = "Step added below. Fill it in and save; nothing is saved yet."
 VERIFY_MODES = {
     VerifyMode.VERIFIED_WITH_SOURCE: "Verified with source: reads every copy and the source again",
     VerifyMode.VERIFIED: "Verified: reads every copy back",
     VerifyMode.NONE: "None: file sizes only, never safe to format",
+}
+KINDS = {
+    WorkflowKind.INGEST: "Ingest",
+    WorkflowKind.RESOLVE: "Resolve",
+    WorkflowKind.FULL: "Full",
+    None: "no steps yet",
 }
 ACTIONS = {
     PlanAction.COPY: "Copy",
@@ -53,6 +74,7 @@ def _list_page(
         full = {
             "workflows": workflows.every_workflow(db),
             "projects": _active_projects(db),
+            "kinds": KINDS,
             "values": {},
             **(context or {}),
         }
@@ -84,7 +106,10 @@ def _choices(db: Session, workflow: Workflow) -> dict[str, Any]:
     return {
         "choices": choices,
         "tag_outcomes": {NOT_COPIED: "Skip: don't copy", **choices["tags"]},
-        "copy_outcomes": {NOT_COPIED: "Leave in place", **_copy_paths(db, workflow)},
+        "copy_outcomes": {NOT_COPIED: "Leave in place", **_paths(db, workflow, PathType.COPY)},
+        "step_choices": step_choices(db),
+        "render_paths": _paths(db, workflow, PathType.RENDER),
+        "kinds": KINDS,
         "clip_roles": CLIP_ROLES,
         "tag_roles": {**CLIP_ROLES, **INDEX_ROLE},
         "verify_modes": VERIFY_MODES,
@@ -97,17 +122,17 @@ def _choices(db: Session, workflow: Workflow) -> dict[str, Any]:
     }
 
 
-def _copy_paths(db: Session, workflow: Workflow) -> dict[str, str]:
+def _paths(db: Session, workflow: Workflow, wanted: PathType) -> dict[str, str]:
     if workflow.project is None:
         found = path_templates.list_studio_path_templates(db)
     else:
         found = path_templates.effective_path_templates(db, workflow.project.uuid, None)
-    return {p.key: f"{p.label} ({p.key})" for p in found if p.type is PathType.COPY}
+    return {p.key: f"{p.label} ({p.key})" for p in found if p.type is wanted}
 
 
 def _saved(workflow: Workflow) -> dict[str, Any]:
     """The workflow as the edit form shows it."""
-    rows = {step["type"]: step["rows"] for step in workflow.steps_json}
+    rows = {step["type"]: step["rows"] for step in workflow.steps_json if "rows" in step}
     return {
         "values": {
             "label": workflow.label,
@@ -119,6 +144,7 @@ def _saved(workflow: Workflow) -> dict[str, Any]:
         "filter_match": workflow.filter_json or {},
         "tag_rows": rows.get("tag", []),
         "copy_rows": rows.get("copy", []),
+        "resolve_steps": [step for step in workflow.steps_json if "rows" not in step],
     }
 
 
@@ -130,21 +156,28 @@ def _typed(submitted: FormData) -> dict[str, Any]:
         "filter_match": read_match(submitted, "filter"),
         "tag_rows": read_tag_rows(submitted, "tag"),
         "copy_rows": read_copy_rows(submitted, "copy"),
+        "resolve_steps": read_steps(submitted),
     }
 
 
-def _steps(tag_rows: list[Row], copy_rows: list[Row]) -> list[Row]:
-    return [{"type": "tag", "rows": tag_rows}, {"type": "copy", "rows": copy_rows}]
+def _steps(typed: dict[str, Any]) -> list[Row]:
+    """Tag and Copy count as steps once they have rows."""
+    tables = [
+        {"type": "tag", "rows": typed["tag_rows"]},
+        {"type": "copy", "rows": typed["copy_rows"]},
+    ]
+    return [table for table in tables if table["rows"]] + typed["resolve_steps"]
 
 
 def _changes(typed: dict[str, Any]) -> WorkflowUpdate:
     check_rows(TagRow, "Tag", typed["tag_rows"])
     check_rows(CopyRow, "Copy", typed["copy_rows"])
+    check_steps(typed["resolve_steps"])
     named = typed["values"]
     fields = {
         "label": named["label"],
         "filter": typed["filter_match"] or None,
-        "steps": _steps(typed["tag_rows"], typed["copy_rows"]),
+        "steps": _steps(typed),
         "destinations": [d.strip() for d in named["destinations"].split(",") if d.strip()],
         "verify_mode": named["verify_mode"],
         "extra_checksums": named["extra_checksums"],
@@ -162,7 +195,7 @@ def create_workflow(request: Request, post: ManagerPost) -> HTMLResponse:
     fields = values(post.form, ["key", "label"])
     project = text(post.form, "project") or None
     try:
-        data = build(WorkflowCreate, {**fields, "steps": _steps([], [])})
+        data = build(WorkflowCreate, {**fields, "steps": []})
         with transaction(write=True) as db:
             uuid = workflows.create_workflow(db, post.user.actor, data, project).uuid
     except AppError as error:
@@ -181,6 +214,9 @@ def update_workflow(request: Request, uuid: str, post: ManagerPost) -> HTMLRespo
     typed: dict[str, Any] = {}
     try:
         typed = _typed(post.form)
+        if added := text(post.form, "add"):
+            typed["resolve_steps"].append(blank_step(added))
+            return _edit_page(request, post.user, uuid, {"notice": ADDED, **typed})
         version = record_version(typed["values"]["version"])
         data = _changes(typed)
         with transaction(write=True) as db:

@@ -105,12 +105,13 @@ def _filled_rows(form: FormData, prefix: str) -> list[tuple[str, Row]]:
     while f"{prefix}-{i}-order" in form:
         name = f"{prefix}-{i}"
         if match := read_match(form, name):
-            rows.append((_number(text(form, f"{name}-order")), name, match))
+            rows.append((row_number(text(form, f"{name}-order")), name, match))
         i += 1
     return [(name, match) for _, name, match in sorted(rows, key=lambda row: row[0])]
 
 
-def _number(value: str) -> float:
+def row_number(value: str) -> float:
+    """The number typed in front of a row, which orders it."""
     try:
         return float(value)
     except ValueError:

@@ -4,7 +4,7 @@
   "job": {
     "id": "job-09", "project_code": "CAP", "project_root": "/nas/CAP", "session": "D03", "date": "2026-12-10",
     "resolve_project": {"kind": "local", "project_name": "CAP_Edit", "db_type": "Disk", "db_name": "Local Database", "folder_path": "Podcasts/CAP", "create_if_missing": true},
-    "recipe": {"steps": [{"type": "open_project"}]}
+    "steps": [{"type": "open_project"}]
   },
   "resolve": {
     "databases": [{"DbType": "Disk", "DbName": "Local Database"}, {"DbType": "Disk", "DbName": "Archive"}],

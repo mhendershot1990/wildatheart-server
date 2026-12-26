@@ -81,7 +81,8 @@ def claim_body(config: WorkerConfig, resolve_version: str) -> Json:
 def run_claimed(worker: Worker, session: ResolveSession | None, detail: Json) -> None:
     """Run a claimed job to the end and complete it; stop quietly if it was canceled."""
     uuid = detail["uuid"]
-    log.info("claimed job %s (%s, day %s)", uuid, detail["recipe_key"], detail["day_number"])
+    name = detail["workflow_label"] or "steps picked by hand"
+    log.info("claimed job %s (%s, day %s)", uuid, name, detail["day_number"])
     with Heartbeat(worker.server, uuid, worker.config.heartbeat_seconds) as beat:
         run = Run(worker.server, detail, beat, reporter_for(worker.server, detail))
         try:

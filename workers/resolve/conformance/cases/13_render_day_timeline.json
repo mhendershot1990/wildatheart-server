@@ -7,7 +7,7 @@
     "clips": [
       {"id": "A001C001", "path": "/nas/CAP/01_ORIGINALS/VIDEO/03/A/A001/A001C001.mov", "folder": "01_ORIGINALS/VIDEO/03/A/A001", "camera": "A", "roll": "A001", "timecode": "10:00:00:00", "fps": "25", "duration_frames": 250}
     ],
-    "recipe": {"steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}, {"type": "render", "options": {"preset": "review", "output": "timeline"}}]},
+    "steps": [{"type": "open_project"}, {"type": "import"}, {"type": "build_timeline"}, {"type": "render", "options": {"preset": "review", "output": "timeline"}}],
     "render_presets": {"review": {"resolve_preset_name": "WAH Review", "preset_file": "/presets/wah_review.xml"}},
     "outputs": {"review": {"timeline": "{out}/review/D03_2026-12-10.mov"}}
   },

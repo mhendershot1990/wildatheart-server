@@ -11,7 +11,7 @@ from wah_resolve.results import NO_AUDIO_MATCH, NO_TIMECODE, JobState, StepResul
 from wah_resolve.session import ResolveSession
 from wah_resolve.spec import AudioClip, Clip, Job, Json, SpecError, check_options, option
 
-OPTIONS = {"mode", "channel", "retain_embedded_audio", "retain_video_metadata", "audio_match"}
+OPTIONS = {"mode", "channel", "retain_embedded_audio", "retain_video_metadata"}
 type Span = tuple[Fraction, Fraction]
 
 
@@ -25,8 +25,6 @@ class SyncOptions:
 
 def parse_options(options: Json) -> SyncOptions:
     check_options("sync_audio", options, OPTIONS)
-    if option(options, "audio_match", "day") not in {"day", "selection"}:
-        raise SpecError("sync_audio: audio_match must be 'day' or 'selection'")
     mode = option(options, "mode", "timecode")
     if mode not in {"timecode", "waveform"}:
         raise SpecError("sync_audio: mode must be 'timecode' or 'waveform'")

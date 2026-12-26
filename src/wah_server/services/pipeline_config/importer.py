@@ -59,9 +59,8 @@ def apply_config(db: Session, actor: Actor, config: PipelineConfig, *, archive: 
     changes += _keyed(run, catalog.storage_root_section(db, actor), config.storage_roots)
     changes += _fields(run, config.project_fields)
     changes += _path_templates(run, config)
-    changes += _keyed(run, paths.workflow_section(db, actor), config.workflows)
     changes += _keyed(run, resolve.preset_section(db, actor), config.render_presets)
-    changes += _keyed(run, resolve.recipe_section(db, actor), config.job_recipes)
+    changes += _keyed(run, paths.workflow_section(db, actor), config.workflows)
     changes += _code_template(run, config) + _automatic_tags(run, config)
     summary = {"changes": len(changes), "archive_missing": archive}
     ref = audit.EntityRef("pipeline_config")

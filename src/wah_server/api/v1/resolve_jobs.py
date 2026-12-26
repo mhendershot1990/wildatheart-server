@@ -1,4 +1,4 @@
-"""Sending clips to Resolve, listing and cancelling jobs (dev-docs/04 Resolve jobs)."""
+"""Sending clips to Resolve, listing, ordering and cancelling jobs (dev-docs/04 Resolve jobs)."""
 
 from typing import Annotated
 
@@ -9,8 +9,8 @@ from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.models import ResolveJob, ResolveJobStatus
 from wah_server.schemas.common import Page
-from wah_server.schemas.resolve_jobs import JobDetail, JobOut, JobSend, SendResult
-from wah_server.services import resolve_jobs, resolve_send
+from wah_server.schemas.resolve_jobs import JobDetail, JobMove, JobOut, JobSend, SendResult
+from wah_server.services import resolve_jobs, resolve_queue, resolve_send
 from wah_server.services.common import PageRequest, get_by_uuid
 from wah_server.services.resolve_job_view import job_detail, job_out
 from wah_server.services.resolve_jobs import JobFilters
@@ -48,12 +48,25 @@ def list_jobs(
         return Page[JobOut](items=[job_out(db, j) for j in rows], next_cursor=next_cursor)
 
 
+@router.get("/resolve-jobs/queue", response_model=list[JobOut])
+def list_queue(_: Reader, workstation: str | None = None) -> list[JobOut]:
+    """Unfinished jobs in the order they run; with `workstation`, those it may run."""
+    with transaction(write=False) as db:
+        return [job_out(db, job) for job in resolve_queue.list_queue(db, workstation)]
+
+
 @router.get("/resolve-jobs/{uuid}", response_model=JobDetail)
 def get_job(uuid: str, principal: Reader) -> JobDetail:
     """With items; paths are for the calling workstation (X-WAH-Workstation)."""
     with transaction(write=False) as db:
         job = get_by_uuid(db, ResolveJob, uuid)
         return job_detail(db, job, principal.actor.workstation_id)
+
+
+@router.post("/resolve-jobs/{uuid}/move", response_model=JobOut)
+def move_job(uuid: str, body: JobMove, principal: Sender) -> JobOut:
+    with transaction(write=True) as db:
+        return job_out(db, resolve_queue.move_job(db, principal, uuid, body.before))
 
 
 @router.post("/resolve-jobs/{uuid}/cancel", response_model=JobOut)

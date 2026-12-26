@@ -3,7 +3,7 @@
 Before a render step the worker loads the preset (its format gives the file extension), then
 asks POST /resolve-jobs/{job}/outputs for each clip's (or the day's) path. The server reserves
 each as a project asset with its source clips; reporting it written registers it, and a
-`link_as_proxy` preset also records the clip's `proxies` row.
+`link_as_proxy` step makes it the clip's proxy.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from wah_resolve.results import JobState, StepResult
 from wah_resolve.server import Json, Server
 from wah_resolve.session import ResolveSession
 from wah_resolve.spec import Job, RenderOutputs, RenderPreset
-from wah_resolve.steps.render import DAY
+from wah_resolve.steps.render import DAY, parse_options
 
 DEFAULT_EXT = "mov"
 
@@ -45,13 +45,14 @@ def reserve(
 ) -> Reserved:
     """Ask the server where each render of step `index` goes; returns the job carrying them."""
     index, options = step
-    key: str = options["preset"]
+    opts = parse_options(options)
+    key = opts.preset
     preset = job.render_presets[key]
     ext = render_extension(session, preset)
-    if options["output"] == "timeline":
+    if opts.output == "timeline":
         paths = {DAY: _request(server, job.id, {"step": index, "ext": ext})}
     else:
-        wanted = [c.id for c in job.clips if c.id in state.media]
+        wanted = [c.id for c in job.clips if c.id in state.media and opts.takes(c.id)]
         paths = {
             cid: _request(server, job.id, {"step": index, "item": cid, "ext": ext})
             for cid in wanted

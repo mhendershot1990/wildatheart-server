@@ -168,7 +168,7 @@ def test_editing_needs_the_right_role_and_version(client: TestClient, setup: Set
         (steps([{"match": {"role": "sidecar"}, "asset_type": "ocf"}], []), 422),  # splits clips
         (steps([], [{"match": {"path": "**"}}]), 422),  # neither a path nor in place
         (list(reversed(steps([], []))), 422),  # copy before tag
-        ([], 422),
+        ([{"type": "open_project"}, *steps([], [])], 422),  # Resolve steps come last
         (steps([tag_row("**", "nope")], []), 404),
         (steps([], [copy_row("ocf", "nope")]), 404),
         (steps([], [copy_row("ocf", "proxy")]), 422),  # a render path

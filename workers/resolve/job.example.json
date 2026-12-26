@@ -22,21 +22,17 @@
   "audio_clips": [
     {"id": "REC01", "path": "/Volumes/NAS/Projects/CAP/01_ORIGINALS/AUDIO/03/REC01.wav", "folder": "01_ORIGINALS/AUDIO/03", "recorder": "MixPre", "timecode": "09:59:50:00", "fps": "25", "duration_frames": 3000}
   ],
-  "recipe": {
-    "key": "ingest_day",
-    "steps": [
-      {"type": "open_project"},
-      {"type": "import"},
-      {"type": "sync_audio", "options": {"mode": "timecode"}},
-      {"type": "build_timeline", "options": {"name_template": "{session}_{date}", "bin_template": "Timelines/{session}"}},
-      {"type": "render", "options": {"preset": "proxy_lucidlink", "output": "clip"}}
-    ]
-  },
+  "steps": [
+    {"type": "open_project"},
+    {"type": "import"},
+    {"type": "sync_audio", "options": {"mode": "timecode"}},
+    {"type": "build_timeline", "options": {"name_template": "{session}_{date}", "bin_template": "Timelines/{session}"}},
+    {"type": "render", "options": {"preset": "proxy_lucidlink", "output": "clip", "link_as_proxy": true}}
+  ],
   "render_presets": {
     "proxy_lucidlink": {
       "resolve_preset_name": "WAH Proxy",
-      "preset_file": "/Volumes/NAS/Pipeline/render_presets/wah_proxy.xml",
-      "link_as_proxy": true
+      "preset_file": "/Volumes/NAS/Pipeline/render_presets/wah_proxy.xml"
     }
   },
   "outputs": {

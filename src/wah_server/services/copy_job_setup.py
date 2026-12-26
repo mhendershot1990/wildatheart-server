@@ -15,7 +15,7 @@ from wah_server.models import (
 from wah_server.models.enums import ExtraChecksum
 from wah_server.schemas.offloads import CopyJobRequest, DestinationRequest
 from wah_server.services.plan_model import TAKEN, Plan, PlannedFile
-from wah_server.services.workflows import usable_workflow
+from wah_server.services.workflows import offload_workflow
 from wah_server.services.workstation_mounts import require_mount
 
 
@@ -67,7 +67,8 @@ def give_files(jobs: list[CopyJob], plan: Plan, sizes: dict[str, int]) -> dict[s
 
 
 def _job(db: Session, offload: Offload, request: CopyJobRequest) -> CopyJob:
-    workflow = usable_workflow(db, offload.project, request.workflow)
+    picked = request.workflow
+    workflow = offload_workflow(db, offload.project, picked) if picked else None
     mode = workflow.verify_mode if workflow else VerifyMode.VERIFIED_WITH_SOURCE
     return CopyJob(
         offload=offload,

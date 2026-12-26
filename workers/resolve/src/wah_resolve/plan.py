@@ -110,5 +110,7 @@ def _plan_render(job: Job, step: Step) -> list[str]:
     lines = [f"preset {preset.resolve_preset_name!r} (file {preset.preset_file})"]
     if opts.output == "timeline":
         return [*lines, f"day timeline -> {outputs.timeline}"]
-    link = " + LinkProxyMedia" if preset.link_as_proxy else ""
-    return lines + [f"{cid} -> {path}{link}" for cid, path in outputs.clips.items()]
+    link = " + LinkProxyMedia" if opts.link_as_proxy else ""
+    return lines + [
+        f"{cid} -> {path}{link}" for cid, path in outputs.clips.items() if opts.takes(cid)
+    ]

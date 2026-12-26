@@ -45,7 +45,7 @@ class OutputDone(Strict):
     checksum_algo: str | None = Field(default=None, max_length=16)
     checksum: str | None = Field(default=None, max_length=128)
     linked_in_resolve: bool = Field(
-        default=False, description="LinkProxyMedia succeeded (presets with link_as_proxy)."
+        default=False, description="LinkProxyMedia succeeded (steps with link_as_proxy)."
     )
 
 
