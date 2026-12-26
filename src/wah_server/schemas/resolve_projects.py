@@ -6,8 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from wah_server.models.config_bodies import ResolveProjectBody
-from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Label
-from wah_server.models.config_bodies.resolve import Template
+from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Label, Template
 from wah_server.models.resolve_enums import CloudSyncMode, ResolveDbType, ResolveProjectKind
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.users import Strict

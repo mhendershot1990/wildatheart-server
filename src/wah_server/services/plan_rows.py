@@ -5,7 +5,8 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from wah_server.models import CardFormat, FileRole, MatchRole
-from wah_server.models.config_bodies.workflows import AutomaticTag, CopyRow, Match, TagRow
+from wah_server.models.config_bodies.matching import Match
+from wah_server.models.config_bodies.workflows import AutomaticTag, CopyRow, TagRow
 from wah_server.services.clip_grouping import ClipGroup, camera_format
 from wah_server.services.plan_exclusions import with_folders
 

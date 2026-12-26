@@ -9,10 +9,10 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from wah_server.models import Config, JobRecipe, PathTemplate, ResolveProject
+from wah_server.models import Config, PathTemplate, ResolveProject, Workflow
 from wah_server.services import config_store
 
-HOLD_TEMPLATES: tuple[type[Config], ...] = (PathTemplate, ResolveProject, JobRecipe)
+HOLD_TEMPLATES: tuple[type[Config], ...] = (PathTemplate, ResolveProject, Workflow)
 
 
 def rename_variable(db: Session, old: str, new: str, *, dotted: bool) -> None:

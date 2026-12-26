@@ -42,8 +42,12 @@ STEPS: list[Json] = [
     {"type": "import", "options": {}},
     {
         "type": "sync_audio",
-        "options": {"audio_asset_type": "audio_original", "mode": "timecode", "channel": "auto"}
-        | {"audio_match": "same_day", "audio_sources": "primary", "primary_recorder": "MixPre"},
+        "options": {
+            "match": {"asset_type": "audio_original"},
+            "mode": "timecode",
+            "channel": "auto",
+        }
+        | {"audio_from": "selection", "audio_sources": "primary", "primary_recorder": "MixPre"},
     },
     {"type": "build_timeline", "options": {"name": "D03_2026-12-10", "bin": "Timelines/D03"}},
     {
@@ -74,6 +78,7 @@ def item(spec: tuple[str, str, str, str, str, str, str, int]) -> Json:
         "fps": "25",
         "duration_frames": frames,
         "bin": bin_path,
+        "steps": [4] if role == "video" else [2],
         "files": [f"{bin_path}/{name}"],
         "status": "queued",
     }
@@ -86,7 +91,7 @@ def job_detail(uuid: str = "job-1", steps: list[Json] | None = None, **changes: 
         "session": "D03",
         "day_number": 3,
         "day_date": "2026-12-10",
-        "recipe_key": "ingest_day",
+        "workflow_label": "Ingest day",
         "project_folder": ROOT,
         "audio_sources": "primary",
         "primary_recorder": "MixPre",

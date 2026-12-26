@@ -21,7 +21,7 @@ def test_parse_base_job() -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"recipe": {"steps": [{"type": "transcode"}]}}, "unknown step type"),
+        ({"steps": [{"type": "transcode"}]}, "unknown step type"),
         ({"clips": [{"id": "x"}]}, "clip"),
         ({"clips": {}}, "clips must be a list"),
         ({"resolve_project": None}, "resolve_project must be an object"),
@@ -55,7 +55,6 @@ def test_option_checks_type_and_unknown_keys() -> None:
     [
         ("sync_audio", {"mode": "magic"}, "mode"),
         ("sync_audio", {"channel": "left"}, "channel"),
-        ("sync_audio", {"audio_match": "roll"}, "audio_match"),
         ("render", {"preset": "p", "output": "reel"}, "output"),
         ("render", {"preset": "nope"}, "unknown preset"),
         ("build_timeline", {"name_template": "{nope}"}, "bad template"),

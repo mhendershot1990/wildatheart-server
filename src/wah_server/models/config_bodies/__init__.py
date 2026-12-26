@@ -12,7 +12,6 @@ from wah_server.models.config_bodies.fields import (
 )
 from wah_server.models.config_bodies.paths import PathTemplateBody
 from wah_server.models.config_bodies.resolve import (
-    JobRecipeBody,
     RenderPresetBody,
     ResolveProjectBody,
 )
@@ -24,7 +23,6 @@ __all__ = [
     "FieldGroup",
     "FieldOption",
     "FileTypesBody",
-    "JobRecipeBody",
     "PathTemplateBody",
     "ProjectFieldBody",
     "RenderPresetBody",

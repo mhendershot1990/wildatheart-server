@@ -11,19 +11,21 @@ from wah_server.models.config_bodies import (
     FieldGroup,
     FieldOption,
     FileTypesBody,
-    JobRecipeBody,
     PathTemplateBody,
     ProjectFieldBody,
     RenderPresetBody,
     ResolveProjectBody,
     WorkflowBody,
 )
-from wah_server.models.config_bodies.workflows import Match, Step
+from wah_server.models.config_bodies.matching import Match
+from wah_server.models.config_bodies.resolve_steps import ResolveStep
+from wah_server.models.config_bodies.workflows import Step
 from wah_server.models.enums import (
     ExtraChecksum,
     FieldType,
     PathType,
     VerifyMode,
+    WorkflowKind,
 )
 from wah_server.models.projects import Project
 from wah_server.models.resolve_enums import CloudSyncMode, ResolveDbType, ResolveProjectKind
@@ -49,7 +51,7 @@ class PathTemplate(Config):
 
 
 class Workflow(Config):
-    """Saved choices for an offload; everything in it can be changed per offload."""
+    """Saved, ordered steps for an offload or a Resolve job; anything can be changed per run."""
 
     KIND = ConfigKind.WORKFLOW
     Body = WorkflowBody
@@ -60,6 +62,8 @@ class Workflow(Config):
     destinations = BodyValue[list[str]]()
     verify_mode = BodyValue[VerifyMode]()
     extra_checksums = BodyValue[list[ExtraChecksum]]()
+    kind = BodyValue[WorkflowKind | None]()  # worked out from the steps
+    resolve_steps = BodyValue[list[ResolveStep]]()
 
     @property
     def filter_json(self) -> dict[str, Any] | None:
@@ -145,35 +149,16 @@ class ProjectField(Config):
 
 
 class RenderPreset(Config):
-    """A Resolve render preset, where its output goes and what the output is."""
+    """A render preset in Resolve: its name, and its exported file."""
 
     KIND = ConfigKind.RENDER_PRESET
     Body = RenderPresetBody
 
     label = BodyValue[str]()
     resolve_preset_name = BodyValue[str]()
-    asset_type_key = BodyValue[str]("asset_type")
-    # A path template key, resolved per project (a project may override the path template).
-    path_template = BodyValue[str]()
-    link_as_proxy = BodyValue[bool]()
     preset_file = BodyValue[str | None]()  # base64
     preset_file_name = BodyValue[str | None]()
     preset_file_sha256 = BodyValue[str | None]()
-
-
-class JobRecipe(Config):
-    """A named, ordered list of steps; the step types are code, the list is data."""
-
-    KIND = ConfigKind.JOB_RECIPE
-    Body = JobRecipeBody
-
-    label = BodyValue[str]()
-    description = BodyValue[str | None]()
-
-    @property
-    def steps(self) -> list[dict[str, Any]]:
-        """[{type, …options}] as plain data."""
-        return self.body["steps"]
 
 
 class ResolveProject(Config):

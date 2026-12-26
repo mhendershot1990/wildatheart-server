@@ -48,7 +48,7 @@ python3 scripts/check_size.py
 | `wah-server backup list` / `prune` | Show / apply retention |
 | `wah-server restore FILE --test` | Verify a backup and compare row counts; touches nothing |
 | `wah-server restore FILE` | Swap a backup in (server must be stopped; old DB is kept) |
-| `wah-server pipeline export > pipeline.yaml` | The studio's setup as YAML: asset types, storage roots, project fields, studio-wide path templates and offload templates, render presets, job recipes |
+| `wah-server pipeline export > pipeline.yaml` | The studio's setup as YAML: asset types, storage roots, project fields, automatic tags, studio-wide path templates, render presets and workflows |
 | `wah-server pipeline import FILE [--dry-run] [--archive-missing]` | Apply such a file: idempotent by key, never deletes, one transaction. Example: [`examples/pipeline/wah-playbook-v1.yaml`](examples/pipeline/wah-playbook-v1.yaml) (not loaded by default) |
 | `wah-server dev-seed [--force]` | Development: wipe the DB under `/tmp` and seed a ready-to-test setup (see Quick start) |
 | `wah-server selfcheck` | Database, schema, permissions, backup age, admins |

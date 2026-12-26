@@ -62,14 +62,10 @@ def test_timeline_dates(studio: Studio, client: TestClient) -> None:
     studio.days[3] = undated["uuid"]
     add_roll(studio, "A003", 3, "A")
     clip = add_clip(ClipSpec("A003", "A003C001"))
-    for key, timeline in (("dated", {"name": "{session}_{date}"}), ("by_day", {})):
-        steps = [{"type": "open_project"}, {"type": "import"}]
-        steps.append({"type": "build_timeline", **timeline})
-        recipe = {"key": key, "label": key, "steps": steps}
-        client.post("/api/v1/job-recipes", json=recipe, headers=studio.producer)
-    sent = studio.send(clips=[clip], recipe="dated")
+    dated = {"type": "build_timeline", "name": "{session}_{date}"}
+    sent = studio.send(clips=[clip], workflow=None, steps=[dated])
     assert sent["jobs"][0]["steps"][2]["options"]["name"] == f"03_{today()}"
-    refused = studio.send(clips=[clip], recipe="by_day")
+    refused = studio.send(clips=[clip], workflow=None, steps=[{"type": "build_timeline"}])
     assert refused["error"]["code"] == "missing_variables"
 
 
@@ -99,13 +95,13 @@ def test_audio_sources_all_or_primary(studio: Studio) -> None:
     assert job["steps"][2]["options"]["primary_recorder"] == "ZOOM"
 
 
-def test_no_audio_is_refused_when_the_recipe_syncs(studio: Studio) -> None:
+def test_no_audio_is_refused_when_the_workflow_syncs(studio: Studio) -> None:
     video = add_clip(ClipSpec("A002", "A002C001"))
     refused = studio.send(clips=[video])
     assert refused["status"] == 422
     assert refused["error"]["code"] == "no_audio_for_sync"
     assert refused["error"]["details"]["day_number"] == 2
-    proxies = studio.send(clips=[video], recipe="proxies")
+    proxies = studio.send(clips=[video], workflow="proxies")
     assert proxies["status"] == 201
     assert proxies["jobs"][0]["audio_sources"] is None
 
@@ -176,7 +172,7 @@ def test_idempotency_key(studio: Studio) -> None:
     again = studio.send(headers, clips=[video])
     assert (first["status"], again["status"]) == (201, 200)
     assert [j["uuid"] for j in again["jobs"]] == [j["uuid"] for j in first["jobs"]]
-    reused = studio.send(headers, clips=[video], priority=5)
+    reused = studio.send(headers, clips=[video], resolve_project="edit")
     assert reused["error"]["code"] == "idempotency_key_reused"
 
 

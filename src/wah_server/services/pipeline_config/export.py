@@ -10,7 +10,6 @@ from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig, Pipeline
 from wah_server.services import (
     asset_types,
     automatic_tags,
-    job_recipes,
     path_templates,
     project_code,
     project_fields,
@@ -19,7 +18,7 @@ from wah_server.services import (
     storage_roots,
     workflows,
 )
-from wah_server.services.pipeline_config.resolve import export_preset, export_recipe
+from wah_server.services.pipeline_config.resolve import export_preset
 
 
 def export_config(db: Session) -> PipelineConfig:
@@ -36,7 +35,6 @@ def export_config(db: Session) -> PipelineConfig:
         path_templates=[_path_template(p) for p in path_templates.list_studio_path_templates(db)],
         workflows=[_workflow(w) for w in workflows.list_workflows(db)],
         render_presets=[export_preset(p) for p in render_presets.list_presets(db)],
-        job_recipes=[export_recipe(r) for r in job_recipes.list_recipes(db)],
         settings=_settings(db),
     )
 

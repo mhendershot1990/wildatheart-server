@@ -31,9 +31,10 @@ def frames_of(clip: Clip | AudioClip, item: MediaPoolItem | None) -> int | None:
 
 def selected_audio(job: Job) -> list[AudioClip]:
     """The day's audio the job syncs against: every recorder, or just the primary one."""
+    audio = [a for a in job.audio_clips if a.sync]
     if job.audio_sources == "primary":
-        return [a for a in job.audio_clips if a.recorder == job.primary_recorder]
-    return list(job.audio_clips)
+        return [a for a in audio if a.recorder == job.primary_recorder]
+    return audio
 
 
 def span(clip: Clip | AudioClip, frames: int) -> tuple[Fraction, Fraction] | None:

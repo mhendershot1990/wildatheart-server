@@ -129,6 +129,14 @@ class FileRole(StrEnum):
     OTHER = "other"
 
 
+class WorkflowKind(StrEnum):
+    """What a workflow's steps do (dev-docs/02 workflow)."""
+
+    INGEST = "ingest"  # tag, copy
+    RESOLVE = "resolve"
+    FULL = "full"  # both
+
+
 class MatchRole(StrEnum):
     """What a row can match a file by."""
 

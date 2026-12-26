@@ -9,7 +9,6 @@ from wah_server.models.config import Config
 from wah_server.models.config_kinds import (
     AppSetting,
     FileTypeList,
-    JobRecipe,
     PathTemplate,
     ProjectField,
     RenderPreset,
@@ -44,6 +43,7 @@ from wah_server.models.enums import (
     SoftwareStatus,
     TokenKind,
     VerifyMode,
+    WorkflowKind,
     WorkstationOS,
 )
 from wah_server.models.identity import AccessToken, User, Workstation
@@ -53,7 +53,7 @@ from wah_server.models.media import Asset, AssetFile
 from wah_server.models.offloads import Offload
 from wah_server.models.projects import Project
 from wah_server.models.resolve_enums import (
-    AudioMatch,
+    AudioFrom,
     AudioSources,
     CloudSyncMode,
     JobItemRole,
@@ -90,7 +90,7 @@ __all__ = [
     "AssetFile",
     "AssetStatus",
     "AssetType",
-    "AudioMatch",
+    "AudioFrom",
     "AudioSources",
     "AuditLog",
     "Camera",
@@ -110,7 +110,6 @@ __all__ = [
     "IssueKind",
     "JobItemRole",
     "JobItemStatus",
-    "JobRecipe",
     "JobTarget",
     "KeepFolders",
     "MatchRole",
@@ -151,6 +150,7 @@ __all__ = [
     "VerifyMode",
     "WorkerKind",
     "Workflow",
+    "WorkflowKind",
     "Workstation",
     "WorkstationOS",
 ]

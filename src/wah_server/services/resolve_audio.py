@@ -7,20 +7,26 @@ from fractions import Fraction
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import Asset, AudioMatch, AudioSources, Project, ProjectDay
+from wah_server.models import Asset, AudioFrom, AudioSources, Project, ProjectDay
+from wah_server.models.config_bodies.matching import Match
 from wah_server.services.resolve_clips import ClipInfo, day_clips
 
 TIMECODE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})[:;.](\d{2,3})$")
 NO_AUDIO_MATCH = "no_audio_match"
 NO_TIMECODE = "no_timecode"
+NOWHERE = {
+    AudioFrom.SELECTION: "no clip you selected matches the Sync audio step",
+    AudioFrom.SAME_DAY: "no copied clip of that day matches the Sync audio step",
+    AudioFrom.SAME_ROLL: "no copied clip on the same cards matches the Sync audio step",
+}
 
 
 @dataclass(frozen=True)
 class AudioRequest:
-    """The recipe's sync_audio options and the sender's choices."""
+    """The sync step's options and the sender's choices."""
 
-    asset_type: str
-    match: AudioMatch
+    match: Match
+    audio_from: AudioFrom
     sources: AudioSources
     primary: str | None
 
@@ -29,10 +35,6 @@ class AudioRequest:
 class DayAudio:
     clips: list[ClipInfo]
     primary: str | None  # the recorder synced against, with `primary`
-
-
-def is_audio(info: ClipInfo, asset_type: str) -> bool:
-    return asset_type in info.asset_types
 
 
 def match_day(
@@ -46,8 +48,8 @@ def match_day(
         raise AppError(
             422,
             "no_audio_for_sync",
-            f"No {request.asset_type} clips to sync with on day {day.day_number}.",
-            {"shoot_day": day.uuid, "day_number": day.day_number, "match": request.match},
+            f"No audio to sync with on day {day.day_number}: {NOWHERE[request.audio_from]}.",
+            {"shoot_day": day.uuid, "day_number": day.day_number, "audio_from": request.audio_from},
         )
     if request.sources is AudioSources.ALL:
         return DayAudio(usable, None)
@@ -91,14 +93,11 @@ def _rate(fps: str | None) -> Fraction | None:
 def _candidates(
     db: Session, where: tuple[Project, ProjectDay], picked: list[ClipInfo], request: AudioRequest
 ) -> list[ClipInfo]:
-    picked_audio = [info for info in picked if is_audio(info, request.asset_type)]
-    if request.match is AudioMatch.SELECTION:
-        return picked_audio
-    everything = day_clips(db, *where, request.asset_type)
-    if request.match is AudioMatch.SAME_DAY:
-        return everything
-    cards = {info.clip.offload_id for info in picked}
-    return [info for info in everything if info.clip.offload_id in cards]
+    found = picked if request.audio_from is AudioFrom.SELECTION else day_clips(db, *where)
+    if request.audio_from is AudioFrom.SAME_ROLL:
+        cards = {info.clip.offload_id for info in picked}
+        found = [info for info in found if info.clip.offload_id in cards]
+    return [info for info in found if info.fits(request.match)]
 
 
 def _primary(day: ProjectDay, recorders: list[str], chosen: str | None) -> str:

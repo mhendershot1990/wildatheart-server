@@ -1,5 +1,5 @@
 """The pipeline config file: asset types, storage roots, project fields, path
-templates, workflows, render presets, job recipes and settings (dev-docs/04
+templates, render presets, workflows and settings (dev-docs/04
 Pipeline config import/export).
 
 Items reuse the API's create models, so a file is validated exactly like API calls.
@@ -11,7 +11,7 @@ from wah_server.models.config_bodies.base import PATH_TEMPLATE_KEY
 from wah_server.models.config_bodies.workflows import AutomaticTags
 from wah_server.schemas.assets import AssetTypeCreate, PathTemplateCreate
 from wah_server.schemas.project_fields import GroupCreate, OptionCreate, ProjectFieldCreate
-from wah_server.schemas.resolve_config import PresetCreate, RecipeCreate
+from wah_server.schemas.resolve_config import PresetCreate
 from wah_server.schemas.storage import StorageRootCreate
 from wah_server.schemas.users import Strict
 from wah_server.schemas.workflows import WorkflowCreate
@@ -37,17 +37,16 @@ class PipelineSettings(Strict):
 
 
 class PipelineConfig(Strict):
-    """Each section is keyed: asset types, roots, fields, templates, workflows, presets and
-    recipes by `key`, options by `value`."""
+    """Each section is keyed: asset types, roots, fields, templates, presets and
+    workflows by `key`, options by `value`."""
 
     version: int = Field(default=FORMAT_VERSION, ge=1, le=FORMAT_VERSION)
     asset_types: list[AssetTypeCreate] = Field(default_factory=list)
     storage_roots: list[StorageRootCreate] = Field(default_factory=list)
     project_fields: list[ProjectFieldConfig] = Field(default_factory=list)
     path_templates: list[PathTemplateCreate] = Field(default_factory=list)
-    workflows: list[WorkflowCreate] = Field(default_factory=list)
     render_presets: list[PresetCreate] = Field(default_factory=list)
-    job_recipes: list[RecipeCreate] = Field(default_factory=list)
+    workflows: list[WorkflowCreate] = Field(default_factory=list)
     settings: PipelineSettings | None = None
 
     @model_validator(mode="after")
@@ -59,7 +58,6 @@ class PipelineConfig(Strict):
             "path_templates": [i.key for i in self.path_templates],
             "workflows": [i.key for i in self.workflows],
             "render_presets": [i.key for i in self.render_presets],
-            "job_recipes": [i.key for i in self.job_recipes],
         }
         sections.update(
             {f"{f.key}.options": [o.value for o in f.options] for f in self.project_fields}

@@ -43,8 +43,7 @@ def cancel_job(db: Session, principal: Principal, uuid: str) -> ResolveJob:
     """Cancel a job that hasn't finished; its open items are skipped. The worker learns of
     it on its next heartbeat or report (409 job_canceled) and stops."""
     job = get_by_uuid(db, ResolveJob, uuid)
-    if job.requested_by_user_id != principal.actor.user_id:
-        permissions.check(principal, "resolve_jobs.send_others")
+    ensure_may_change(principal, job)
     before = job.status.value
     transition(job, ResolveJobStatus.CANCELED)
     for item in job.items:
@@ -54,3 +53,9 @@ def cancel_job(db: Session, principal: Principal, uuid: str) -> ResolveJob:
     change = audit.Change({"status": before}, {"status": job.status.value})
     audit.record(db, principal.actor, "resolve_job.cancel", job, change)
     return job
+
+
+def ensure_may_change(principal: Principal, job: ResolveJob) -> None:
+    """Your own jobs, or anyone's for producers and admins."""
+    if job.requested_by_user_id != principal.actor.user_id:
+        permissions.check(principal, "resolve_jobs.send_others")

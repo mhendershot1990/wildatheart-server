@@ -39,17 +39,31 @@ from wah_resolve.timeline_write import create_timeline
 
 START_TC = "Start TC"  # clip property: the source timecode
 DAY = "day_timeline"  # the item id a per-timeline render reports under
-OPTIONS = {"preset", "output", "name_template", "bin_template", "poll_seconds", "timeout_seconds"}
+OPTIONS = {
+    "preset",
+    "output",
+    "clips",
+    "link_as_proxy",
+    "name_template",
+    "bin_template",
+    "poll_seconds",
+    "timeout_seconds",
+}
 
 
 @dataclass(frozen=True)
 class RenderOptions:
     preset: str
     output: str
+    clips: frozenset[str] | None  # per clip: only these; None: every clip
+    link_as_proxy: bool
     name_template: str
     bin_template: str
     poll_seconds: float
     timeout_seconds: float
+
+    def takes(self, clip_id: str) -> bool:
+        return self.clips is None or clip_id in self.clips
 
 
 def parse_options(options: Json) -> RenderOptions:
@@ -57,6 +71,8 @@ def parse_options(options: Json) -> RenderOptions:
     opts = RenderOptions(
         option(options, "preset", ""),
         option(options, "output", "clip"),
+        _clips(options),
+        option(options, "link_as_proxy", False),
         option(options, "name_template", DEFAULT_NAME),
         option(options, "bin_template", DEFAULT_BIN),
         float(option(options, "poll_seconds", 2.0)),
@@ -65,6 +81,11 @@ def parse_options(options: Json) -> RenderOptions:
     if opts.output not in {"clip", "timeline"}:
         raise SpecError("render: output must be 'clip' or 'timeline'")
     return opts
+
+
+def _clips(options: Json) -> frozenset[str] | None:
+    clips: list[str] | None = options.get("clips")
+    return None if clips is None else frozenset(clips)
 
 
 def _preset_and_outputs(job: Job, key: str) -> tuple[RenderPreset, RenderOutputs]:
@@ -88,7 +109,7 @@ def render(session: ResolveSession, job: Job, options: Json, state: JobState) ->
         project.StartRendering(list(queued.values()))
         wait_for(session, project, opts.poll_seconds, opts.timeout_seconds)
     for item_id, job_id in queued.items():
-        _finish(project, item_id, job_id, (preset, outputs, state), result)
+        _finish(project, item_id, job_id, (opts, outputs, state), result)
     return result
 
 
@@ -101,7 +122,7 @@ def _day_timeline(project: Project, job: Job, opts: RenderOptions, state: JobSta
     name = latest_version(render_template(opts.name_template, job), timeline_names(project))
     timeline = find_timeline(project, name) if name else None
     if timeline is None:
-        raise StepError("render: no day timeline (add build_timeline to the recipe)")
+        raise StepError("render: no day timeline (add a build_timeline step)")
     return timeline
 
 
@@ -124,7 +145,8 @@ def _queue_clips(
     LinkProxyMedia only accepts a proxy whose timecode matches its source clip (checked on
     Resolve 20.2), so clips can't share one timeline."""
     project, preset, outputs = target
-    wanted = [c for c in job.clips if c.id in outputs.clips and c.id in state.media]
+    ready = [c for c in job.clips if c.id in outputs.clips and c.id in state.media]
+    wanted = [c for c in ready if opts.takes(c.id)]
     if not wanted:
         return {}, False
     imported = load_preset(session, project, preset)
@@ -153,10 +175,10 @@ def _finish(
     project: Project,
     item_id: str,
     job_id: str,
-    context: tuple[RenderPreset, RenderOutputs, JobState],
+    context: tuple[RenderOptions, RenderOutputs, JobState],
     result: StepResult,
 ) -> None:
-    preset, outputs, state = context
+    opts, outputs, state = context
     status = job_status(project, job_id)
     if status != COMPLETE:
         result.fail_item(item_id, f"render {status}")
@@ -165,7 +187,7 @@ def _finish(
     written = written_file(output or "")
     row = result.item(item_id)
     row.output = str(written) if written else output
-    if not preset.link_as_proxy or item_id == DAY:
+    if not opts.link_as_proxy or item_id == DAY:
         return
     if written is None or not state.media[item_id].LinkProxyMedia(str(written)):
         result.fail_item(item_id, f"rendered but couldn't link proxy {output}")
