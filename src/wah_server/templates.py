@@ -16,8 +16,7 @@ from typing import Any
 
 from wah_server.paths import UnsafePathError, normalize_relative_path
 
-# Every token besides the project fields. Which ones have a value depends on what is being
-# made: a missing one stops there, not when the template is saved.
+# Every token besides the project fields.
 BUILTIN_FIELDS = frozenset(
     {
         "project_code",

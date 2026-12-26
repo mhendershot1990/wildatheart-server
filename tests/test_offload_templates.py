@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import login, make_asset_types, make_user
 from tests.offload_helpers import (
     Setup,
+    add_path_template,
     add_template,
     commit,
     copy_rule,
@@ -35,10 +36,8 @@ KEEP_GRAPHICS = copy_rule("**/graphics/**", "graphics", keep_subfolders=True)
 def setup(client: TestClient, admin_headers: H) -> Setup:
     setup = make_setup(client, admin_headers)
     make_asset_types("graphics")
-    override_ocf(client, setup, "01_ORIGINALS")
-    path_template = {"key": "gfx", "label": "GFX", "asset_type": "graphics", "folder": "03_GFX"}
-    made = client.post("/api/v1/path-templates", json=path_template, headers=setup.producer)
-    assert made.status_code == 201, made.text
+    override_ocf(client, setup, "{project_path}/01_ORIGINALS")
+    add_path_template(client, setup, "gfx", "{project_path}/03_GFX", asset_type="graphics")
     return setup
 
 
@@ -91,6 +90,16 @@ def test_a_drives_clips_each_have_their_own_camera_format(client: TestClient, se
     plan = _plan(client, setup, _template(client, setup, "sort", rules))
     assert plan[f"{RDC}/B001_C001_0101XX_001.R3D"][1] is None
     assert plan["Footage/A001_0001.braw"][1] == "01_ORIGINALS/A001_0001.braw"
+
+
+@pytest.mark.parametrize("folder", ["proxy", "shared"])
+def test_a_rule_copies_only_into_the_project(client: TestClient, setup: Setup, folder: str) -> None:
+    """`proxy` is a render template, `shared` is outside the project folder."""
+    add_path_template(client, setup, "shared", "Shared/GFX", asset_type="graphics")
+    template = _template(client, setup, "sort", [copy_rule("**", "graphics", folder=folder)])
+    offload = start_and_upload(client, setup, DRIVE, template=template["uuid"])
+    refused = commit(client, setup, offload["uuid"], DRIVE)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (422, "path_not_offloadable")
 
 
 def test_changing_the_template_before_the_commit(client: TestClient, setup: Setup) -> None:

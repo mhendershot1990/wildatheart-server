@@ -35,7 +35,9 @@ AS_IS = {"layout": "as_is", "camera_uuid": None, "shoot_day_uuid": None, "tags":
 @pytest.fixture
 def setup(client: TestClient, admin_headers: H) -> Setup:
     setup = make_setup(client, admin_headers)
-    override_ocf(client, setup, "01_ORIGINALS/VIDEO/{session}/{roll}")  # needs a shoot day
+    override_ocf(
+        client, setup, "{project_path}/01_ORIGINALS/VIDEO/{session}/{roll}"
+    )  # needs a shoot day
     return setup
 
 

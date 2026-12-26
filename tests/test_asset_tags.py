@@ -7,6 +7,7 @@ from sqlalchemy import select
 from tests.offload_helpers import (
     RED_CARD,
     Setup,
+    add_path_template,
     commit,
     make_setup,
     override_ocf,
@@ -43,23 +44,16 @@ SORT = {
 @pytest.fixture
 def setup(client: TestClient, admin_headers: H) -> Setup:
     setup = make_setup(client, admin_headers)
-    override_ocf(client, setup, "01_ORIGINALS/{session}/{camera}/{roll}")
-    for key, template in (
-        ("audio", "02_AUDIO/{session}"),
-        ("graphics", "03_GFX"),
-        ("projects", "04_PROJECTS"),
+    override_ocf(client, setup, "{project_path}/01_ORIGINALS/{session}/{camera}/{roll}")
+    for key, folder in (
+        ("audio", "{project_path}/02_AUDIO/{session}"),
+        ("graphics", "{project_path}/03_GFX"),
+        ("projects", "{project_path}/04_PROJECTS"),
     ):
         body = {"key": key, "label": key.title()}
         assert client.post("/api/v1/asset-types", json=body, headers=setup.producer).is_success
-        add_path_template(client, setup, key, template, key)
+        add_path_template(client, setup, key, folder)
     return setup
-
-
-def add_path_template(client: TestClient, setup: Setup, key: str, template: str, kind: str) -> None:
-    body = {"key": key, "label": key, "asset_type": kind, "folder": template}
-    url = f"/api/v1/projects/{setup.project['uuid']}/path-templates"
-    response = client.post(url, json=body, headers=setup.producer)
-    assert response.status_code == 201, response.text
 
 
 def project_tags(setup: Setup) -> dict:
@@ -158,7 +152,7 @@ def test_the_longest_path_wins_per_detail(client: TestClient, setup: Setup) -> N
 
 
 def test_a_type_with_two_folders_asks_which(client: TestClient, setup: Setup) -> None:
-    add_path_template(client, setup, "logos", "03_LOGOS", "graphics")
+    add_path_template(client, setup, "logos", "{project_path}/03_LOGOS", asset_type="graphics")
     card = [("Art/a.png", 1)]
     tags = {"Art": {"asset_type": "graphics"}}
     result = preview(client, setup, card, layout="sort", tags=tags)
@@ -197,6 +191,8 @@ def test_a_missing_value_names_the_folder_it_is_for(client: TestClient, setup: S
         ("sort", {"NOPE": {"asset_type": "audio"}}, "unknown_tag_path"),
         ("sort", {"SOUND": {"folder": "nope"}}, "invalid_tag"),
         ("sort", {"SOUND": {"folder": "project_root"}}, "invalid_tag"),
+        ("sort", {"SOUND": {"folder": "proxy"}}, "invalid_tag"),  # a render template
+        ("sort", {"SOUND": {"folder": "shared"}}, "invalid_tag"),  # outside the project
         ("as_is", {"SOUND": {"folder": "audio"}}, "invalid_tag"),
         ("rules", {"SOUND": {"keep_subfolders": True}}, "invalid_tag"),
         ("sort", {"SOUND": {}}, "validation_failed"),
@@ -205,6 +201,7 @@ def test_a_missing_value_names_the_folder_it_is_for(client: TestClient, setup: S
 def test_wrong_tags_are_refused(
     client: TestClient, setup: Setup, layout: str, tags: dict, code: str
 ) -> None:
+    add_path_template(client, setup, "shared", "Shared/Audio", asset_type="audio")
     refused = preview(client, setup, RED_CARD, 422, layout=layout, tags=tags)
     assert refused["error"]["code"] == code
 

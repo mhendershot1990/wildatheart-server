@@ -131,9 +131,16 @@ def plan_lines(client: TestClient, setup: Setup, uuid: str) -> dict[str, dict]:
     return {line["path"]: line for line in page["lines"]}
 
 
-def override_ocf(client: TestClient, setup: Setup, template: str) -> None:
-    """Give the project its own ocf path template with this folder template."""
-    ocf = {"key": "ocf", "label": "Originals", "asset_type": "ocf", "folder": template}
+def add_path_template(
+    client: TestClient, setup: Setup, key: str, folder: str, **body: object
+) -> None:
+    """The project's own copy path template; `folder` is whole, `{project_path}/…` included."""
+    sent = {"key": key, "label": key, "type": "copy", "asset_type": key, "folder": folder, **body}
     url = f"/api/v1/projects/{setup.project['uuid']}/path-templates"
-    response = client.post(url, json=ocf, headers=setup.producer)
+    response = client.post(url, json=sent, headers=setup.producer)
     assert response.status_code == 201, response.text
+
+
+def override_ocf(client: TestClient, setup: Setup, folder: str) -> None:
+    """Give the project its own ocf path template; `folder` is whole, like in the API."""
+    add_path_template(client, setup, "ocf", folder)

@@ -10,6 +10,8 @@ from tests.offload_helpers import (
     Setup,
     copy_rule,
     make_setup,
+    override_ocf,
+    plan_lines,
     register,
     set_rules,
     start_body,
@@ -26,11 +28,6 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
     return make_setup(client, admin_headers)
 
 
-def _plan(client: TestClient, setup: Setup, uuid: str) -> dict[str, dict]:
-    page = client.get(f"/api/v1/offloads/{uuid}/plan", headers=setup.assistant).json()
-    return {line["path"]: line for line in page["lines"]}
-
-
 def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Setup) -> None:
     committed = register(client, setup)
     offload = committed["offload"]
@@ -44,7 +41,7 @@ def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Se
     assert shuttle["absolute_destination_path"] == "/Volumes/SHUTTLE1/WAH-7"
     assert shuttle["destination_path"] == "shuttle:SHUTTLE1/WAH-7"
 
-    plan = _plan(client, setup, offload["uuid"])
+    plan = plan_lines(client, setup, offload["uuid"])
     r3d = plan["A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D"]
     assert r3d == {
         "path": "A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D",
@@ -60,12 +57,13 @@ def test_default_plan_copies_the_whole_card_as_ocf(client: TestClient, setup: Se
 
 
 def _add_distribution_rules(client: TestClient, setup: Setup) -> None:
-    """A podcast path template, and rules: WAVs → podcast, skip stills, skip any clip with an RMD."""
+    """A podcast path template, and rules: WAVs to it, skip stills and any clip with an RMD."""
     path_template = {
         "key": "podcast_audio",
         "label": "Podcast audio",
+        "type": "copy",
         "asset_type": "podcast_audio",
-        "folder": "Audio/Podcast/D{day:02}",
+        "folder": "{project_path}/Audio/Podcast/D{day:02}",
     }
     assert (
         client.post(
@@ -86,7 +84,7 @@ def test_rules_distribute_whole_clips(client: TestClient, setup: Setup) -> None:
     committed = register(client, setup)
     # WAV + .DS_Store planned; the JPG and the whole RED clip (its RMD matched rule 3) skipped.
     assert committed["files_by_plan_state"] == {"planned": 2, "not_planned": 4}
-    plan = _plan(client, setup, committed["offload"]["uuid"])
+    plan = plan_lines(client, setup, committed["offload"]["uuid"])
     assert plan["SOUND/T001.WAV"]["target_folder"] == "Audio/Podcast/D03"
     assert plan["SOUND/T001.WAV"]["target"] == "Audio/Podcast/D03/SOUND/T001.WAV"
     assert plan["DCIM/IMG_0001.JPG"]["target"] is None
@@ -144,6 +142,13 @@ def test_roll_rules_on_start(client: TestClient, setup: Setup) -> None:
         "/api/v1/offloads", json={**body, "roll_name": "A002"}, headers=setup.assistant
     )
     assert same_card.json()["error"]["code"] == "card_already_registered_as"
+
+
+def test_the_folder_can_name_who_offloads(client: TestClient, setup: Setup) -> None:
+    override_ocf(client, setup, "{project_path}/{user}/{roll}")
+    offload = register(client, setup)["offload"]
+    plan = plan_lines(client, setup, offload["uuid"])
+    assert plan["SOUND/T001.WAV"]["target_folder"] == "ash/A001"
 
 
 def test_missing_camera_blocks_a_plan_that_needs_it(client: TestClient, setup: Setup) -> None:
