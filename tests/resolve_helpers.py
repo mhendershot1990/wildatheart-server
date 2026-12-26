@@ -8,24 +8,29 @@ from dataclasses import dataclass, field
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from tests.conftest import login, make_asset_types, make_user
 from wah_server.db.engine import transaction
 from wah_server.models import (
+    Asset,
+    AssetFile,
+    AssetStatus,
     AssetType,
     Camera,
-    Clip,
-    ClipStatus,
     CopyStatus,
     FileRole,
-    MediaFile,
+    MetadataStatus,
     Offload,
     PlanState,
     Project,
     Role,
-    Roll,
-    ShootDay,
+)
+from wah_server.services.pick_lists import CAMERAS, DAYS
+from wah_server.services.shoot_columns import (
+    camera_columns,
+    day_columns,
+    put_on_card,
+    shoot_columns,
 )
 
 H = dict[str, str]
@@ -104,18 +109,12 @@ def make_studio(client: TestClient, admin_headers: H) -> Studio:
 def add_roll(studio: Studio, name: str, day: int, camera: str) -> None:
     with transaction(write=True) as db:
         project = db.scalars(select(Project).where(Project.uuid == studio.project["uuid"])).one()
-        shoot_day = db.scalars(select(ShootDay).where(ShootDay.uuid == studio.days[day])).one()
-        found = db.scalars(
-            select(Camera).where(Camera.project_id == project.id, Camera.label == camera)
-        ).first()
-        roll = Roll(
-            project=project,
-            name=name,
-            shoot_day=shoot_day,
-            camera=found or Camera(project=project, label=camera),
-            card_format="generic",
-        )
-        db.add(Offload(project=project, roll=roll, source_root=f"/Volumes/{name}"))
+        shoot_day = DAYS.in_project(db, project, studio.days[day])
+        offload = Offload(project=project, name=name, source_root=f"/Volumes/{name}")
+        db.add(offload)
+        used = project.find_camera(camera) or Camera(label=camera)
+        CAMERAS.save(db, project, used)
+        put_on_card(db, offload, day_columns(shoot_day) | camera_columns(used))
 
 
 @dataclass(frozen=True)
@@ -126,47 +125,50 @@ class ClipSpec:
     start_tc: str | None = "10:00:00:00"
     frames: int | None = 250
     fps: str | None = "25"
-    status: ClipStatus = ClipStatus.SECURED
+    status: AssetStatus = AssetStatus.SECURED
     copy_status: CopyStatus = CopyStatus.SECURED
 
 
 def add_clip(spec: ClipSpec) -> str:
     """One clip with one essence file under 01_ORIGINALS/<roll>; returns its uuid."""
     with transaction(write=True) as db:
-        roll = db.scalars(select(Roll).where(Roll.name == spec.roll)).one()
-        clip = Clip(
-            project_id=roll.project_id,
-            roll=roll,
-            clip_name=spec.name,
+        offload = db.scalars(select(Offload).where(Offload.name == spec.roll)).one()
+        asset_type = db.scalars(select(AssetType).where(AssetType.key == spec.asset_type)).one()
+        clip = Asset(
+            project_id=offload.project_id,
+            offload=offload,
+            asset_type=asset_type,
+            name=spec.name,
+            metadata_status=MetadataStatus.PENDING,
             grouping_rule="generic",
             rule_version=1,
             status=spec.status,
             start_tc=spec.start_tc,
             duration_frames=spec.frames,
             fps=spec.fps,
+            **shoot_columns(offload),
         )
         db.add(clip)
         db.flush()
-        db.add(_essence(db, spec, roll, clip))
+        db.add(_essence(spec, clip))
         db.flush()
         return clip.uuid
 
 
-def _essence(db: Session, spec: ClipSpec, roll: Roll, clip: Clip) -> MediaFile:
+def _essence(spec: ClipSpec, clip: Asset) -> AssetFile:
     audio = spec.asset_type != "ocf"
     card_path = f"{spec.name}.{'wav' if audio else 'mov'}"
-    offload = db.scalars(select(Offload).where(Offload.roll_id == roll.id)).one()
-    return MediaFile(
-        project_id=roll.project_id,
-        roll_id=roll.id,
-        offload_id=offload.id,
-        clip_id=clip.id,
+    return AssetFile(
+        project_id=clip.project_id,
+        offload_id=clip.offload_id,
+        attempt=1,
+        asset_id=clip.id,
         card_relative_path=card_path,
         relative_path=f"01_ORIGINALS/{spec.roll}/{card_path}",
         filename=card_path,
         extension=card_path.rpartition(".")[2],
         role=FileRole.AUDIO if audio else FileRole.ESSENCE,
-        asset_type=db.scalars(select(AssetType).where(AssetType.key == spec.asset_type)).one(),
+        asset_type=clip.asset_type,
         plan_state=PlanState.PLANNED,
         size_bytes=1000,
         copy_status=spec.copy_status,

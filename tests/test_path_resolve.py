@@ -9,8 +9,8 @@ from sqlalchemy import update
 from tests.conftest import login, make_asset_types, make_user
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import AssetStatus, ProjectAsset, Role
-from wah_server.services import project_assets
+from wah_server.models import Asset, AssetStatus, Role
+from wah_server.services import assets
 
 H = dict[str, str]
 EXPORT = {
@@ -147,9 +147,12 @@ def test_register_and_list_assets(client: TestClient, editor: H, project: dict) 
     assert client.post(url, json=body, headers=editor).json()["error"]["code"] == "asset_path_taken"
     _resolve(client, editor, project)
 
-    podcast = client.get(url + "?asset_type=podcast_audio", headers=editor).json()["items"]
+    podcast = client.get(
+        f"/api/v1/assets?project={project['uuid']}&asset_type=podcast_audio", headers=editor
+    ).json()["items"]
     assert [a["relative_path"] for a in podcast] == ["Audio/Podcast/ep1.wav"]
-    assert len(client.get(url, headers=editor).json()["items"]) == 2
+    everything = client.get(f"/api/v1/assets?project={project['uuid']}", headers=editor).json()
+    assert len(everything["items"]) == 2
 
 
 def test_stale_reservations_expire(client: TestClient, editor: H, project: dict) -> None:
@@ -157,13 +160,13 @@ def test_stale_reservations_expire(client: TestClient, editor: H, project: dict)
     old = _resolve(client, editor, project)
     with transaction(write=True) as db:
         db.execute(
-            update(ProjectAsset)
-            .where(ProjectAsset.uuid == old["asset_uuid"])
+            update(Asset)
+            .where(Asset.uuid == old["asset_uuid"])
             .values(reserved_at=utcnow() - timedelta(hours=25))
         )
     with transaction(write=True) as db:
-        assert project_assets.expire_reservations(db) == 1
+        assert assets.expire_reservations(db) == 1
     with transaction(write=False) as db:
-        statuses = {a.uuid: a.status for a in db.query(ProjectAsset)}
+        statuses = {a.uuid: a.status for a in db.query(Asset)}
     assert statuses[old["asset_uuid"]] is AssetStatus.FAILED
     assert statuses[fresh["asset_uuid"]] is AssetStatus.RESERVED

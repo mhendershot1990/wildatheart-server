@@ -17,10 +17,10 @@ from wah_server.models import (
     JobRecipe,
     JobTarget,
     Project,
+    ProjectDay,
     ResolveJob,
     ResolveJobItem,
     ResolveProject,
-    ShootDay,
     StepType,
     User,
     Workstation,
@@ -68,8 +68,9 @@ def send_jobs(
     picked = selected_clips(db, plan.project, data.clips, data.rolls)
     require_renderable(picked)
     jobs: list[ResolveJob] = []
-    for day_id, infos in by_day(picked).items():
-        job = _day_job(db, plan, db.get_one(ShootDay, day_id), infos)
+    for key, infos in by_day(picked).items():
+        day = plan.project.find_day(*key)
+        job = _day_job(db, plan, day, infos) if day else None
         if job is None:
             continue
         job.priority = data.priority
@@ -132,13 +133,13 @@ def _workstation(db: Session, principal: Principal, uuid: str | None) -> Worksta
     return db.get_one(Workstation, principal.actor.workstation_id)
 
 
-def _day_job(db: Session, plan: Plan, day: ShootDay, infos: list[ClipInfo]) -> ResolveJob | None:
+def _day_job(db: Session, plan: Plan, day: ProjectDay, infos: list[ClipInfo]) -> ResolveJob | None:
     """The job for one day, or None when the day has only audio to sync with."""
     audio = plan.audio
     video = [i for i in infos if audio is None or not is_audio(i, audio.asset_type)]
     if not video:
         return None
-    matched = None if audio is None else match_day(db, day, infos, audio)
+    matched = None if audio is None else match_day(db, (plan.project, day), infos, audio)
     context = StepContext(
         project=plan.project,
         day=day,
@@ -148,7 +149,8 @@ def _day_job(db: Session, plan: Plan, day: ShootDay, infos: list[ClipInfo]) -> R
     )
     job = ResolveJob(
         project=plan.project,
-        shoot_day=day,
+        project_day=day.day_number,
+        unit=day.unit,
         recipe=plan.recipe,
         resolve_project=plan.reference,
         target=plan.target.kind,
@@ -174,14 +176,14 @@ def _items(
     audio = matched.clips if matched else []
     items = [
         ResolveJobItem(
-            clip=info.clip,
+            asset=info.clip,
             role=JobItemRole.VIDEO,
             flags=_video_flags(info, matched, timeline=timeline),
         )
         for info in video
     ]
     items += [
-        ResolveJobItem(clip=info.clip, role=JobItemRole.AUDIO, recorder=info.recorder, flags=[])
+        ResolveJobItem(asset=info.clip, role=JobItemRole.AUDIO, recorder=info.recorder, flags=[])
         for info in audio
     ]
     return items
@@ -215,7 +217,7 @@ def _earlier_jobs(
 def _audit(db: Session, principal: Principal, job: ResolveJob) -> None:
     after = {
         "recipe": job.recipe.key,
-        "shoot_day": job.shoot_day.day_number,
+        "shoot_day": job.project_day,
         "resolve_project": job.resolve_project.key,
         "target": job.target.value,
         "items": len(job.items),

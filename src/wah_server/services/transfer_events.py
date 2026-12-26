@@ -11,7 +11,7 @@ from wah_server.errors import AppError
 from wah_server.models import IssueKind, Offload, Severity, TransferEvent
 from wah_server.schemas.transfers import IngestResult, TransferEventIn
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
-from wah_server.services.transfer_handlers import HANDLERS
+from wah_server.services.transfer_handlers import HANDLERS, is_from_past_attempt
 
 LATE_AFTER = timedelta(minutes=10)
 
@@ -44,10 +44,7 @@ def process(db: Session, row: TransferEvent) -> IngestResult:
     try:
         with db.begin_nested():
             offload = _offload_for(db, row)
-            HANDLERS[row.event_type](db, offload, row.payload_json)
-            offload.last_event_at = row.received_at
-            auto_clear(db, offload, {IssueKind.STALLED})  # word from wah-copyd again
-            _flag_if_late(db, offload, row)
+            _apply(db, offload, row)
     except (AppError, UnmatchedEventError, KeyError, ValueError) as error:
         row.process_error = _describe(error)
         return "stored_unmatched"
@@ -55,6 +52,16 @@ def process(db: Session, row: TransferEvent) -> IngestResult:
     row.processed_at = utcnow()
     row.process_error = None
     return "processed"
+
+
+def _apply(db: Session, offload: Offload, row: TransferEvent) -> None:
+    handler = HANDLERS[row.event_type]
+    if is_from_past_attempt(offload, row.copy_job_id):
+        return
+    handler(db, offload, row.payload_json)
+    offload.last_event_at = row.received_at
+    auto_clear(db, offload, {IssueKind.STALLED})  # word from wah-copyd again
+    _flag_if_late(db, offload, row)
 
 
 def list_events(db: Session, *, unprocessed: bool) -> list[TransferEvent]:

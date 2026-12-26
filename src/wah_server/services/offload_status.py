@@ -1,4 +1,4 @@
-"""Offload and roll status: the transition table and recompute (dev-docs/02 lifecycles)."""
+"""Offload and card status: the transition table and recompute (dev-docs/02 lifecycles)."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -6,16 +6,15 @@ from sqlalchemy.orm import Session
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
+    AssetFile,
+    CardStatus,
     CopyStatus,
     FileRole,
-    MediaFile,
+    Issue,
     Offload,
-    OffloadIssue,
     OffloadStatus,
     PlanState,
     Resolution,
-    Roll,
-    RollStatus,
     Severity,
 )
 from wah_server.services import event_feed
@@ -23,19 +22,20 @@ from wah_server.services.issues import open_counts
 
 S = OffloadStatus
 RUNNING = {S.QUEUED, S.COPYING, S.SUSPENDED, S.STALLED}
+# Back to registering: the card is offloaded again (services/offload_reopen.py).
 ALLOWED: dict[OffloadStatus, set[OffloadStatus]] = {
     S.REGISTERING: {S.PENDING, S.CANCELED},
-    S.PENDING: {S.QUEUED, S.NOT_STARTED, S.CANCELED},
-    S.NOT_STARTED: {S.QUEUED, S.CANCELED},
+    S.PENDING: {S.QUEUED, S.NOT_STARTED, S.CANCELED, S.REGISTERING},
+    S.NOT_STARTED: {S.QUEUED, S.CANCELED, S.REGISTERING},
     S.QUEUED: {S.COPYING, S.SUSPENDED, S.STALLED, S.RECONCILING, S.CANCELED},
     S.COPYING: {S.SUSPENDED, S.STALLED, S.RECONCILING, S.CANCELED},
     S.SUSPENDED: {S.COPYING, S.RECONCILING, S.CANCELED},
-    S.STALLED: {S.COPYING, S.RECONCILING, S.CANCELED},
+    S.STALLED: {S.COPYING, S.RECONCILING, S.CANCELED, S.REGISTERING},
     S.RECONCILING: {S.COMPLETED, S.COMPLETED_WITH_WARNINGS, S.FAILED},
-    S.FAILED: {S.COPYING, S.QUEUED, S.COMPLETED, S.COMPLETED_WITH_WARNINGS},
-    S.COMPLETED_WITH_WARNINGS: {S.COPYING, S.QUEUED, S.COMPLETED},
-    S.COMPLETED: set(),
-    S.CANCELED: set(),
+    S.FAILED: {S.COPYING, S.QUEUED, S.COMPLETED, S.COMPLETED_WITH_WARNINGS, S.REGISTERING},
+    S.COMPLETED_WITH_WARNINGS: {S.COPYING, S.QUEUED, S.COMPLETED, S.REGISTERING},
+    S.COMPLETED: {S.REGISTERING},
+    S.CANCELED: {S.REGISTERING},
 }
 IN_PROGRESS = {S.PENDING, S.QUEUED, S.NOT_STARTED, S.COPYING, S.SUSPENDED, S.STALLED, S.RECONCILING}
 
@@ -72,49 +72,42 @@ def settle_offload(db: Session, offload: Offload) -> None:
         transition(offload, S.COMPLETED)
 
 
-def recompute_roll(db: Session, roll: Roll) -> None:
+def recompute_card(db: Session, offload: Offload) -> None:
     """Secured only when every planned file is secured, in-place files indexed, no open errors."""
-    offloads = db.scalars(select(Offload).where(Offload.roll_id == roll.id)).all()
-    open_errors = db.scalar(
-        select(OffloadIssue.id)
-        .where(
-            OffloadIssue.offload_id.in_([o.id for o in offloads]),
-            OffloadIssue.severity == Severity.ERROR,
-            OffloadIssue.resolved_at.is_(None),
-        )
-        .limit(1)
-    )
-    was_secured = roll.status is RollStatus.SECURED
-    if open_errors is not None:
-        roll.status = RollStatus.HAS_ISSUES
-    elif any(o.status in IN_PROGRESS for o in offloads):
-        roll.status = RollStatus.OFFLOADING
-    elif offloads and _all_files_safe(db, roll):
-        roll.status = RollStatus.SECURED
-        roll.secured_at = roll.secured_at or utcnow()
+    db.flush()
+    was_secured = offload.card_status is CardStatus.SECURED
+    if open_counts(db, offload)[Severity.ERROR]:
+        offload.card_status = CardStatus.HAS_ISSUES
+    elif offload.status in IN_PROGRESS:
+        offload.card_status = CardStatus.OFFLOADING
+    elif offload.committed_at is not None and _all_files_safe(db, offload):
+        offload.card_status = CardStatus.SECURED
+        offload.secured_at = offload.secured_at or utcnow()
     else:
-        roll.status = RollStatus.REGISTERED
-    event_feed.roll_changed(db, roll, was_secured)
+        offload.card_status = CardStatus.REGISTERED
+    event_feed.card_changed(db, offload, was_secured)
 
 
-def _all_files_safe(db: Session, roll: Roll) -> bool:
-    # A failure a producer accepted ("corrupted in camera") no longer blocks the roll.
-    accepted = select(OffloadIssue.media_file_id).where(
-        OffloadIssue.resolution == Resolution.ACCEPTED, OffloadIssue.media_file_id.is_not(None)
+def _all_files_safe(db: Session, offload: Offload) -> bool:
+    """Every file ever registered from the card, whichever attempt listed it."""
+    # A failure a producer accepted ("corrupted in camera") no longer blocks the card.
+    accepted = select(Issue.asset_file_id).where(
+        Issue.resolution == Resolution.ACCEPTED, Issue.asset_file_id.is_not(None)
     )
+    of_card = (AssetFile.offload_id == offload.id) & AssetFile.source_file_id.is_(None)
     unsafe = db.scalar(
-        select(MediaFile.id)
+        select(AssetFile.id)
         .where(
-            MediaFile.roll_id == roll.id,
-            MediaFile.role != FileRole.SYSTEM,
-            MediaFile.id.not_in(accepted),
+            of_card,
+            AssetFile.role != FileRole.SYSTEM,
+            AssetFile.id.not_in(accepted),
             (
-                (MediaFile.plan_state == PlanState.PLANNED)
-                & (MediaFile.copy_status != CopyStatus.SECURED)
+                (AssetFile.plan_state == PlanState.PLANNED)
+                & (AssetFile.copy_status != CopyStatus.SECURED)
             )
             | (
-                (MediaFile.plan_state == PlanState.IN_PLACE)
-                & (MediaFile.copy_status != CopyStatus.INDEXED)
+                (AssetFile.plan_state == PlanState.IN_PLACE)
+                & (AssetFile.copy_status != CopyStatus.INDEXED)
             ),
         )
         .limit(1)

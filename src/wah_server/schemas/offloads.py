@@ -143,8 +143,8 @@ class OffloadOut(BaseModel):
 
     uuid: str
     project_uuid: str
-    roll_uuid: str
-    roll_name: str
+    roll_uuid: str = Field(validation_alias="uuid", description="The offload's own uuid.")
+    roll_name: str = Field(validation_alias="name")
     camera_uuid: str | None
     shoot_day_uuid: str | None
     status: OffloadStatus

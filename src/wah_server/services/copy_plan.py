@@ -23,7 +23,7 @@ from wah_server.models import (
     PlanSource,
     PlanState,
     Project,
-    ShootDay,
+    ProjectDay,
 )
 from wah_server.services.asset_types import get_active_type
 from wah_server.services.clip_grouping import ClipGroup, Grouping
@@ -46,7 +46,7 @@ class PlanInputs:
 
     roll_name: str | None
     camera: Camera | None
-    day: ShootDay | None
+    day: ProjectDay | None
     layout: OffloadLayout = OffloadLayout.RULES
     as_is_folder: str | None = None
     excluded: frozenset[str] = frozenset()

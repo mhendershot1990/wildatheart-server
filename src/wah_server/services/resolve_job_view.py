@@ -18,7 +18,7 @@ from wah_server.models import (
 from wah_server.schemas.resolve_jobs import JobDetail, JobItemOut, JobOut, ResolveProjectRef
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.path_resolve import root_relative
-from wah_server.services.project_variables import day_values, project_values
+from wah_server.services.project_variables import project_values
 from wah_server.services.resolve_clips import ClipInfo, describe
 from wah_server.services.resolve_projects import resolve_project_name
 from wah_server.services.skeleton import fixed_part
@@ -27,14 +27,14 @@ from wah_server.services.workstation_mounts import mount_path
 
 def job_out(db: Session, job: ResolveJob) -> JobOut:
     """A job without its items (lists, send results)."""
-    day = job.shoot_day
+    day = job.day
     return JobOut(
         uuid=job.uuid,
         project_uuid=job.project.uuid,
         project_code=job.project.code,
         shoot_day_uuid=day.uuid,
         day_number=day.day_number,
-        session=day_values(day)["session"],
+        session=day.session,
         day_date=day.date,
         recipe_key=job.recipe.key,
         resolve_project_key=job.resolve_project.key,
@@ -63,29 +63,29 @@ def job_out(db: Session, job: ResolveJob) -> JobOut:
 
 def job_detail(db: Session, job: ResolveJob, workstation_id: int | None) -> JobDetail:
     """A job with its items, its Resolve project and paths on `workstation_id`."""
-    infos = {info.clip.id: info for info in describe(db, [item.clip for item in job.items])}
+    infos = {info.clip.id: info for info in describe(db, [item.asset for item in job.items])}
     return JobDetail(
         **job_out(db, job).model_dump(),
         resolve_project=project_ref(db, job.resolve_project, workstation_id),
         project_folder=project_folder(db, job.project, workstation_id),
-        items=[_item_out(item, infos[item.clip_id]) for item in job.items],
+        items=[_item_out(item, infos[item.asset_id]) for item in job.items],
     )
 
 
 def item_out(db: Session, item: ResolveJobItem) -> JobItemOut:
     """One job item with its clip's bin and essence files."""
-    return _item_out(item, describe(db, [item.clip])[0])
+    return _item_out(item, describe(db, [item.asset])[0])
 
 
 def _item_out(item: ResolveJobItem, info: ClipInfo) -> JobItemOut:
-    clip = item.clip
+    clip = item.asset
     return JobItemOut(
         uuid=item.uuid,
         clip_uuid=clip.uuid,
-        clip_name=clip.clip_name,
+        clip_name=clip.name,
         role=item.role,
-        roll=clip.roll.name,
-        camera=clip.roll.camera.label if clip.roll.camera else None,
+        roll=clip.roll_name,
+        camera=clip.camera_label,
         recorder=item.recorder,
         start_tc=clip.start_tc,
         fps=clip.fps,

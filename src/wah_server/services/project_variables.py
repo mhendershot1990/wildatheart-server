@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
-from wah_server.models import FieldType, Project, ProjectField, ProjectFieldValue, ShootDay
+from wah_server.models import FieldType, Project, ProjectDay, ProjectField, ProjectFieldValue
 from wah_server.services.common import get_by_uuid
 from wah_server.templates import BUILTIN_FIELDS, check_value
 
@@ -57,13 +57,13 @@ def project_values(project: Project) -> dict[str, Any]:
     return values
 
 
-def day_values(day: ShootDay | None) -> dict[str, Any]:
+def day_values(day: ProjectDay | None) -> dict[str, Any]:
     """{day}, {day_date}, {session} and {unit} from a shoot day (session: its label, else `01`)."""
     if day is None:
         return {}
     values: dict[str, Any] = {
         "day": day.day_number,
-        "session": day.label or f"{day.day_number:02}",
+        "session": day.session,
         "unit": day.unit,
     }
     if day.date is not None:

@@ -5,7 +5,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from wah_server.models import Project, Roll
+from wah_server.models import Offload, Project
 
 MAX_LENGTH = 64
 NOT_ALLOWED = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -18,12 +18,14 @@ def derived_roll_name(
     """The same card's roll if known, else the volume (or folder) name, unique in the project."""
     if volume_uuid:
         known = db.scalar(
-            select(Roll.name).where(Roll.project_id == project.id, Roll.volume_uuid == volume_uuid)
+            select(Offload.name).where(
+                Offload.project_id == project.id, Offload.volume_uuid == volume_uuid
+            )
         )
         if known is not None:
             return known
     base = sanitize(volume_name or source.rstrip("/").rsplit("/", 1)[-1])
-    taken = set(db.scalars(select(Roll.name).where(Roll.project_id == project.id)))
+    taken = set(db.scalars(select(Offload.name).where(Offload.project_id == project.id)))
     return unique_name(base, taken)
 
 

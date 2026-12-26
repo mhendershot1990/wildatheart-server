@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
 from wah_server.auth.principal import Actor, Principal
@@ -190,11 +189,10 @@ def test_reports_outputs_and_completion(studio: Studio, worker: H, client: TestC
     assert (
         client.post(f"{url}/heartbeat", headers=worker).json()["error"]["code"] == "job_not_active"
     )
-    with transaction(write=False) as db:
-        sources = db.execute(
-            text("SELECT c.clip_name FROM project_asset_sources s JOIN clips c ON c.id = s.clip_id")
-        ).all()
-    assert [tuple(r) for r in sources] == [("A001C001",), ("A001C001",)]
+    renders = client.get(
+        f"/api/v1/assets?source={item['clip_uuid']}", headers=studio.producer
+    ).json()["items"]
+    assert [(a["version_number"], a["project_day"]) for a in renders] == [(2, 1), (1, 1)]
 
 
 def test_proxy_outputs_are_linked(studio: Studio, worker: H, client: TestClient) -> None:
@@ -215,9 +213,9 @@ def test_proxy_outputs_are_linked(studio: Studio, worker: H, client: TestClient)
         json={"status": "completed", "outputs": [done]},
         headers=worker,
     )
-    with transaction(write=False) as db:
-        rows = db.execute(text("SELECT linked_in_resolve_at IS NOT NULL FROM proxies")).all()
-    assert [tuple(r) for r in rows] == [(1,)]
+    clip = client.get(f"/api/v1/clips/{item['clip_uuid']}", headers=worker).json()
+    [proxy] = clip["proxies"]
+    assert proxy["asset_uuid"] == out["asset_uuid"] and proxy["linked_in_resolve_at"]
     other = client.post(
         f"/api/v1/projects/{studio.project['uuid']}/assets",
         json={"asset_type": "proxy", "relative_path": "Elsewhere/x.mov"},

@@ -1,120 +1,135 @@
-"""Shoot days and cameras of a project (dev-docs/02 Projects and shoot metadata)."""
+"""Shoot days and cameras of a project (dev-docs/02 Projects)."""
 
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import Camera, Project, ShootDay
-from wah_server.schemas.projects import CameraCreate, CameraUpdate, ShootDayCreate, ShootDayUpdate
+from wah_server.models import Camera, Project, ProjectDay
+from wah_server.models.shoot import PickListEntry
+from wah_server.schemas.projects import (
+    CameraCreate,
+    CameraOut,
+    CameraUpdate,
+    ShootDayCreate,
+    ShootDayOut,
+    ShootDayUpdate,
+)
 from wah_server.services import audit
-from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
+from wah_server.services.common import PageRequest, ensure_version, get_by_uuid
+from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.project_guard import ensure_active
+from wah_server.services.shoot_columns import camera_edited, day_edited
 
-SHOOT_DAY_FIELDS = ["project_uuid", "day_number", "date", "unit", "label", "notes"]
-CAMERA_FIELDS = ["project_uuid", "label", "make", "model", "serial"]
+NOT_AUDITED = {"uuid", "version"}
 
 
 def list_shoot_days(
     db: Session, project_uuid: str, page: PageRequest
-) -> tuple[list[ShootDay], str | None]:
+) -> tuple[list[ShootDayOut], str | None]:
     """A project's shoot days, newest first."""
     project = get_by_uuid(db, Project, project_uuid)
-    stmt = select(ShootDay).where(ShootDay.project_id == project.id)
-    return paginate(db, stmt, ShootDay, page)
+    rows, next_cursor = DAYS.page(project, page)
+    return [_day_out(project, d) for d in rows], next_cursor
 
 
 def create_shoot_day(
     db: Session, actor: Actor, project_uuid: str, data: ShootDayCreate
-) -> ShootDay:
+) -> ShootDayOut:
     """Add a shoot day; (day_number, unit) must be new in the project."""
     project = get_by_uuid(db, Project, project_uuid)
     ensure_active(project)
-    _ensure_day_free(db, project.id, (data.day_number, data.unit))
-    day = ShootDay(project=project, **data.model_dump())
-    db.add(day)
-    db.flush()
-    after = audit.snapshot(day, SHOOT_DAY_FIELDS)
-    audit.record(db, actor, "shoot_day.create", day, audit.Change(after=after))
-    return day
+    _ensure_day_free(project, data.day_number, data.unit)
+    day = ProjectDay(**data.model_dump())
+    DAYS.save(db, project, day)
+    out = _day_out(project, day)
+    _record(db, actor, "shoot_day.create", audit.Change(after=_audited(out)), day)
+    return out
 
 
 def update_shoot_day(
     db: Session, actor: Actor, uuid: str, data: ShootDayUpdate, expected_version: int | None
-) -> ShootDay:
-    """Edit a shoot day of an active project."""
-    day = get_by_uuid(db, ShootDay, uuid)
+) -> ShootDayOut:
+    """Edit a shoot day of an active project; its cards and clips follow."""
+    project, day = DAYS.find(db, uuid)
     ensure_version(day, expected_version)
-    ensure_active(day.project)
-    changes = data.model_dump(exclude_unset=True)
-    key = (changes.get("day_number", day.day_number), changes.get("unit", day.unit))
-    if key != (day.day_number, day.unit):
-        _ensure_day_free(db, day.project_id, key)
-    before = audit.snapshot(day, SHOOT_DAY_FIELDS)
-    _apply(day, changes)
-    db.flush()
-    change = audit.diff(before, audit.snapshot(day, SHOOT_DAY_FIELDS))
-    audit.record(db, actor, "shoot_day.update", day, change)
-    return day
+    ensure_active(project)
+    edited = _edited(day, data.model_dump(exclude_unset=True))
+    if (edited.day_number, edited.unit) != (day.day_number, day.unit):
+        _ensure_day_free(project, edited.day_number, edited.unit)
+    DAYS.save(db, project, edited)
+    day_edited(db, project.id, day, edited)
+    out = _day_out(project, edited)
+    change = audit.diff(_audited(_day_out(project, day)), _audited(out))
+    _record(db, actor, "shoot_day.update", change, day)
+    return out
 
 
 def list_cameras(
     db: Session, project_uuid: str, page: PageRequest
-) -> tuple[list[Camera], str | None]:
+) -> tuple[list[CameraOut], str | None]:
     """A project's cameras, newest first."""
     project = get_by_uuid(db, Project, project_uuid)
-    stmt = select(Camera).where(Camera.project_id == project.id)
-    return paginate(db, stmt, Camera, page)
+    rows, next_cursor = CAMERAS.page(project, page)
+    return [_camera_out(project, c) for c in rows], next_cursor
 
 
-def create_camera(db: Session, actor: Actor, project_uuid: str, data: CameraCreate) -> Camera:
+def create_camera(db: Session, actor: Actor, project_uuid: str, data: CameraCreate) -> CameraOut:
     """Add a camera; its label must be new in the project."""
     project = get_by_uuid(db, Project, project_uuid)
     ensure_active(project)
-    _ensure_label_free(db, project.id, data.label)
-    camera = Camera(project=project, **data.model_dump())
-    db.add(camera)
-    db.flush()
-    after = audit.snapshot(camera, CAMERA_FIELDS)
-    audit.record(db, actor, "camera.create", camera, audit.Change(after=after))
-    return camera
+    _ensure_label_free(project, data.label)
+    camera = Camera(**data.model_dump())
+    CAMERAS.save(db, project, camera)
+    out = _camera_out(project, camera)
+    _record(db, actor, "camera.create", audit.Change(after=_audited(out)), camera)
+    return out
 
 
 def update_camera(
     db: Session, actor: Actor, uuid: str, data: CameraUpdate, expected_version: int | None
-) -> Camera:
-    """Edit a camera of an active project."""
-    camera = get_by_uuid(db, Camera, uuid)
+) -> CameraOut:
+    """Edit a camera of an active project; its cards and clips follow."""
+    project, camera = CAMERAS.find(db, uuid)
     ensure_version(camera, expected_version)
-    ensure_active(camera.project)
-    changes = data.model_dump(exclude_unset=True)
-    if changes.get("label", camera.label) != camera.label:
-        _ensure_label_free(db, camera.project_id, changes["label"])
-    before = audit.snapshot(camera, CAMERA_FIELDS)
-    _apply(camera, changes)
-    db.flush()
-    change = audit.diff(before, audit.snapshot(camera, CAMERA_FIELDS))
-    audit.record(db, actor, "camera.update", camera, change)
-    return camera
+    ensure_active(project)
+    edited = _edited(camera, data.model_dump(exclude_unset=True))
+    if edited.label != camera.label:
+        _ensure_label_free(project, edited.label)
+    CAMERAS.save(db, project, edited)
+    camera_edited(db, project.id, camera, edited)
+    out = _camera_out(project, edited)
+    change = audit.diff(_audited(_camera_out(project, camera)), _audited(out))
+    _record(db, actor, "camera.update", change, camera)
+    return out
 
 
-def _apply(entity: ShootDay | Camera, changes: dict[str, Any]) -> None:
-    for field, value in changes.items():
-        setattr(entity, field, value)
+def _edited[E: PickListEntry](entry: E, changes: dict[str, Any]) -> E:
+    return entry.model_copy(update={**changes, "version": entry.version + 1})
 
 
-def _ensure_day_free(db: Session, project_id: int, key: tuple[int, str]) -> None:
-    day_number, unit = key
-    existing = db.scalar(
-        select(ShootDay.id).where(
-            ShootDay.project_id == project_id,
-            ShootDay.day_number == day_number,
-            ShootDay.unit == unit,
-        )
-    )
-    if existing is not None:
+def _day_out(project: Project, day: ProjectDay) -> ShootDayOut:
+    return ShootDayOut(project_uuid=project.uuid, **day.model_dump())
+
+
+def _camera_out(project: Project, camera: Camera) -> CameraOut:
+    return CameraOut(project_uuid=project.uuid, **camera.model_dump())
+
+
+def _audited(out: ShootDayOut | CameraOut) -> dict[str, Any]:
+    return out.model_dump(mode="json", exclude=NOT_AUDITED)
+
+
+def _record(
+    db: Session, actor: Actor, action: str, change: audit.Change, entry: PickListEntry
+) -> None:
+    kind = "project_day" if isinstance(entry, ProjectDay) else "camera"
+    audit.record(db, actor, action, audit.EntityRef(kind, entry.uuid), change)
+
+
+def _ensure_day_free(project: Project, day_number: int, unit: str) -> None:
+    if project.find_day(day_number, unit) is not None:
         raise AppError(
             409,
             "shoot_day_exists",
@@ -123,11 +138,8 @@ def _ensure_day_free(db: Session, project_id: int, key: tuple[int, str]) -> None
         )
 
 
-def _ensure_label_free(db: Session, project_id: int, label: str) -> None:
-    existing = db.scalar(
-        select(Camera.id).where(Camera.project_id == project_id, Camera.label == label)
-    )
-    if existing is not None:
+def _ensure_label_free(project: Project, label: str) -> None:
+    if project.find_camera(label) is not None:
         raise AppError(
             409,
             "camera_label_taken",

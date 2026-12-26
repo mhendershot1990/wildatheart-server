@@ -11,15 +11,13 @@ from typing import Any
 from sqlalchemy.orm import Session, object_session
 
 from wah_server.models import (
-    Clip,
+    Asset,
+    CardStatus,
+    Issue,
     Offload,
-    OffloadIssue,
     Project,
-    ProjectAsset,
     ResolveJob,
     ResolveJobStatus,
-    Roll,
-    RollStatus,
     SoftwareRelease,
 )
 from wah_server.services import events
@@ -45,16 +43,16 @@ def offload_changed(offload: Offload) -> None:
     events.stage(object_session(offload), "offload.updated", _offload(offload))
 
 
-def roll_changed(db: Session, roll: Roll, was_secured: bool) -> None:
+def card_changed(db: Session, offload: Offload, was_secured: bool) -> None:
     """roll.secured / roll.unsecured when a recompute moves it into or out of `secured`."""
-    is_secured = roll.status is RollStatus.SECURED
+    is_secured = offload.card_status is CardStatus.SECURED
     if is_secured == was_secured:
         return
-    data = {"uuid": roll.uuid, "project": roll.project_uuid, "name": roll.name}
+    data = {"uuid": offload.uuid, "project": offload.project_uuid, "name": offload.name}
     events.stage(db, "roll.secured" if is_secured else "roll.unsecured", data)
 
 
-def issue_changed(db: Session, issue: OffloadIssue) -> None:
+def issue_changed(db: Session, issue: Issue) -> None:
     """issue.created for an open issue, issue.resolved once it has a resolution."""
     offload = db.get_one(Offload, issue.offload_id)
     data: dict[str, Any] = {
@@ -79,9 +77,9 @@ def metadata_filled(db: Session, offload: Offload, clips: int) -> None:
 def _audited_event(db: Session, action: str, entity: object) -> tuple[str, dict[str, Any]] | None:
     if isinstance(entity, Project):
         return "project.updated", {"uuid": entity.uuid, "project": entity.uuid}
-    if isinstance(entity, Clip) and action == "clip.update":
-        return "clip.updated", {"uuid": entity.uuid, "project": _project_uuid(db, entity)}
-    if isinstance(entity, ProjectAsset):
+    if isinstance(entity, Asset) and action == "clip.update":
+        return "clip.updated", {"uuid": entity.uuid, "project": entity.project_uuid}
+    if isinstance(entity, Asset):
         return "asset.updated", _asset(entity)
     if isinstance(entity, ResolveJob):
         return _job_event(action, entity), _job(entity)
@@ -95,7 +93,7 @@ def _other_event(db: Session, action: str, entity: object) -> tuple[str, dict[st
         return "software.promoted", _release(entity)
     if action in {"backup.completed", "backup.failed"}:
         return "system.backup", {"status": "ok" if action == "backup.completed" else "failed"}
-    if isinstance(entity, OffloadIssue) and action in ISSUE_RESOLVED_ACTIONS:
+    if isinstance(entity, Issue) and action in ISSUE_RESOLVED_ACTIONS:
         issue_changed(db, entity)
     return None
 
@@ -112,13 +110,13 @@ def _offload(offload: Offload) -> dict[str, Any]:
     return {
         "uuid": offload.uuid,
         "project": offload.project_uuid,
-        "roll": offload.roll.name,
-        "roll_uuid": offload.roll_uuid,
+        "roll": offload.name,
+        "roll_uuid": offload.uuid,
         "status": offload.status.value,
     }
 
 
-def _asset(asset: ProjectAsset) -> dict[str, Any]:
+def _asset(asset: Asset) -> dict[str, Any]:
     return {
         "uuid": asset.uuid,
         "project": asset.project_uuid,
@@ -133,7 +131,3 @@ def _job(job: ResolveJob) -> dict[str, Any]:
 
 def _release(release: SoftwareRelease) -> dict[str, Any]:
     return {"uuid": release.uuid, "package": release.package.value, "version": release.version}
-
-
-def _project_uuid(db: Session, clip: Clip) -> str:
-    return db.get_one(Project, clip.project_id).uuid

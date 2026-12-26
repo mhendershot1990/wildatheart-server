@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_user
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
-from wah_server.models import ClipStatus, CopyStatus
+from wah_server.models import AssetStatus, CopyStatus
 
 H = dict[str, str]
 AUDIO = "audio_original"
@@ -115,10 +115,10 @@ def test_timecode_flags(studio: Studio) -> None:
 def test_only_renderable_clips(studio: Studio) -> None:
     add_clip(ClipSpec("SND01", "T001", AUDIO))
     copying = add_clip(
-        ClipSpec("A001", "C1", status=ClipStatus.COPYING, copy_status=CopyStatus.EXPECTED)
+        ClipSpec("A001", "C1", status=AssetStatus.COPYING, copy_status=CopyStatus.EXPECTED)
     )
     partial = add_clip(
-        ClipSpec("A001", "C2", status=ClipStatus.PARTIAL, copy_status=CopyStatus.COPIED)
+        ClipSpec("A001", "C2", status=AssetStatus.PARTIAL, copy_status=CopyStatus.COPIED)
     )
     refused = studio.send(clips=[copying, partial])
     assert refused["error"]["code"] == "clips_not_renderable"

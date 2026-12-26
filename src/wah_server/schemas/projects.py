@@ -8,8 +8,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from wah_server.models.enums import ProjectStatus, RollStatus
-from wah_server.models.projects import DEFAULT_UNIT
+from wah_server.models.enums import CardStatus, ProjectStatus
+from wah_server.models.shoot import DEFAULT_UNIT
 from wah_server.paths import normalize_relative_path
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.project_fields import FieldValue
@@ -115,7 +115,7 @@ class ProjectOut(BaseModel):
 
 class ProjectDetail(ProjectOut):
     rolls_total: int
-    rolls_by_status: dict[RollStatus, int]
+    rolls_by_status: dict[CardStatus, int]
 
 
 class ShootDayCreate(Strict):
@@ -137,8 +137,6 @@ class ShootDayUpdate(Strict):
 
 
 class ShootDayOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     uuid: str
     project_uuid: str
     day_number: int
@@ -164,8 +162,6 @@ class CameraUpdate(Strict):
 
 
 class CameraOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     uuid: str
     project_uuid: str
     label: str

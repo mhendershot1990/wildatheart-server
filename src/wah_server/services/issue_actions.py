@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Offload, OffloadIssue, OffloadStatus, Project, Resolution, Severity
+from wah_server.models import Issue, Offload, OffloadStatus, Project, Resolution, Severity
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, get_by_uuid, paginate
 from wah_server.services.issues import open_counts
-from wah_server.services.offload_status import recompute_roll, transition
+from wah_server.services.offload_status import recompute_card, transition
 
 AUDITED_FIELDS = [
     "kind",
@@ -35,27 +35,27 @@ class IssueFilters:
 
 def list_issues(
     db: Session, filters: IssueFilters, page: PageRequest
-) -> tuple[list[OffloadIssue], str | None]:
+) -> tuple[list[Issue], str | None]:
     """Issues newest first, by project, offload, severity and/or open."""
-    stmt = select(OffloadIssue)
+    stmt = select(Issue)
     if filters.offload_uuid is not None:
         offload = get_by_uuid(db, Offload, filters.offload_uuid)
-        stmt = stmt.where(OffloadIssue.offload_id == offload.id)
+        stmt = stmt.where(Issue.offload_id == offload.id)
     if filters.project_uuid is not None:
         project = get_by_uuid(db, Project, filters.project_uuid)
         stmt = stmt.where(
-            OffloadIssue.offload_id.in_(select(Offload.id).where(Offload.project_id == project.id))
+            Issue.offload_id.in_(select(Offload.id).where(Offload.project_id == project.id))
         )
     if filters.severity is not None:
-        stmt = stmt.where(OffloadIssue.severity == filters.severity)
+        stmt = stmt.where(Issue.severity == filters.severity)
     if filters.open_only:
-        stmt = stmt.where(OffloadIssue.resolved_at.is_(None))
-    return paginate(db, stmt, OffloadIssue, page)
+        stmt = stmt.where(Issue.resolved_at.is_(None))
+    return paginate(db, stmt, Issue, page)
 
 
-def acknowledge(db: Session, actor: Actor, uuid: str) -> OffloadIssue:
+def acknowledge(db: Session, actor: Actor, uuid: str) -> Issue:
     """ "I've seen it": the issue stays open but stops repeat notifications."""
-    issue = get_by_uuid(db, OffloadIssue, uuid)
+    issue = get_by_uuid(db, Issue, uuid)
     if issue.acknowledged_at is None:
         before = audit.snapshot(issue, AUDITED_FIELDS)
         issue.acknowledged_by = actor.user_id
@@ -66,11 +66,9 @@ def acknowledge(db: Session, actor: Actor, uuid: str) -> OffloadIssue:
     return issue
 
 
-def resolve(
-    db: Session, actor: Actor, uuid: str, resolution: Resolution, note: str
-) -> OffloadIssue:
+def resolve(db: Session, actor: Actor, uuid: str, resolution: Resolution, note: str) -> Issue:
     """Accept (can't be fixed) or ignore (false positive); the offload and roll re-settle."""
-    issue = get_by_uuid(db, OffloadIssue, uuid)
+    issue = get_by_uuid(db, Issue, uuid)
     if issue.resolved_at is not None:
         raise AppError(409, "issue_resolved", "This issue is already resolved.")
     before = audit.snapshot(issue, AUDITED_FIELDS)
@@ -97,4 +95,4 @@ def resettle(db: Session, offload: Offload) -> None:
                 else OffloadStatus.COMPLETED
             )
             transition(offload, target)
-    recompute_roll(db, offload.roll)
+    recompute_card(db, offload)

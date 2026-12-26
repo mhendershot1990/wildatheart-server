@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from pydantic import BaseModel
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
@@ -17,9 +18,9 @@ def get_by_uuid[T: Base](db: Session, model: type[T], uuid: str) -> T:
     return row
 
 
-def ensure_version(entity: Base, expected: int | None) -> None:
+def ensure_version(entity: Base | BaseModel, expected: int | None) -> None:
     """Optimistic lock check for If-Match: 409 if the client edited an old version."""
-    current = getattr(entity, "version")  # noqa: B009 — not every Base has it statically
+    current = getattr(entity, "version")  # noqa: B009 — not every row has it statically
     if expected is not None and expected != current:
         raise AppError(
             409,

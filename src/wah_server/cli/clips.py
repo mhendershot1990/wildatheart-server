@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from wah_server.cli.accounts import cli_actor, require_current_schema, require_service_user
 from wah_server.db.engine import transaction
-from wah_server.models import Project, Roll
+from wah_server.models import Offload, Project
 from wah_server.services.clip_regroup import Regrouped, regroup_roll
 from wah_server.services.common import get_by_uuid
 
@@ -39,7 +39,7 @@ def _roll_uuids(args: argparse.Namespace) -> list[str]:
         return [args.roll]
     with transaction(write=False) as db:
         project = get_by_uuid(db, Project, args.project)
-        return list(db.scalars(select(Roll.uuid).where(Roll.project_id == project.id)))
+        return list(db.scalars(select(Offload.uuid).where(Offload.project_id == project.id)))
 
 
 def _print(result: Regrouped) -> None:

@@ -1,11 +1,18 @@
-"""Request/response models for asset types, path profiles and project assets."""
+"""Request/response models for asset types, path profiles and assets."""
 
 import datetime as dt
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from wah_server.models.enums import AssetStatus, ProfileApp, ProfileScope
+from wah_server.models.enums import (
+    AssetStatus,
+    CopyStatus,
+    FileRole,
+    PlanState,
+    ProfileApp,
+    ProfileScope,
+)
 from wah_server.models.storage import PRIMARY_ROOT
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
@@ -145,22 +152,85 @@ class AssetUpdate(Strict):
 
 
 class AssetOut(BaseModel):
+    """A clip from a card, a card's loose files, or a file a tool made."""
+
     model_config = ConfigDict(from_attributes=True)
 
     uuid: str
     project_uuid: str
+    name: str
     asset_type_key: str
-    path_profile_key: str | None
-    relative_path: str
-    storage_root_key: str
-    root_relative_path: str
-    version_number: int | None
     status: AssetStatus
-    size_bytes: int | None
-    checksum_algo: str | None
-    checksum: str | None
+    version_number: int | None
+    offload_uuid: str | None = Field(description="The card it came from; null for tool outputs.")
+    source_uuid: str | None = Field(description="The asset it was made from.")
+
+    camera_label: str | None
+    camera_make: str | None
+    camera_model: str | None
+    camera_serial: str | None
+    project_day: int | None
+    project_date: dt.date | None
+    unit: str | None
+    session: str | None
+
+    codec: str | None
+    container: str | None
+    width: int | None
+    height: int | None
+    fps: str | None
+    start_tc: str | None
+    duration_frames: int | None
+    audio_channels: int | None
+    reel_name: str | None
+    first_frame: int | None
+    last_frame: int | None
+    frame_count: int | None
+
+    # A tool's file; null for card assets, whose files are in the detail.
+    path_profile_key: str | None
+    relative_path: str | None = None
+    storage_root_key: str | None = None
+    root_relative_path: str | None = None
+    size_bytes: int | None = None
+    checksum_algo: str | None = None
+    checksum: str | None = None
     tool: str | None
     reserved_at: dt.datetime | None
     written_at: dt.datetime | None
+
     created_at: dt.datetime
     version: int
+
+
+type FilePlace = Literal["card", "copy", "output"]
+
+
+class AssetFileOut(BaseModel):
+    """One file in one place: on the card, a verified copy of it, or where a tool wrote it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    place: FilePlace = "card"
+    role: FileRole
+    filename: str
+    card_relative_path: str | None
+    relative_path: str | None = Field(description="Planned place in the project folder.")
+    destination: str | None = Field(description="Copies: the destination's label.")
+    storage_root_key: str | None = Field(description="Null on the card and on shuttle drives.")
+    path: str | None = Field(description="From the top of the storage root, or on the shuttle.")
+    absolute_path: str | None = Field(
+        default=None, description="On the calling workstation; null if it isn't mounted there."
+    )
+    plan_state: PlanState | None
+    copy_status: CopyStatus | None
+    size_bytes: int | None
+    checksum_algo: str | None
+    checksum: str | None
+    verified_at: dt.datetime | None
+
+
+class AssetDetail(AssetOut):
+    metadata_json: dict[str, Any] | None
+    files: list[AssetFileOut]
+    derived: list[AssetOut] = Field(description="What was made from it, e.g. proxies.")

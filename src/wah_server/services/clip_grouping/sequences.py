@@ -97,3 +97,12 @@ def _add_folder_sidecars(clips: list[ClipGroup], paths: set[str]) -> None:
             owners = [c for c in owners if parts(path).name.startswith(c.name)]
         if len(owners) == 1:
             owners[0].members.append((path, FileRole.SIDECAR))
+
+
+def frame_range(clip: ClipGroup) -> tuple[int | None, int | None, int | None]:
+    """First frame, last frame and frame count of a sequence clip (Nones for other clips)."""
+    if clip.rule not in {"sequence", "arri"}:
+        return None, None, None
+    splits = [split_frame(path) for path, role in clip.members if role is FileRole.ESSENCE]
+    numbers = [int(split[1]) for split in splits if split]
+    return min(numbers), max(numbers), len(numbers)

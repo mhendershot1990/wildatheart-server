@@ -30,8 +30,8 @@ class ProjectStatus(StrEnum):
     DELETED = "deleted"
 
 
-class RollStatus(StrEnum):
-    """Derived from the roll's offloads, files and issues (dev-docs/02 Roll lifecycle)."""
+class CardStatus(StrEnum):
+    """Is the card safe to format? Derived from its files and issues (dev-docs/02)."""
 
     REGISTERED = "registered"
     OFFLOADING = "offloading"
@@ -73,15 +73,6 @@ class FieldType(StrEnum):
     NUMBER = "number"
 
 
-class AssetStatus(StrEnum):
-    """A tool output's life: reserved by /paths/resolve, then written or failed."""
-
-    RESERVED = "reserved"
-    WRITTEN = "written"
-    FAILED = "failed"
-    DELETED = "deleted"
-
-
 class PlanAction(StrEnum):
     """What a copy rule does with a clip (dev-docs/03 Copy plans)."""
 
@@ -116,7 +107,7 @@ class FileRole(StrEnum):
 
 
 class CopyStatus(StrEnum):
-    """dev-docs/02 Media file lifecycle."""
+    """dev-docs/02 File lifecycle."""
 
     EXPECTED = "expected"
     COPIED = "copied"
@@ -129,8 +120,8 @@ class CopyStatus(StrEnum):
     INDEXED = "indexed"
 
 
-class ClipStatus(StrEnum):
-    """Derived from the clip's files (dev-docs/02 Clip lifecycle)."""
+class AssetStatus(StrEnum):
+    """Card assets: derived from their files. Tool outputs: reserved, then written or failed."""
 
     REGISTERED = "registered"
     COPYING = "copying"
@@ -140,6 +131,9 @@ class ClipStatus(StrEnum):
     MISSING = "missing"
     NOT_PLANNED = "not_planned"
     INDEXED = "indexed"
+    RESERVED = "reserved"
+    WRITTEN = "written"
+    DELETED = "deleted"
 
 
 class MetadataStatus(StrEnum):

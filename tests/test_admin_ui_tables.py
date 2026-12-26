@@ -49,7 +49,7 @@ def test_admin_sees_every_table_with_its_row_count(admin: TestClient) -> None:
     assert '<a href="/admin/tables/workstations">workstations</a></td><td class="num">3<' in (
         response.text
     )
-    assert '<a href="/admin/tables/media_files">media_files</a>' in response.text
+    assert '<a href="/admin/tables/asset_files">asset_files</a>' in response.text
 
 
 def test_viewers_are_turned_away_and_signed_out_users_sent_to_login(client: TestClient) -> None:

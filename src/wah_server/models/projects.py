@@ -1,21 +1,21 @@
-"""Projects, shoot days, cameras and rolls (dev-docs/02 Projects and shoot metadata)."""
+"""Projects (dev-docs/02 Projects)."""
 
-from datetime import date, datetime
-from typing import TYPE_CHECKING
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.enums import CardFormat, ProjectStatus, RollStatus
+from wah_server.models.enums import ProjectStatus
+from wah_server.models.shoot import Camera, ProjectDay
 from wah_server.models.storage import StorageRoot
 
 if TYPE_CHECKING:
     from wah_server.models.project_fields import ProjectFieldValue
 
 DEFAULT_DESTINATION_TEMPLATE = "Footage/D{day:02}/{camera}/{roll}"
-DEFAULT_UNIT = "Main"
 
 
 class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -42,6 +42,9 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     destination_template: Mapped[str] = mapped_column(
         String(500), default=DEFAULT_DESTINATION_TEMPLATE
     )
+    # Pick-lists of ProjectDay and Camera entries (services/shoot_metadata.py).
+    project_days: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    cameras: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     archived_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
@@ -63,78 +66,13 @@ class Project(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
         """Custom field values by field key, as stored (canonical text)."""
         return {v.field.key: v.value for v in sorted(self.field_values, key=lambda v: v.field.key)}
 
+    def find_day(self, number: int | None, unit: str | None) -> ProjectDay | None:
+        """The pick-list's day with this number and unit."""
+        key = (number, unit)
+        found = (d for d in self.project_days if (d["day_number"], d["unit"]) == key)
+        return next((ProjectDay.model_validate(d) for d in found), None)
 
-class ShootDay(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
-    __tablename__ = "shoot_days"
-    __table_args__ = (
-        UniqueConstraint("project_id", "day_number", "unit", name="uq_shoot_days_project_day_unit"),
-    )
-
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
-    day_number: Mapped[int]
-    date: Mapped[date | None]
-    # NOT NULL so the unique constraint holds: SQLite treats NULLs as distinct.
-    unit: Mapped[str] = mapped_column(String(50), default=DEFAULT_UNIT)
-    # Optional name for the day/session in paths ({session}), e.g. `S01` or `Interview-Ana`.
-    label: Mapped[str | None] = mapped_column(String(64))
-    notes: Mapped[str | None] = mapped_column(String(2000))
-
-    project: Mapped[Project] = relationship(lazy="joined")
-
-    @property
-    def project_uuid(self) -> str:
-        return self.project.uuid
-
-
-class Camera(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
-    __tablename__ = "cameras"
-    __table_args__ = (UniqueConstraint("project_id", "label", name="uq_cameras_project_label"),)
-
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
-    label: Mapped[str] = mapped_column(String(20))
-    make: Mapped[str | None] = mapped_column(String(100))
-    model: Mapped[str | None] = mapped_column(String(100))
-    serial: Mapped[str | None] = mapped_column(String(100))
-
-    project: Mapped[Project] = relationship(lazy="joined")
-
-    @property
-    def project_uuid(self) -> str:
-        return self.project.uuid
-
-
-class Roll(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
-    __tablename__ = "rolls"
-    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_rolls_project_name"),)
-
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
-    camera_id: Mapped[int | None] = mapped_column(
-        ForeignKey("cameras.id", ondelete="RESTRICT"), index=True
-    )
-    shoot_day_id: Mapped[int | None] = mapped_column(
-        ForeignKey("shoot_days.id", ondelete="RESTRICT"), index=True
-    )
-    name: Mapped[str] = mapped_column(String(64))
-    volume_name: Mapped[str | None] = mapped_column(String(255))
-    volume_uuid: Mapped[str | None] = mapped_column(String(64), index=True)
-    media_serial: Mapped[str | None] = mapped_column(String(100))
-    capacity_bytes: Mapped[int | None]
-    card_format: Mapped[CardFormat] = mapped_column(str_enum(CardFormat))
-    status: Mapped[RollStatus] = mapped_column(str_enum(RollStatus), default=RollStatus.REGISTERED)
-    secured_at: Mapped[datetime | None]
-
-    project: Mapped[Project] = relationship(lazy="joined")
-    camera: Mapped[Camera | None] = relationship(lazy="joined")
-    shoot_day: Mapped[ShootDay | None] = relationship(lazy="joined")
-
-    @property
-    def project_uuid(self) -> str:
-        return self.project.uuid
-
-    @property
-    def camera_uuid(self) -> str | None:
-        return self.camera.uuid if self.camera else None
-
-    @property
-    def shoot_day_uuid(self) -> str | None:
-        return self.shoot_day.uuid if self.shoot_day else None
+    def find_camera(self, label: str | None) -> Camera | None:
+        """The pick-list's camera with this label."""
+        found = (c for c in self.cameras if c["label"] == label)
+        return next((Camera.model_validate(c) for c in found), None)

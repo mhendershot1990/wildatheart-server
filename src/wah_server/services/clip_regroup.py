@@ -1,7 +1,7 @@
 """Regrouping a roll's registered files into clips with the current rules (dev-docs/03).
 
 Clips are made when an offload is committed; after a rule change this re-runs grouping over
-the roll's media files. Same-named clips are reused (their metadata stays), new ones are
+the card's files. Same-named clips are reused (their metadata stays), new ones are
 created, and old clips left empty are deleted unless someone edited their metadata or
 something uses them: those keep their files and are reported. Copy plans are not touched.
 """
@@ -14,26 +14,28 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.models import (
+    Asset,
+    AssetFile,
     CardFormat,
-    Clip,
-    MediaFile,
+    Issue,
     MetadataSource,
-    OffloadIssue,
-    ProjectAssetSource,
-    Proxy,
+    Offload,
     ResolveJobItem,
-    Roll,
 )
+from wah_server.models.media import LOOSE
 from wah_server.services import audit
+from wah_server.services.card_assets import clips_by_name, put_clip, put_loose
 from wah_server.services.clip_grouping import RULE_VERSION, Grouping, group_files
 from wah_server.services.clip_metadata import rematch_records
 from wah_server.services.common import get_by_uuid
-from wah_server.services.file_status import recompute_clips
+from wah_server.services.file_status import recompute_assets
 from wah_server.services.file_types import load_file_types
-from wah_server.services.offload_status import recompute_roll
+from wah_server.services.offload_status import recompute_card
+from wah_server.services.verified_copies import follow_sources
 
 BATCH = 1000
-USES = (OffloadIssue, ProjectAssetSource, ResolveJobItem, Proxy)
+# A clip in use: an issue is about it, a Resolve job has it, or something was made from it.
+USES = (Issue.asset_id, ResolveJobItem.asset_id, Asset.source_asset_id)
 
 
 @dataclass
@@ -49,94 +51,124 @@ class Regrouped:
 
 
 def regroup_roll(db: Session, actor: Actor, roll_uuid: str) -> Regrouped:
-    """Re-run clip grouping over the roll's media files; idempotent."""
-    roll = get_by_uuid(db, Roll, roll_uuid)
-    files = dict(
-        db.execute(
-            select(MediaFile.card_relative_path, MediaFile.clip_id).where(
-                MediaFile.roll_id == roll.id
-            )
-        ).all()
-    )
-    old = {c.clip_name: c for c in db.scalars(select(Clip).where(Clip.roll_id == roll.id))}
+    """Re-run clip grouping over the roll's card files; idempotent."""
+    offload = get_by_uuid(db, Offload, roll_uuid)
+    files = _card_files(db, offload)
+    old = clips_by_name(db, offload)
     types = load_file_types(db)
     grouping = group_files(sorted(files), types)
     kept = _kept(db, [c for name, c in old.items() if name not in _names(grouping)])
     if kept:
-        held = {path for path, clip_id in files.items() if clip_id in {c.id for c in kept}}
+        kept_ids = {c.id for c in kept}
+        held = {path for path, (asset_id, _) in files.items() if asset_id in kept_ids}
         grouping = group_files(sorted(set(files) - held), types)
-    result = Regrouped(roll.name, grouping.card_format, len(old), 0)
-    result.kept = sorted(c.clip_name for c in kept)
-    clip_at = _attach(db, roll, grouping, old, result)
+    result = Regrouped(offload.name, grouping.card_format, len(old), 0)
+    result.kept = sorted(c.name for c in kept)
+    clip_at = _attach(db, offload, grouping, old, files)
     names = _names(grouping)
+    result.created = [clip.name for clip in grouping.clips if clip.name not in old]
     gone = [c for name, c in old.items() if name not in names and c not in kept]
     result.rematched = rematch_records(gone, clip_at)
-    _delete(db, gone, result)
-    roll.card_format = CardFormat(grouping.card_format)
+    result.removed = sorted(c.name for c in gone)
+    _delete(db, [c.id for c in gone])
+    if not grouping.loose:
+        _delete_loose(db, offload)
+    offload.card_format = CardFormat(grouping.card_format)
     result.clips_after = len(old) - len(gone) + len(result.created)
-    recompute_clips(db, roll)
-    recompute_roll(db, roll)
-    _audit(db, actor, roll, result)
+    recompute_assets(db, offload)
+    recompute_card(db, offload)
+    _audit(db, actor, offload, result)
     return result
+
+
+def _card_files(db: Session, offload: Offload) -> dict[str, tuple[int, int]]:
+    """Each card path's asset and asset type."""
+    rows = db.execute(
+        select(AssetFile.card_relative_path, AssetFile.asset_id, AssetFile.asset_type_id).where(
+            AssetFile.offload_id == offload.id, AssetFile.source_file_id.is_(None)
+        )
+    )
+    return {path: (asset_id, type_id) for path, asset_id, type_id in rows if path}
 
 
 def _names(grouping: Grouping) -> set[str]:
     return {clip.name for clip in grouping.clips}
 
 
-def _kept(db: Session, vanishing: list[Clip]) -> list[Clip]:
+def _kept(db: Session, vanishing: list[Asset]) -> list[Asset]:
     """Clips that would vanish but must stay: manual metadata, or used elsewhere."""
-    ids = [c.id for c in vanishing]
-    used: set[int | None] = set()
-    for model in USES:
-        column = model.clip_id
-        used |= set(db.scalars(select(column).where(column.in_(ids))))
+    used = _used(db, [c.id for c in vanishing])
     return [c for c in vanishing if c.metadata_source is MetadataSource.MANUAL or c.id in used]
 
 
+def _used(db: Session, ids: list[int]) -> set[int]:
+    used: set[int] = set()
+    for column in USES:
+        for start in range(0, len(ids), BATCH):
+            rows = db.scalars(select(column).where(column.in_(ids[start : start + BATCH])))
+            used |= {asset_id for asset_id in rows if asset_id is not None}
+    return used
+
+
 def _attach(
-    db: Session, roll: Roll, grouping: Grouping, old: dict[str, Clip], result: Regrouped
-) -> dict[str, Clip]:
+    db: Session,
+    offload: Offload,
+    grouping: Grouping,
+    old: dict[str, Asset],
+    files: dict[str, tuple[int, int]],
+) -> dict[str, Asset]:
     """Find or create each grouped clip and point its files (and the loose files) at it.
     Returns the clip each grouped path now belongs to."""
-    clip_at: dict[str, Clip] = {}
+    clip_at: dict[str, Asset] = {}
     rows: list[dict[str, Any]] = []
     for group in grouping.clips:
-        clip = old.get(group.name)
-        if clip is None:
-            clip = Clip(project_id=roll.project_id, roll_id=roll.id, clip_name=group.name)
-            db.add(clip)
-            result.created.append(group.name)
-        clip.grouping_rule = group.rule
-        clip.rule_version = RULE_VERSION
+        _, type_id = files[group.members[0][0]]
+        clip = put_clip(db, offload, old, group, type_id)
         db.flush()
         clip_at |= dict.fromkeys((p for p, _ in group.members), clip)
-        rows += [{"_path": p, "clip_id": clip.id, "role": role} for p, role in group.members]
-    rows += [{"_path": p, "clip_id": None, "role": role} for p, role in grouping.loose.items()]
-    _update_files(db, roll, rows)
+        rows += [{"_path": p, "asset_id": clip.id, "role": role} for p, role in group.members]
+    if grouping.loose:
+        loose_id = put_loose(db, offload).id
+        rows += [
+            {"_path": p, "asset_id": loose_id, "role": role} for p, role in grouping.loose.items()
+        ]
+    _update_files(db, offload, rows)
     return clip_at
 
 
-def _update_files(db: Session, roll: Roll, rows: list[dict[str, Any]]) -> None:
+def _update_files(db: Session, offload: Offload, rows: list[dict[str, Any]]) -> None:
     stmt = (
-        update(MediaFile)
-        .where(MediaFile.roll_id == roll.id, MediaFile.card_relative_path == bindparam("_path"))
-        .values(clip_id=bindparam("clip_id"), role=bindparam("role"))
+        update(AssetFile)
+        .where(
+            AssetFile.offload_id == offload.id, AssetFile.card_relative_path == bindparam("_path")
+        )
+        .values(asset_id=bindparam("asset_id"), role=bindparam("role"))
         .execution_options(synchronize_session=False)
     )
     for start in range(0, len(rows), BATCH):
         db.connection().execute(stmt, rows[start : start + BATCH])
+    follow_sources(db, offload)
 
 
-def _delete(db: Session, gone: list[Clip], result: Regrouped) -> None:
-    ids = [c.id for c in gone]
+def _delete(db: Session, ids: list[int]) -> None:
+    db.flush()
     for start in range(0, len(ids), BATCH):
-        db.execute(delete(Clip).where(Clip.id.in_(ids[start : start + BATCH])))
+        db.execute(delete(Asset).where(Asset.id.in_(ids[start : start + BATCH])))
     db.expire_all()
-    result.removed = sorted(c.clip_name for c in gone)
 
 
-def _audit(db: Session, actor: Actor, roll: Roll, result: Regrouped) -> None:
+def _delete_loose(db: Session, offload: Offload) -> None:
+    """The loose-files asset, once every file is in a clip and nothing refers to it."""
+    ids = list(
+        db.scalars(
+            select(Asset.id).where(Asset.offload_id == offload.id, Asset.grouping_rule == LOOSE)
+        )
+    )
+    if not _used(db, ids):
+        _delete(db, ids)
+
+
+def _audit(db: Session, actor: Actor, offload: Offload, result: Regrouped) -> None:
     after = {
         "card_format": result.card_format,
         "rule_version": RULE_VERSION,
@@ -147,4 +179,4 @@ def _audit(db: Session, actor: Actor, roll: Roll, result: Regrouped) -> None:
         "metadata_rematched": result.rematched,
     }
     change = audit.Change(before={"clips": result.clips_before}, after=after)
-    audit.record(db, actor, "roll.regroup", roll, change)
+    audit.record(db, actor, "roll.regroup", offload, change)

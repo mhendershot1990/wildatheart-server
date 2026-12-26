@@ -7,7 +7,7 @@ from sqlalchemy import select
 from tests.offload_helpers import Setup, make_setup, register
 from wah_server.cli import main
 from wah_server.db.engine import transaction
-from wah_server.models import AuditLog, CardFormat, Clip, MediaFile, Roll
+from wah_server.models import Asset, AssetFile, AuditLog, CardFormat, Offload
 from wah_server.services import clip_grouping
 
 H = dict[str, str]
@@ -41,16 +41,16 @@ def _register_with_old_rules(client: TestClient, setup: Setup, mp: pytest.Monkey
         patch.delitem(clip_grouping.RULES, CardFormat.ARRI)
         register(client, setup, CARD)
     with transaction(write=True) as db:
-        roll = db.scalars(select(Roll)).one()
+        roll = db.scalars(select(Offload)).one()
         roll.card_format = CardFormat.GENERIC
-        clips = {c.clip_name: c for c in db.scalars(select(Clip))}
+        clips = {c.name: c for c in db.scalars(select(Asset))}
         clips["shot.0001"].metadata_json = SHOT_RECORD
         return roll.uuid
 
 
 def _edit(client: TestClient, setup: Setup, clip_name: str) -> None:
     with transaction(write=False) as db:
-        uuid = db.scalar(select(Clip.uuid).where(Clip.clip_name == clip_name))
+        uuid = db.scalar(select(Asset.uuid).where(Asset.name == clip_name))
     url = f"/api/v1/clips/{uuid}"
     assert client.patch(url, json={"reel_name": "X"}, headers=setup.producer).status_code == 200
 
@@ -58,13 +58,13 @@ def _edit(client: TestClient, setup: Setup, clip_name: str) -> None:
 def _members() -> dict[str, list[str]]:
     with transaction(write=False) as db:
         rows = db.execute(
-            select(Clip.clip_name, MediaFile.card_relative_path).join(
-                MediaFile, MediaFile.clip_id == Clip.id
+            select(Asset.name, AssetFile.card_relative_path).join(
+                AssetFile, AssetFile.asset_id == Asset.id
             )
         ).all()
     members: dict[str, list[str]] = {}
     for name, path in rows:
-        members.setdefault(name, []).append(path)
+        members.setdefault(name, []).append(str(path))
     return {name: sorted(paths) for name, paths in members.items()}
 
 
@@ -75,7 +75,7 @@ def test_regroup_makes_arri_and_sequence_clips_and_keeps_edited_ones(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     roll_uuid = _register_with_old_rules(client, setup, monkeypatch)
-    assert sorted(_members())[:3] == ["T001", "plate_0001", "plate_0002"]
+    assert sorted(_members())[:3] == ["Loose files", "T001", "plate_0001"]
     _edit(client, setup, "plate_0002")
 
     assert main(["clips", "regroup", "--roll", roll_uuid]) == 0
@@ -87,11 +87,12 @@ def test_regroup_makes_arri_and_sequence_clips_and_keeps_edited_ones(
     assert members["C004C008_250110_R25P"][-1] == f"{ARRI}/C004C008_250110_R25P.xml"
     assert members["plate"] == [f"VFX/plate_{n:04}.dpx" for n in (1, 3, 4)]
     with transaction(write=False) as db:
-        roll = db.scalars(select(Roll)).one()
-        shot = db.scalars(select(Clip).where(Clip.clip_name == "shot")).one()
+        roll = db.scalars(select(Offload)).one()
+        shot = db.scalars(select(Asset).where(Asset.name == "shot")).one()
         audit = db.scalars(select(AuditLog).where(AuditLog.action == "roll.regroup")).one()
         assert roll.card_format is CardFormat.ARRI
         assert (shot.grouping_rule, shot.rule_version, shot.width) == ("sequence", 2, 4096)
+        assert (shot.first_frame, shot.last_frame, shot.frame_count) == (1, 3, 3)
         assert shot.metadata_json == SHOT_RECORD
         assert audit.after_json is not None and audit.after_json["created"] == 3
 
@@ -104,7 +105,7 @@ def test_regroup_is_idempotent(
 ) -> None:
     roll_uuid = _register_with_old_rules(client, setup, monkeypatch)
     with transaction(write=False) as db:
-        project_uuid = db.scalars(select(Roll)).one().project_uuid
+        project_uuid = db.scalars(select(Offload)).one().project_uuid
     assert main(["clips", "regroup", "--project", project_uuid]) == 0
     before = _members()
     capsys.readouterr()

@@ -4,8 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import Camera, Project, ProjectField, ShootDay
+from wah_server.models import Project, ProjectDay, ProjectField
 from wah_server.schemas.copy_preview import MissingVariable, Source, VariableOption
+from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.project_variables import DATE_PARTS
 
 LABELS: dict[str, tuple[Source, str]] = {
@@ -23,7 +24,7 @@ def describe_missing(
 ) -> list[MissingVariable]:
     """One entry per missing variable: label, where it comes from and the choices if known."""
     fields = {f.key: f for f in db.scalars(select(ProjectField))}
-    return [_describe(db, project, name, fields, sorted(missing[name])) for name in sorted(missing)]
+    return [_describe(project, name, fields, sorted(missing[name])) for name in sorted(missing)]
 
 
 def refuse_missing(db: Session, project: Project, missing: dict[str, set[str]]) -> None:
@@ -45,7 +46,6 @@ def refuse_missing(db: Session, project: Project, missing: dict[str, set[str]]) 
 
 
 def _describe(
-    db: Session,
     project: Project,
     name: str,
     fields: dict[str, ProjectField],
@@ -54,7 +54,7 @@ def _describe(
     key = name.split(".", maxsplit=1)[0]
     if name in LABELS:
         source, label = LABELS[name]
-        options = _record_options(db, project, name)
+        options = _record_options(project, name)
         return MissingVariable(
             name=name, label=label, source=source, options=options, profiles=profiles
         )
@@ -63,24 +63,18 @@ def _describe(
     return MissingVariable(name=name, label=name, source="other", profiles=profiles)
 
 
-def _record_options(db: Session, project: Project, name: str) -> list[VariableOption] | None:
+def _record_options(project: Project, name: str) -> list[VariableOption] | None:
     if name == "roll":
         return None
     if name == "camera":
-        cameras = db.scalars(
-            select(Camera).where(Camera.project_id == project.id).order_by(Camera.label)
-        )
+        cameras = sorted(CAMERAS.entries(project), key=lambda c: c.label)
         return [VariableOption(value=c.uuid, label=c.label) for c in cameras]
-    days = db.scalars(
-        select(ShootDay)
-        .where(ShootDay.project_id == project.id)
-        .order_by(ShootDay.day_number, ShootDay.unit)
-    )
+    days = sorted(DAYS.entries(project), key=lambda d: (d.day_number, d.unit))
     usable = [d for d in days if name != "day_date" or d.date is not None]
     return [VariableOption(value=d.uuid, label=_day_label(d)) for d in usable]
 
 
-def _day_label(day: ShootDay) -> str:
+def _day_label(day: ProjectDay) -> str:
     label = day.label or f"Day {day.day_number}"
     return f"{label} ({day.date.isoformat()})" if day.date else label
 

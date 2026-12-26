@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import JobRecipe, Project, ShootDay, StepStatus, StepType
+from wah_server.models import JobRecipe, Project, ProjectDay, StepStatus, StepType
 from wah_server.paths import UnsafePathError
 from wah_server.services.project_variables import day_values, project_values
 from wah_server.services.render_presets import get_active_preset
@@ -20,7 +20,7 @@ from wah_server.templates import fill
 @dataclass(frozen=True)
 class StepContext:
     project: Project
-    day: ShootDay
+    day: ProjectDay
     resolve_project: str  # key
     audio_sources: str | None
     primary_recorder: str | None
@@ -45,7 +45,7 @@ def job_steps(db: Session, recipe: JobRecipe, context: StepContext) -> list[dict
     ]
 
 
-def day_variables(project: Project, day: ShootDay) -> dict[str, Any]:
+def day_variables(project: Project, day: ProjectDay) -> dict[str, Any]:
     """Project and day variables; {date} is the shoot day's date when it has one."""
     values = {**project_values(project), **day_values(day)}
     values["date"] = (day.date or utcnow().date()).isoformat()
