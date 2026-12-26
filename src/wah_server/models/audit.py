@@ -19,7 +19,7 @@ class AuditLog(IdMixin, Base):
 
     occurred_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
     actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    actor_api_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_keys.id"))
+    actor_api_key_id: Mapped[int | None] = mapped_column(ForeignKey("access_tokens.id"))
     actor_label: Mapped[str] = mapped_column(String(100))
     workstation_id: Mapped[int | None] = mapped_column(ForeignKey("workstations.id"))
     action: Mapped[str] = mapped_column(String(64))

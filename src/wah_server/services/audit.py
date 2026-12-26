@@ -15,7 +15,7 @@ from wah_server.models import AuditLog, Config
 from wah_server.services import event_feed
 from wah_server.services.common import PageRequest
 
-SECRET_FIELDS = frozenset({"password_hash", "key_hash", "token_hash"})
+SECRET_FIELDS = frozenset({"password_hash", "token_hash"})
 
 
 @dataclass(frozen=True)

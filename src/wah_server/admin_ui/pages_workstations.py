@@ -16,7 +16,7 @@ from wah_server.admin_ui.rendering import (
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import Workstation, WorkstationOS
+from wah_server.models import PRIMARY_ROOT, Workstation, WorkstationOS
 from wah_server.schemas.admin import WorkstationCreate, WorkstationUpdate
 from wah_server.services import storage_roots, workstation_mounts, workstations
 from wah_server.services.common import get_by_uuid
@@ -24,8 +24,8 @@ from wah_server.services.common import get_by_uuid
 router = APIRouter(prefix="/workstations")
 Admin = Annotated[UiUser, Depends(page("workstations.manage"))]
 AdminPost = Annotated[UiPost, Depends(form("workstations.manage"))]
-CREATE_FIELDS = ["hostname", "display_name", "os", "nas_mount_path"]
-EDIT_FIELDS = ["display_name", "nas_mount_path", "version"]
+CREATE_FIELDS = ["hostname", "display_name", "os", "primary_mount"]
+EDIT_FIELDS = ["display_name", "version"]
 
 
 def _list_page(
@@ -43,10 +43,8 @@ def _edit_page(
     with transaction(write=False) as db:
         station = get_by_uuid(db, Workstation, uuid)
         roots = storage_roots.list_roots(db)
-        mounts = {m.storage_root.key: m.mount_path for m in station.mounts}
     defaults = {
         "display_name": station.display_name,
-        "nas_mount_path": station.nas_mount_path,
         "is_render_node": station.is_render_node,
         "version": str(station.version),
     }
@@ -54,7 +52,6 @@ def _edit_page(
         "workstation": station,
         "values": defaults,
         "roots": roots,
-        "mounts": mounts,
         **context,
     }
     return render(request, "workstation_edit.html", me, full, status)
@@ -70,7 +67,9 @@ def create_workstation(request: Request, post: AdminPost) -> HTMLResponse:
     fields: dict[str, Any] = values(post.form, CREATE_FIELDS)
     fields["is_render_node"] = checked(post.form, "is_render_node")
     try:
-        data = build(WorkstationCreate, fields)
+        entered = {k: v for k, v in fields.items() if k != "primary_mount"}
+        mounts = {PRIMARY_ROOT: fields["primary_mount"]}
+        data = build(WorkstationCreate, {**entered, "mounts": mounts})
         with transaction(write=True) as db:
             station = workstations.create_workstation(db, post.user.actor, data)
     except AppError as error:

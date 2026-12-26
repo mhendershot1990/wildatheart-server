@@ -143,7 +143,7 @@ def test_rights_and_targets(studio: Studio, client: TestClient, admin_headers: H
         ]
         == 201
     )
-    plain = {"hostname": "bay", "display_name": "Bay", "os": "macos", "nas_mount_path": "/V"}
+    plain = {"hostname": "bay", "display_name": "Bay", "os": "macos", "mounts": {"primary": "/V"}}
     bay = client.post("/api/v1/admin/workstations", json=plain, headers=admin_headers).json()
     target = {"kind": "workstation", "workstation": bay["uuid"]}
     assert studio.send(clips=[video], target=target)["error"]["code"] == "not_a_render_node"

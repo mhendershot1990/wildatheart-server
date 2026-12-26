@@ -18,7 +18,7 @@ from wah_server.auth.tokens import new_session_token, sha256_hex
 from wah_server.config import get_settings
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import AuthSession, Role, User
+from wah_server.models import AccessToken, Role, TokenKind, User
 from wah_server.services import audit
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ class LoginAttempt:
 class LoginResult:
     user: User | None = None
     token: str | None = None
-    session: AuthSession | None = None
+    expires_at: datetime | None = None
     error: AppError | None = None
 
 
@@ -86,7 +86,8 @@ def _start_session(db: Session, user: User, attempt: LoginAttempt, now: datetime
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(attempt.password)
     token = new_session_token()
-    session = AuthSession(
+    session = AccessToken(
+        kind=TokenKind.SESSION,
         user_id=user.id,
         token_hash=sha256_hex(token),
         workstation_id=attempt.workstation_id,
@@ -97,11 +98,11 @@ def _start_session(db: Session, user: User, attempt: LoginAttempt, now: datetime
     db.add(session)
     db.flush()
     audit.record(db, actor_for(user, attempt), "auth.login", user)
-    return LoginResult(user=user, token=token, session=session)
+    return LoginResult(user=user, token=token, expires_at=session.expires_at)
 
 
 def logout(db: Session, actor: Actor, session_id: int) -> None:
-    session = db.get(AuthSession, session_id)
+    session = db.get(AccessToken, session_id)
     if session is not None and session.revoked_at is None:
         session.revoked_at = utcnow()
         user = db.get(User, session.user_id)
@@ -112,7 +113,7 @@ def logout(db: Session, actor: Actor, session_id: int) -> None:
 def change_password(db: Session, actor: Actor, session_id: int, change: tuple[str, str]) -> User:
     """Change the caller's own password and log out their other sessions."""
     current, new = change
-    session = db.get(AuthSession, session_id)
+    session = db.get(AccessToken, session_id)
     user = db.get(User, session.user_id) if session else None
     if user is None:
         raise AppError(401, "unauthenticated", "Session not found.")
@@ -128,9 +129,12 @@ def change_password(db: Session, actor: Actor, session_id: int, change: tuple[st
 
 
 def revoke_user_sessions(db: Session, user_id: int, keep_session_id: int | None = None) -> None:
-    stmt = update(AuthSession).where(
-        AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None)
+    """Log a user out everywhere. API keys they created keep working."""
+    stmt = update(AccessToken).where(
+        AccessToken.kind == TokenKind.SESSION,
+        AccessToken.user_id == user_id,
+        AccessToken.revoked_at.is_(None),
     )
     if keep_session_id is not None:
-        stmt = stmt.where(AuthSession.id != keep_session_id)
+        stmt = stmt.where(AccessToken.id != keep_session_id)
     db.execute(stmt.values(revoked_at=utcnow()))

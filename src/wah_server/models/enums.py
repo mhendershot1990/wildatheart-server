@@ -11,7 +11,10 @@ class Role(StrEnum):
     VIEWER = "viewer"
 
 
-class ApiKeyKind(StrEnum):
+class TokenKind(StrEnum):
+    """`session` is a person's login; the rest are API keys for tools."""
+
+    SESSION = "session"
     COPY_AGENT = "copy_agent"
     RESOLVE_WORKER = "resolve_worker"
     MENUBAR = "menubar"

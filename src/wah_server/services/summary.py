@@ -10,7 +10,7 @@ from wah_server.backup.state import read_state
 from wah_server.config import Settings
 from wah_server.db.migrate import current_revision
 from wah_server.db.types import utcnow
-from wah_server.models import ApiKey, User, Workstation
+from wah_server.models import AccessToken, TokenKind, User, Workstation
 from wah_server.schemas.system import AdminSummary
 
 STARTED_AT = utcnow()  # when this server process imported its services: "up since"
@@ -21,8 +21,14 @@ def _count(db: Session, model: type, *conditions: ColumnExpressionArgument[bool]
 
 
 def _active_api_keys(db: Session) -> int:
-    not_expired = or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > utcnow())
-    return _count(db, ApiKey, ApiKey.revoked_at.is_(None), not_expired)
+    not_expired = or_(AccessToken.expires_at.is_(None), AccessToken.expires_at > utcnow())
+    return _count(
+        db,
+        AccessToken,
+        AccessToken.kind != TokenKind.SESSION,
+        AccessToken.revoked_at.is_(None),
+        not_expired,
+    )
 
 
 def _parse(timestamp: str | None) -> datetime | None:

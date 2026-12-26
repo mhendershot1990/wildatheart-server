@@ -95,7 +95,7 @@ def test_absolute_path_uses_the_workstation_record(
         "hostname": "bay2",
         "display_name": "Bay 2",
         "os": "macos",
-        "nas_mount_path": "/Volumes/WAH-RAID/",
+        "mounts": {"primary": "/Volumes/WAH-RAID/"},
     }
     ws = client.post("/api/v1/admin/workstations", json=station, headers=admin_headers).json()
     result = _resolve(client, {**editor, "X-WAH-Workstation": ws["uuid"]}, project)

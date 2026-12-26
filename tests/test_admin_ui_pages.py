@@ -10,7 +10,7 @@ from tests.conftest import PASSWORD, make_user
 from tests.ui_helpers import csrf_from, post_form, ui_login
 from wah_server.admin_ui import pages_audit
 from wah_server.db.engine import transaction
-from wah_server.models import ApiKey, AuditLog, Role, User, Workstation
+from wah_server.models import AccessToken, AuditLog, Role, User, Workstation
 from wah_server.services import backups
 
 NEW_USER = {
@@ -24,7 +24,7 @@ STATION = {
     "hostname": "edit-01.local",
     "display_name": "Edit 1",
     "os": "macos",
-    "nas_mount_path": "/Volumes/Media",
+    "primary_mount": "/Volumes/Media",
 }
 KEY_PATTERN = re.compile(r"wah_[0-9a-f]{8}_[A-Za-z0-9_-]{20,}")
 
@@ -142,10 +142,10 @@ def test_create_key_shows_it_once_then_never(admin: TestClient) -> None:
     full_key = KEY_PATTERN.search(response.text)
     assert full_key is not None
     listing = admin.get("/admin/api-keys").text
-    key = _one(ApiKey, name="hook")
+    key = _one(AccessToken, name="hook")
     assert full_key.group(0) not in listing
-    assert key.key_hash not in listing
-    assert key.key_prefix in listing
+    assert key.token_hash not in listing
+    assert key.key_prefix and key.key_prefix in listing
     assert _audit_actors("api_key.create") == ["user:admin"]
 
 
@@ -160,7 +160,7 @@ def test_key_create_with_workstation_and_expiry(admin: TestClient) -> None:
     }
     token = csrf_from(admin.get("/admin/api-keys").text)
     assert admin.post("/admin/api-keys", data={**form, "csrf_token": token}).status_code == 200
-    key = _one(ApiKey, name="worker")
+    key = _one(AccessToken, name="worker")
     assert key.workstation_id == station.id
     assert key.expires_at is not None and key.expires_at.isoformat() == "2030-01-31T00:00:00+00:00"
 
@@ -180,13 +180,13 @@ def test_revoke_key_asks_first_then_revokes(admin: TestClient) -> None:
         admin.post("/admin/api-keys", data={**form, "csrf_token": token}).text
     )
     assert full_key is not None
-    key = _one(ApiKey, name="old")
+    key = _one(AccessToken, name="old")
     confirm = f"/admin/api-keys/{key.uuid}/revoke"
     assert "Revoke key" in admin.get(confirm).text
-    assert _one(ApiKey, name="old").revoked_at is None  # the GET changed nothing
+    assert _one(AccessToken, name="old").revoked_at is None  # the GET changed nothing
     response = post_form(admin, confirm, confirm, {})
     assert "Revoked key" in response.text
-    assert _one(ApiKey, name="old").revoked_at is not None
+    assert _one(AccessToken, name="old").revoked_at is not None
     api = admin.get(
         "/api/v1/admin/summary", headers={"Authorization": f"Bearer {full_key.group(0)}"}
     )
@@ -196,7 +196,7 @@ def test_revoke_key_asks_first_then_revokes(admin: TestClient) -> None:
 def test_workstation_create_and_edit(admin: TestClient) -> None:
     station = _create_station(admin)
     page = f"/admin/workstations/{station.uuid}"
-    form = {"display_name": "Edit One", "nas_mount_path": "/Volumes/M", "is_render_node": "1"}
+    form = {"display_name": "Edit One", "is_render_node": "1"}
     response = post_form(admin, page, page, {**form, "version": "1"})
     assert "Saved." in response.text
     assert _one(Workstation, uuid=station.uuid).is_render_node

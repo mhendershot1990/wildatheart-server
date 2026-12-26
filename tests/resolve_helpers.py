@@ -87,7 +87,7 @@ def make_studio(client: TestClient, admin_headers: H) -> Studio:
     make_asset_types("audio_original")
     producer = login(client, "pat")
     node = {"hostname": "dit", "display_name": "DIT", "os": "macos"}
-    node |= {"nas_mount_path": "/Volumes/WAH", "is_render_node": True}
+    node |= {"mounts": {"primary": "/Volumes/WAH"}, "is_render_node": True}
     station = client.post("/api/v1/admin/workstations", json=node, headers=admin_headers).json()
     project = client.post(
         "/api/v1/projects", json={"code": "CAP-1", "name": "Grace"}, headers=producer

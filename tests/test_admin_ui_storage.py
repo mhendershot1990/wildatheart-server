@@ -46,7 +46,7 @@ def test_add_edit_and_archive_a_root(admin: TestClient) -> None:
 
 
 def test_set_and_remove_a_mount(admin: TestClient) -> None:
-    form = {"hostname": "bay", "display_name": "Bay", "os": "macos", "nas_mount_path": "/V/N"}
+    form = {"hostname": "bay", "display_name": "Bay", "os": "macos", "primary_mount": "/V/N"}
     post_form(admin, "/admin/workstations", "/admin/workstations", form)
     post_form(admin, "/admin/storage-roots", "/admin/storage-roots", {"key": "arc", "label": "A"})
     with transaction(write=False) as db:

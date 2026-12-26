@@ -2,7 +2,7 @@
 
 Revision ID: 000000000001
 Revises:
-Create Date: 2026-12-25 18:24:56.968998
+Create Date: 2026-12-25 18:26:34.833569
 """
 
 from collections.abc import Sequence
@@ -105,7 +105,8 @@ def upgrade() -> None:
             ),
             nullable=False,
         ),
-        sa.Column("nas_mount_path", sa.String(length=500), nullable=False),
+        sa.Column("mounts", sa.JSON(), nullable=False),
+        sa.Column("cloud_loads", sa.JSON(), nullable=False),
         sa.Column("is_render_node", sa.Boolean(), nullable=False),
         sa.Column("last_seen_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
@@ -118,46 +119,65 @@ def upgrade() -> None:
         sa.UniqueConstraint("uuid", name=op.f("uq_workstations_uuid")),
     )
     op.create_table(
-        "api_keys",
-        sa.Column("name", sa.String(length=100), nullable=False),
+        "access_tokens",
         sa.Column(
             "kind",
             sa.Enum(
+                "session",
                 "copy_agent",
                 "resolve_worker",
                 "menubar",
                 "script",
-                name="apikeykind",
+                name="tokenkind",
                 native_enum=False,
                 create_constraint=True,
                 length=32,
             ),
             nullable=False,
         ),
-        sa.Column("key_prefix", sa.String(length=8), nullable=False),
-        sa.Column("key_hash", sa.String(length=64), nullable=False),
-        sa.Column("scopes", sa.JSON(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("workstation_id", sa.Integer(), nullable=True),
-        sa.Column("created_by", sa.Integer(), nullable=False),
-        sa.Column("last_used_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("expires_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("revoked_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("name", sa.String(length=100), nullable=True),
+        sa.Column("key_prefix", sa.String(length=8), nullable=True),
+        sa.Column("scopes", sa.JSON(), nullable=False),
+        sa.Column("last_used_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("ip", sa.String(length=45), nullable=True),
+        sa.Column("user_agent", sa.String(length=300), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("uuid", sa.String(length=36), nullable=False),
         sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.CheckConstraint(
+            "(kind = 'session') = (key_prefix IS NULL) AND (kind = 'session') = (name IS NULL)",
+            name=op.f("ck_access_tokens_only_keys_are_named"),
+        ),
+        sa.CheckConstraint(
+            "kind != 'session' OR expires_at IS NOT NULL",
+            name=op.f("ck_access_tokens_sessions_expire"),
+        ),
         sa.ForeignKeyConstraint(
-            ["created_by"], ["users.id"], name=op.f("fk_api_keys_created_by_users")
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_access_tokens_user_id_users"),
+            ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
             ["workstation_id"],
             ["workstations.id"],
-            name=op.f("fk_api_keys_workstation_id_workstations"),
+            name=op.f("fk_access_tokens_workstation_id_workstations"),
+            ondelete="RESTRICT",
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_api_keys")),
-        sa.UniqueConstraint("key_prefix", name=op.f("uq_api_keys_key_prefix")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_api_keys_uuid")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_access_tokens")),
+        sa.UniqueConstraint("key_prefix", name=op.f("uq_access_tokens_key_prefix")),
+        sa.UniqueConstraint("token_hash", name=op.f("uq_access_tokens_token_hash")),
+        sa.UniqueConstraint("uuid", name=op.f("uq_access_tokens_uuid")),
     )
+    with op.batch_alter_table("access_tokens", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_access_tokens_user_id"), ["user_id"], unique=False)
+
     op.create_table(
         "projects",
         sa.Column("code", sa.String(length=32), nullable=False),
@@ -210,32 +230,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("storage_root_id", "root_path", name="uq_projects_storage_root_path"),
         sa.UniqueConstraint("uuid", name=op.f("uq_projects_uuid")),
     )
-    op.create_table(
-        "sessions",
-        sa.Column("user_id", sa.Integer(), nullable=False),
-        sa.Column("token_hash", sa.String(length=64), nullable=False),
-        sa.Column("workstation_id", sa.Integer(), nullable=True),
-        sa.Column("ip", sa.String(length=45), nullable=True),
-        sa.Column("user_agent", sa.String(length=300), nullable=True),
-        sa.Column("expires_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("revoked_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["user_id"], ["users.id"], name=op.f("fk_sessions_user_id_users"), ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_sessions_workstation_id_workstations"),
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_sessions")),
-        sa.UniqueConstraint("token_hash", name=op.f("uq_sessions_token_hash")),
-    )
-    with op.batch_alter_table("sessions", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_sessions_user_id"), ["user_id"], unique=False)
-
     op.create_table(
         "software_releases",
         sa.Column(
@@ -295,36 +289,6 @@ def upgrade() -> None:
         )
 
     op.create_table(
-        "workstation_mounts",
-        sa.Column("workstation_id", sa.Integer(), nullable=False),
-        sa.Column("storage_root_id", sa.Integer(), nullable=False),
-        sa.Column("mount_path", sa.String(length=500), nullable=False),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["storage_root_id"],
-            ["storage_roots.id"],
-            name=op.f("fk_workstation_mounts_storage_root_id_storage_roots"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_workstation_mounts_workstation_id_workstations"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_workstation_mounts")),
-        sa.UniqueConstraint(
-            "workstation_id", "storage_root_id", name="uq_workstation_mounts_station_root"
-        ),
-    )
-    with op.batch_alter_table("workstation_mounts", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_workstation_mounts_workstation_id"), ["workstation_id"], unique=False
-        )
-
-    op.create_table(
         "audit_log",
         sa.Column("occurred_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.Column("actor_user_id", sa.Integer(), nullable=True),
@@ -341,8 +305,8 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.ForeignKeyConstraint(
             ["actor_api_key_id"],
-            ["api_keys.id"],
-            name=op.f("fk_audit_log_actor_api_key_id_api_keys"),
+            ["access_tokens.id"],
+            name=op.f("fk_audit_log_actor_api_key_id_access_tokens"),
         ),
         sa.ForeignKeyConstraint(
             ["actor_user_id"], ["users.id"], name=op.f("fk_audit_log_actor_user_id_users")
@@ -730,8 +694,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["requested_by_api_key_id"],
-            ["api_keys.id"],
-            name=op.f("fk_resolve_jobs_requested_by_api_key_id_api_keys"),
+            ["access_tokens.id"],
+            name=op.f("fk_resolve_jobs_requested_by_api_key_id_access_tokens"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -924,8 +888,8 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(
             ["created_by_api_key_id"],
-            ["api_keys.id"],
-            name=op.f("fk_assets_created_by_api_key_id_api_keys"),
+            ["access_tokens.id"],
+            name=op.f("fk_assets_created_by_api_key_id_access_tokens"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
@@ -1002,38 +966,6 @@ def upgrade() -> None:
             sqlite_where=sa.text("grouping_rule != 'loose'"),
         )
 
-    op.create_table(
-        "worker_cloud_loads",
-        sa.Column("workstation_id", sa.Integer(), nullable=False),
-        sa.Column("resolve_project_id", sa.Integer(), nullable=False),
-        sa.Column("media_path", sa.String(length=1000), nullable=False),
-        sa.Column("job_id", sa.Integer(), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["job_id"],
-            ["resolve_jobs.id"],
-            name=op.f("fk_worker_cloud_loads_job_id_resolve_jobs"),
-            ondelete="SET NULL",
-        ),
-        sa.ForeignKeyConstraint(
-            ["resolve_project_id"],
-            ["config.id"],
-            name=op.f("fk_worker_cloud_loads_resolve_project_id_config"),
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_worker_cloud_loads_workstation_id_workstations"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_worker_cloud_loads")),
-        sa.UniqueConstraint(
-            "workstation_id", "resolve_project_id", name="uq_worker_cloud_loads_station_project"
-        ),
-    )
     op.create_table(
         "asset_files",
         sa.Column("asset_id", sa.Integer(), nullable=False),
@@ -1374,7 +1306,6 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_asset_files_asset_id"))
 
     op.drop_table("asset_files")
-    op.drop_table("worker_cloud_loads")
     with op.batch_alter_table("assets", schema=None) as batch_op:
         batch_op.drop_index(
             "uq_assets_offload_name", sqlite_where=sa.text("grouping_rule != 'loose'")
@@ -1426,22 +1357,17 @@ def downgrade() -> None:
         batch_op.drop_index("ix_audit_log_actor")
 
     op.drop_table("audit_log")
-    with op.batch_alter_table("workstation_mounts", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_workstation_mounts_workstation_id"))
-
-    op.drop_table("workstation_mounts")
     with op.batch_alter_table("software_releases", schema=None) as batch_op:
         batch_op.drop_index(
             "uq_software_releases_promoted", sqlite_where=sa.text("status = 'promoted'")
         )
 
     op.drop_table("software_releases")
-    with op.batch_alter_table("sessions", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_sessions_user_id"))
-
-    op.drop_table("sessions")
     op.drop_table("projects")
-    op.drop_table("api_keys")
+    with op.batch_alter_table("access_tokens", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_access_tokens_user_id"))
+
+    op.drop_table("access_tokens")
     op.drop_table("workstations")
     op.drop_table("users")
     op.drop_table("storage_roots")
@@ -1490,7 +1416,7 @@ def _seed() -> None:
         "storage_roots",
         key="primary",
         label="Primary storage",
-        description="The main shared storage. Workstations' NAS mount path.",
+        description="The main shared storage.",
     )
     _config(
         "path_profile",

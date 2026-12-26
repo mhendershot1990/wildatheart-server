@@ -22,7 +22,7 @@ from wah_server.schemas.resolve_worker import (
     OutputRequest,
     StepReport,
 )
-from wah_server.services import resolve_claim, resolve_worker
+from wah_server.services import cloud_loads, resolve_claim, resolve_worker
 from wah_server.services.resolve_job_view import item_out, job_detail
 
 router = APIRouter(tags=["resolve worker"])
@@ -88,5 +88,5 @@ def complete(uuid: str, body: CompleteRequest, principal: Worker) -> LeaseOut:
 def forget_cloud_load(uuid: str, resolve_project: str, principal: StationsAdmin) -> Response:
     """After removing a cloud project from that machine's Resolve: its next load is a first."""
     with transaction(write=True) as db:
-        resolve_claim.forget_cloud_load(db, principal.actor, uuid, resolve_project)
+        cloud_loads.forget_first_load(db, principal.actor, uuid, resolve_project)
     return Response(status_code=204)
