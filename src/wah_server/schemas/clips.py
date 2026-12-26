@@ -57,7 +57,7 @@ class ClipFileOut(BaseModel):
     # On the calling workstation; null if it doesn't mount the project's root.
     absolute_path: str | None = None
     role: FileRole
-    asset_type_key: str
+    asset_type_key: str | None
     plan_state: PlanState
     copy_status: CopyStatus
     size_bytes: int
@@ -110,7 +110,7 @@ class MediaFileOut(BaseModel):
     card_relative_path: str
     relative_path: str | None
     role: FileRole
-    asset_type_key: str
+    asset_type_key: str | None
     plan_state: PlanState
     copy_status: CopyStatus
     size_bytes: int

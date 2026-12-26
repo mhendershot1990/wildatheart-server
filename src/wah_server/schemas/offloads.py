@@ -15,6 +15,7 @@ from wah_server.models.enums import (
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
+from wah_server.schemas.tags import FileTag, Tags
 from wah_server.schemas.users import Strict
 
 PAGE_LINES = 2000
@@ -45,16 +46,6 @@ Excluded = Annotated[
         "file is skipped whole; the files stay registered as not_planned.",
     ),
 ]
-ProfileOverrides = Annotated[
-    dict[RelativePath, str],
-    Field(
-        default_factory=dict,
-        max_length=MAX_EXCLUDED,
-        description="Card-relative file or folder → path profile key, for this offload only. "
-        "A clip with any covered file goes to that profile instead of the copy rules' choice "
-        "(the longest covering path wins; exclusions still win). rules layout only.",
-    ),
-]
 AsIsFolder = Annotated[
     RelativePath | None,
     Field(description="as_is only: a folder under the project root. Default: the root itself."),
@@ -66,13 +57,13 @@ class OffloadStart(Strict):
     roll_name: str | None = Field(
         default=None,
         pattern=ROLL_NAME,
-        description="Required for layout=rules. as_is: default from volume_name, else the "
+        description="Required for layout=rules. Otherwise: default from volume_name, else the "
         "source folder's name, made unique in the project.",
     )
     layout: OffloadLayout = OffloadLayout.RULES
     as_is_folder: AsIsFolder = None
     exclude: Excluded
-    profile_overrides: ProfileOverrides
+    tags: Tags = Field(default_factory=dict)
     camera_uuid: str | None = None
     shoot_day_uuid: str | None = None
     source_root: AbsolutePath
@@ -87,7 +78,7 @@ class OffloadStart(Strict):
     def _layout_fields(self) -> OffloadStart:
         if self.layout is OffloadLayout.RULES and self.roll_name is None:
             raise ValueError("a rules layout needs roll_name")
-        if self.layout is OffloadLayout.RULES and self.as_is_folder is not None:
+        if self.layout is not OffloadLayout.AS_IS and self.as_is_folder is not None:
             raise ValueError("as_is_folder needs layout as_is")
         return self
 
@@ -103,9 +94,7 @@ class OffloadUpdate(Strict):
     exclude: Annotated[list[RelativePath] | None, NotNull] = Field(
         default=None, max_length=MAX_EXCLUDED
     )
-    profile_overrides: Annotated[dict[RelativePath, str] | None, NotNull] = Field(
-        default=None, max_length=MAX_EXCLUDED
-    )
+    tags: Annotated[Tags | None, NotNull] = None
 
 
 class ManifestEntry(BaseModel):
@@ -151,7 +140,7 @@ class OffloadOut(BaseModel):
     layout: OffloadLayout
     as_is_folder: str | None
     exclude: list[str] = Field(validation_alias="excluded_paths")
-    profile_overrides: dict[str, str]
+    tags: dict[str, FileTag]
     source_root: str
     is_reoffload: bool
     expected_file_count: int
@@ -177,9 +166,9 @@ class PlanLine(BaseModel):
     path: str
     clip: str | None
     action: PlanAction
-    asset_type: str
-    target_folder: str | None
-    target: str | None  # target_folder + "/" + path: wah-copyd's PlanStore reads this one
+    asset_type: str | None  # null only for skipped files
+    target_folder: str | None  # null with layout sort: the source path isn't kept below it
+    target: str | None  # the file's path under each destination root
 
 
 class PlanPage(BaseModel):

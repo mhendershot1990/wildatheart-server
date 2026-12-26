@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import PathProfile, ProfileApp, Project
+from wah_server.models import PathProfile, ProfileApp, ProfileScope, Project
 from wah_server.models.assets import PROJECT_ROOT, SYSTEM_ASSET_TYPES
 from wah_server.schemas.assets import PathProfileCreate, PathProfileUpdate
 from wah_server.services import audit, config_store
@@ -45,6 +45,15 @@ def effective_profiles(db: Session, project_uuid: str, app: ProfileApp | None) -
     by_key.pop(PROJECT_ROOT, None)
     wanted = {app, ProfileApp.ANY} if app else set(ProfileApp)
     return [p for key, p in sorted(by_key.items()) if p.app in wanted]
+
+
+def offload_profiles(db: Session, project: Project) -> dict[str, PathProfile]:
+    """The profiles an offload can copy into, by key: folders of the project, on its root."""
+    return {
+        p.key: p
+        for p in effective_profiles(db, project.uuid, None)
+        if p.scope is ProfileScope.PROJECT and p.storage_root_key == project.storage_root_key
+    }
 
 
 def effective_profile(db: Session, project: Project, key: str) -> PathProfile:

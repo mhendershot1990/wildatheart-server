@@ -1,20 +1,22 @@
-"""GET /assets: clips, loose files and tool outputs in one list, and one asset in full."""
+"""GET /assets: clips, documents, loose files and tool outputs in one list; one asset in full."""
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tests.copyd_sim import Copyd
-from tests.offload_helpers import Setup, make_setup, register
+from tests.offload_helpers import Setup, add_rule, make_setup, register
 
 H = dict[str, str]
 FRAMES = [(f"VFX/shot.{n:04}.exr", 10) for n in range(1001, 1005)]
-CARD = [("A001_C001.MOV", 1000), *FRAMES, ("notes.xyz", 3)]
+CARD = [("A001_C001.MOV", 1000), *FRAMES, ("notes.xyz", 3), (".DS_Store", 1)]
 NAS_FILE = "Projects/WAH-7/Footage/D03/A/A001/A001_C001.MOV"
 
 
 @pytest.fixture
 def setup(client: TestClient, admin_headers: H) -> Setup:
-    return make_setup(client, admin_headers)
+    setup = make_setup(client, admin_headers)
+    add_rule(client, setup.producer, 902, "**/*.xyz")
+    return setup
 
 
 @pytest.fixture
@@ -42,17 +44,18 @@ def add_output(client: TestClient, setup: Setup, path: str) -> dict:
 def test_one_list_with_filters(client: TestClient, setup: Setup, offload: dict) -> None:
     add_output(client, setup, "Proxies/a.mov")
     project = f"project={setup.project['uuid']}"
-    everything = ["A001_C001", "Loose files", "a", "shot"]
+    everything = ["A001_C001", "Loose files", "a", "notes.xyz", "shot"]
     assert names(client, setup, project) == everything
     assert names(client, setup, "") == everything
     assert names(client, setup, f"offload={offload['uuid']}") == [
         "A001_C001",
         "Loose files",
+        "notes.xyz",
         "shot",
     ]
     assert names(client, setup, "asset_type=card_extras") == ["Loose files"]
     assert names(client, setup, "status=written") == ["a"]
-    assert len(names(client, setup, "camera=A&project_day=3")) == 3
+    assert len(names(client, setup, "camera=A&project_day=3")) == 4
     assert names(client, setup, "camera=B") == []
     clips = client.get(
         f"/api/v1/projects/{setup.project['uuid']}/clips", headers=setup.assistant
@@ -77,8 +80,9 @@ def test_detail_says_where_every_copy_is(client: TestClient, setup: Setup, offlo
     assert files["NAS"]["absolute_path"] == f"/Volumes/WAH-RAID/{NAS_FILE}"
     assert files["NAS"]["checksum"] == files["card"]["checksum"]
     assert files["Shuttle 1"]["storage_root_key"] is None
-    loose = client.get(f"/api/v1/clips/{by_name['Loose files']['uuid']}", headers=setup.assistant)
-    assert loose.status_code == 404
+    for name in ("Loose files", "notes.xyz"):
+        url = f"/api/v1/clips/{by_name[name]['uuid']}"
+        assert client.get(url, headers=setup.assistant).status_code == 404, "not a clip"
 
 
 def test_a_tool_cannot_take_a_card_files_place(

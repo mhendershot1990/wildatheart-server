@@ -18,12 +18,11 @@ from wah_server.models import (
     AssetFile,
     AssetStatus,
     CopyStatus,
-    FileRole,
     Offload,
     PlanState,
 )
-from wah_server.services.card_assets import clips_by_name, put_clip, put_loose
-from wah_server.services.copy_plan import Decision, Plan, target_path
+from wah_server.services.card_assets import apply_decision, assets_by_name, put_clip, put_loose
+from wah_server.services.copy_plan import Plan, PlannedFile
 from wah_server.services.staged_manifest import ManifestLine
 from wah_server.services.verified_copies import follow_sources, forget_copies, update_files
 
@@ -61,33 +60,26 @@ class _Known:
 
 
 def write_plan(
-    db: Session,
-    offload: Offload,
-    plan: Plan,
-    manifest: dict[str, ManifestLine],
-    loose_roles: dict[str, FileRole],
+    db: Session, offload: Offload, plan: Plan, manifest: dict[str, ManifestLine]
 ) -> Written:
     """Create or update the assets and card files the plan describes."""
-    known = clips_by_name(db, offload)
+    known = assets_by_name(db, offload)
     rows: list[dict[str, Any]] = []
     for group, decision in plan.clips:
-        clip = put_clip(db, offload, known, group, decision.asset_type.id)
+        clip = put_clip(db, offload, known, group)
+        apply_decision(clip, decision)
         clip.status = CLIP_STATUS[decision.state]
         db.flush()
-        rows += [
-            _file_row(offload, manifest[p], role, decision, clip.id) for p, role in group.members
-        ]
+        files = plan.clip_files(group, decision)
+        rows += [_file_row(offload, manifest[f.path], f, clip.id) for f in files]
     if plan.loose:
         loose_id = put_loose(db, offload).id
-        rows += [
-            _file_row(offload, manifest[p], loose_roles.get(p, FileRole.OTHER), d, loose_id)
-            for p, d in plan.loose.items()
-        ]
+        rows += [_file_row(offload, manifest[f.path], f, loose_id) for f in plan.loose]
     _upsert_files(db, offload, rows)
     states = Counter(row["plan_state"] for row in rows)
     planned = [r for r in rows if r["plan_state"] is PlanState.PLANNED]
     return Written(
-        clips=len(plan.clips),
+        clips=sum(group.is_clip for group, _ in plan.clips),
         by_state=states,
         planned_files=len(planned),
         planned_bytes=sum(r["size_bytes"] for r in planned),
@@ -95,22 +87,21 @@ def write_plan(
 
 
 def _file_row(
-    offload: Offload, line: ManifestLine, role: FileRole, decision: Decision, asset_id: int
+    offload: Offload, line: ManifestLine, file: PlannedFile, asset_id: int
 ) -> dict[str, Any]:
     name = line.path.rsplit("/", 1)[-1]
-    planned = decision.state is PlanState.PLANNED
-    target = target_path(decision.folder, line.path) if planned else None
+    decision = file.decision
     return {
         "project_id": offload.project_id,
         "offload_id": offload.id,
         "attempt": offload.attempt,
         "asset_id": asset_id,
         "card_relative_path": line.path,
-        "relative_path": target,
+        "relative_path": file.target,
         "filename": name,
         "extension": name.rsplit(".", 1)[-1].lower() if "." in name else "",
-        "role": role,
-        "asset_type_id": decision.asset_type.id,
+        "role": file.role,
+        "asset_type_id": file.asset_type.id if file.asset_type else None,
         "plan_state": decision.state,
         "copy_rule_id": decision.rule.id if decision.rule else None,
         "path_profile_id": decision.profile.id if decision.profile else None,

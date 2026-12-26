@@ -48,7 +48,7 @@ KEPT = (
     "copyd_version",
     "as_is_folder",
     "excluded_paths",
-    "profile_overrides",
+    "tags",
 )
 # About the last attempt's run only; what it left unverified keeps its own issues.
 CLEARED = {

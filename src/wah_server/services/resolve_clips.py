@@ -19,6 +19,7 @@ from wah_server.models import (
     ProjectDay,
 )
 from wah_server.models.media import is_clip
+from wah_server.services.clip_grouping import card_roots, container
 from wah_server.services.file_status import ESSENCE_ROLES
 from wah_server.services.shoot_columns import shot_on
 
@@ -48,7 +49,7 @@ class ClipInfo:
 
     @property
     def recorder(self) -> str:
-        """A recorder is its roll's camera (e.g. `SND`), else the roll itself."""
+        """A recorder is its camera (e.g. `SND`), else the roll itself."""
         return self.clip.camera_label or self.clip.roll_name
 
     @property
@@ -98,10 +99,11 @@ def describe(db: Session, clips: list[Asset]) -> list[ClipInfo]:
         info = infos[media.asset_id]
         if media.copy_status is not None:
             info.statuses.add(media.copy_status)
-        info.asset_types.add(media.asset_type_key)
+        if media.asset_type_key is not None:
+            info.asset_types.add(media.asset_type_key)
         if media.relative_path is not None:
             info.files.append(media.relative_path)
-            info.bin = info.bin or _bin(media)
+            info.bin = info.bin or _bin(media, info.clip.grouping_rule or "")
     return sorted(infos.values(), key=lambda i: (i.clip.roll_name, i.clip.name))
 
 
@@ -119,13 +121,13 @@ def require_renderable(infos: list[ClipInfo]) -> None:
 
 
 def by_day(infos: list[ClipInfo]) -> dict[DayKey, list[ClipInfo]]:
-    """Clips grouped by their roll's shoot day; 422 for clips without one."""
+    """Clips grouped by their shoot day; 422 for clips without one."""
     without = [i.clip.uuid for i in infos if i.day_key is None]
     if without:
         raise AppError(
             422,
             "no_shoot_day",
-            "Some clips' rolls have no shoot day; set it first.",
+            "Some clips have no shoot day; set it first.",
             {"clips": without},
         )
     grouped: dict[DayKey, list[ClipInfo]] = defaultdict(list)
@@ -135,10 +137,11 @@ def by_day(infos: list[ClipInfo]) -> dict[DayKey, list[ClipInfo]]:
     return dict(sorted(grouped.items()))
 
 
-def _bin(media: AssetFile) -> str:
-    """The card's folder under the project: the planned path minus the card-relative part."""
+def _bin(media: AssetFile, rule: str) -> str:
+    """The card's folder under the project: the planned path minus the card-relative part.
+    A sorted file kept less of its path: the folder its clip was put in."""
     relative = media.relative_path or ""
     on_card = media.card_relative_path
     if on_card and relative.endswith(on_card):
         return relative[: -len(on_card)].rstrip("/")
-    return relative.rpartition("/")[0]
+    return container(relative, rule, card_roots([relative]))

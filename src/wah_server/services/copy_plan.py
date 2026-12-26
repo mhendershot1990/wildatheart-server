@@ -1,9 +1,8 @@
-"""Turning a grouped card into a copy plan (dev-docs/03 Copy plans).
+"""Turning a grouped source into a copy plan (dev-docs/03 Copy plans).
 
-Rules, overrides and exclusions apply per clip, never per file, so a camera clip is never
-split, and each clip keeps its card-relative structure under the folder its profile resolves
-to. Precedence: exclusion (skip) > profile override > copy rules > default ocf. The `as_is`
-layout skips all but exclusions: every clip goes to the same folder, in the source's shape.
+First what each asset is, then where it goes. The asset type is the user's tag, else a copy
+rule's (Camera card only), else automatic for camera files. Anything else stays untagged and
+stops the commit. Everything is decided per asset, never per file, so a clip is never split.
 """
 
 from collections.abc import Iterator, Mapping
@@ -15,6 +14,7 @@ from sqlalchemy.orm import Session
 from wah_server.models import (
     AssetType,
     Camera,
+    CardFormat,
     CopyRule,
     FileRole,
     OffloadLayout,
@@ -25,13 +25,23 @@ from wah_server.models import (
     Project,
     ProjectDay,
 )
+from wah_server.models.assets import CARD_EXTRAS, OCF_SIDECAR
+from wah_server.schemas.tags import FileTag
 from wah_server.services.asset_types import get_active_type
-from wah_server.services.clip_grouping import ClipGroup, Grouping
+from wah_server.services.clip_grouping import ClipGroup, Grouping, container, is_camera_clip
 from wah_server.services.copy_rules import effective_rules
-from wah_server.services.path_profiles import OCF, effective_profile
+from wah_server.services.path_profiles import OCF
+from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import Exclusions
-from wah_server.services.plan_folders import FolderResolver, offload_values
-from wah_server.services.plan_overrides import Overrides
+from wah_server.services.plan_folders import Missing, ShotWith
+from wah_server.services.plan_places import (
+    CardDetails,
+    FolderChoice,
+    Places,
+    outer,
+    roll_from_folder,
+)
+from wah_server.services.plan_tags import Covering, TagLookup
 
 STATES = {
     PlanAction.COPY: PlanState.PLANNED,
@@ -42,7 +52,7 @@ STATES = {
 
 @dataclass(frozen=True)
 class PlanInputs:
-    """Everything besides the card that decides a plan: the roll's details and the layout."""
+    """Everything besides the files that decides a plan: the card's details and the user's."""
 
     roll_name: str | None
     camera: Camera | None
@@ -50,162 +60,180 @@ class PlanInputs:
     layout: OffloadLayout = OffloadLayout.RULES
     as_is_folder: str | None = None
     excluded: frozenset[str] = frozenset()
-    overrides: Mapping[str, str] = field(default_factory=dict)  # card path → profile key
+    tags: Mapping[str, FileTag] = field(default_factory=dict)
+
+    @property
+    def mixed(self) -> bool:
+        """The source may hold several camera formats, not one card's."""
+        return self.layout is not OffloadLayout.RULES
 
 
 @dataclass(frozen=True)
 class Decision:
     state: PlanState
-    asset_type: AssetType
-    rule: CopyRule | None
-    profile: PathProfile | None
-    folder: str | None  # target folder for planned files ("" = the project root itself)
-    source: PlanSource = PlanSource.RULE
+    asset_type: AssetType | None  # None: untagged, which only skipped files may be
+    source: PlanSource | None
+    shot: ShotWith
+    rule: CopyRule | None = None
+    profile: PathProfile | None = None
+    folder: str | None = None  # target folder for planned files ("" = the project root itself)
+    dropped: str = ""  # the source folder left out of the target path
+    tag_path: str | None = None  # the longest tagged path covering it
 
 
-@dataclass
-class OverrideHit:
-    """What one override entry governs: its decision and the card paths of its clips."""
-
+@dataclass(frozen=True)
+class PlannedFile:
+    path: str
+    role: FileRole
+    asset_type: AssetType | None
     decision: Decision
-    clips: int
-    paths: list[str]
+
+    @property
+    def target(self) -> str | None:
+        """Its path under the project root; None if it isn't copied or a value is missing."""
+        folder = self.decision.folder
+        if self.decision.state is not PlanState.PLANNED or folder is None:
+            return None
+        kept = self.path.removeprefix(f"{self.decision.dropped}/")
+        return f"{folder}/{kept}" if folder else kept
 
 
 @dataclass(frozen=True)
 class Plan:
     clips: list[tuple[ClipGroup, Decision]]
-    loose: dict[str, Decision]  # files without a clip, by card path
-    missing: dict[str, set[str]] = field(default_factory=dict)  # variable → profile keys
-    overridden: dict[str, OverrideHit] = field(default_factory=dict)  # by override path
+    loose: list[PlannedFile]
+    sidecar_type: AssetType
+    missing: dict[str, Missing]  # by variable
+    folder_choices: dict[str, FolderChoice]  # by asset type
 
+    def clip_files(self, clip: ClipGroup, decision: Decision) -> Iterator[PlannedFile]:
+        """A clip's files. The sidecars of a camera original have a type of their own."""
+        kind = decision.asset_type
+        sidecar = self.sidecar_type if kind is not None and kind.key == OCF else kind
+        for path, role in clip.members:
+            yield PlannedFile(path, role, sidecar if role is FileRole.SIDECAR else kind, decision)
 
-def target_path(folder: str | None, path: str) -> str:
-    """A planned file's path under the project root."""
-    return f"{folder}/{path}" if folder else path
-
-
-def plan_files(plan: Plan) -> Iterator[tuple[str, Decision]]:
-    """Every file of the plan with its decision."""
-    for clip, decision in plan.clips:
-        for path, _ in clip.members:
-            yield path, decision
-    yield from plan.loose.items()
+    def files(self) -> Iterator[PlannedFile]:
+        """Every file of the source."""
+        for clip, decision in self.clips:
+            yield from self.clip_files(clip, decision)
+        yield from self.loose
 
 
 def build_plan(db: Session, project: Project, inputs: PlanInputs, grouping: Grouping) -> Plan:
-    """Decide every clip's fate: exclusions, then overrides, then rules, then the default."""
-    excluded = Exclusions(inputs.excluded)
-    if inputs.layout is OffloadLayout.AS_IS:
-        return _as_is_plan(db, inputs.as_is_folder or "", grouping, excluded)
-    decider = _Decider(db, project, inputs)
-    overrides = Overrides(inputs.overrides)
-    plan = Plan(clips=[], loose={})
-    for clip in grouping.clips:
-        rule = decider.match(clip, grouping.card_format)
-        entry = overrides.for_clip(clip)
-        if excluded.covers_clip(clip):
-            decision = decider.skipped(rule)
-        elif entry is not None:
-            decision = decider.override(entry)
-            _note_override(plan, entry, decision, [p for p, _ in clip.members], clips=1)
-        else:
-            decision = decider.decide(rule)
-        plan.clips.append((clip, decision))
-    for path in grouping.loose:
-        plan.loose[path] = _loose_decision(decider, excluded, overrides, plan, path)
-    plan.missing.update(decider.folders.missing)
-    return plan
-
-
-def _loose_decision(
-    decider: _Decider, excluded: Exclusions, overrides: Overrides, plan: Plan, path: str
-) -> Decision:
-    if excluded.covers(path):
-        return decider.skipped(None)
-    entry = overrides.for_path(path)
-    if entry is None:
-        return decider.decide(None)
-    decision = decider.override(entry)
-    _note_override(plan, entry, decision, [path], clips=0)
-    return decision
-
-
-def _note_override(
-    plan: Plan, entry: str, decision: Decision, paths: list[str], clips: int
-) -> None:
-    hit = plan.overridden.setdefault(entry, OverrideHit(decision, 0, []))
-    hit.clips += clips
-    hit.paths.extend(paths)
-
-
-def _as_is_plan(db: Session, folder: str, grouping: Grouping, excluded: Exclusions) -> Plan:
-    """Every clip to `folder/<card path>`. System files (.DS_Store…) aren't copied: two
-    drives' would collide at the same project path."""
-    ocf = get_active_type(db, OCF)
-    copy = Decision(PlanState.PLANNED, ocf, None, None, folder, PlanSource.DEFAULT)
-    skip = Decision(PlanState.NOT_PLANNED, ocf, None, None, None, PlanSource.DEFAULT)
-    clips = [(c, skip if excluded.covers_clip(c) else copy) for c in grouping.clips]
-    loose = {
-        path: skip if role is FileRole.SYSTEM or excluded.covers(path) else copy
+    """Decide what every asset is and where it goes."""
+    decider = _Decider(db, project, inputs, grouping)
+    clips = [(clip, decider.clip(clip)) for clip in grouping.clips]
+    extras = get_active_type(db, CARD_EXTRAS)
+    loose = [
+        PlannedFile(path, role, extras, decider.loose(path, extras))
         for path, role in grouping.loose.items()
-    }
-    return Plan(clips=clips, loose=loose)
+    ]
+    return Plan(
+        clips=clips,
+        loose=loose,
+        sidecar_type=get_active_type(db, OCF_SIDECAR),
+        missing=decider.places.folders.missing,
+        folder_choices=decider.places.choices,
+    )
 
 
 class _Decider:
-    """One decision per rule (None = the built-in default), folders resolved only when used."""
-
-    def __init__(self, db: Session, project: Project, inputs: PlanInputs) -> None:
+    def __init__(
+        self, db: Session, project: Project, inputs: PlanInputs, grouping: Grouping
+    ) -> None:
         self.db = db
-        self.project = project
-        self.rules = effective_rules(db, project)
-        self.ocf = get_active_type(db, OCF)
-        values = offload_values(db, project, inputs.roll_name, inputs.camera, inputs.day)
-        self.folders = FolderResolver(project, values)
-        self.cache: dict[int | None, Decision] = {}
-        self.overrides = inputs.overrides
-        self.override_cache: dict[str, Decision] = {}
-
-    def match(self, clip: ClipGroup, card_format: str) -> CopyRule | None:
-        return next((r for r in self.rules if _matches(r, clip, card_format)), None)
-
-    def skipped(self, rule: CopyRule | None) -> Decision:
-        """Excluded by the user: registered with its rule's type, never copied."""
-        asset_type = rule.asset_type if rule else self.ocf
-        source = PlanSource.RULE if rule else PlanSource.DEFAULT
-        return Decision(PlanState.NOT_PLANNED, asset_type, rule, None, None, source)
-
-    def override(self, entry: str) -> Decision:
-        """Copy into the profile the user picked for `entry`, typed as that profile's asset."""
-        key = self.overrides[entry]
-        if key not in self.override_cache:
-            profile = effective_profile(self.db, self.project, key)
-            folder = self.folders.resolve(profile)
-            asset_type = profile.asset_type or self.ocf  # ensure_usable refuses folder-only
-            decision = Decision(PlanState.PLANNED, asset_type, None, profile, folder)
-            self.override_cache[key] = replace(decision, source=PlanSource.OVERRIDE)
-        return self.override_cache[key]
-
-    def decide(self, rule: CopyRule | None) -> Decision:
-        key = rule.id if rule else None
-        if key not in self.cache:
-            self.cache[key] = self._decision(rule)
-        return self.cache[key]
-
-    def _decision(self, rule: CopyRule | None) -> Decision:
-        if rule is None:  # the default: copy as ocf
-            profile = effective_profile(self.db, self.project, OCF)
-            folder = self.folders.resolve(profile)
-            return Decision(PlanState.PLANNED, self.ocf, None, profile, folder, PlanSource.DEFAULT)
-        profile = (
-            effective_profile(self.db, self.project, rule.path_profile_key)
-            if rule.path_profile_key
-            else None
+        self.inputs = inputs
+        self.grouping = grouping
+        self.is_card = inputs.layout is OffloadLayout.RULES
+        self.rules = effective_rules(db, project) if self.is_card else []
+        self.tags = TagLookup(inputs.tags)
+        self.excluded = Exclusions(inputs.excluded)
+        self.places = Places(db, project)
+        self.types: dict[str, AssetType] = {}
+        self.card = CardDetails(
+            inputs.roll_name,
+            inputs.camera,
+            inputs.day,
+            cameras={c.uuid: c for c in CAMERAS.entries(project)},
+            days={d.uuid: d for d in DAYS.entries(project)},
         )
-        copies = rule.action is PlanAction.COPY
-        folder = self.folders.resolve(profile) if copies and profile is not None else None
-        return Decision(STATES[rule.action], rule.asset_type, rule, profile, folder)
+
+    def clip(self, clip: ClipGroup) -> Decision:
+        """The user's tag, else the first matching rule, else what's automatic."""
+        paths = [path for path, _ in clip.members]
+        cover = self.tags.covering(paths)
+        tagged = cover.text("asset_type")
+        rule = None if tagged else self._rule(clip)
+        key, source = self._type(clip, tagged, rule)
+        state = STATES[rule.action] if rule else PlanState.PLANNED
+        if self.excluded.covers_clip(clip):
+            state = PlanState.NOT_PLANNED
+        box = container(paths[0], clip.rule, self.grouping.card_roots)
+        asset_type = self._asset_type(key) if key else None
+        decision = Decision(state, asset_type, source, self._shot(cover, box), rule)
+        return self._placed(decision, cover, box)
+
+    def loose(self, path: str, extras: AssetType) -> Decision:
+        """A card's index files go with its clips. Clutter only does on a whole card: two
+        drives' .DS_Store would claim the same place."""
+        cover = self.tags.covering([path])
+        skip = self.excluded.covers(path) or (not self.is_card and path in self.grouping.clutter)
+        state = PlanState.NOT_PLANNED if skip else PlanState.PLANNED
+        box = container(path, "", self.grouping.card_roots)
+        shot = self._shot(cover, box)
+        tagged = cover.text("asset_type")
+        goes_with = self._asset_type(tagged) if tagged else extras
+        source = PlanSource.TAG if tagged else PlanSource.AUTOMATIC
+        decision = Decision(state, goes_with, source, shot)
+        return self._placed(decision, cover, box)
+
+    def _rule(self, clip: ClipGroup) -> CopyRule | None:
+        found = self.grouping.card_format
+        return next((r for r in self.rules if _matches(r, clip, found)), None)
+
+    def _type(
+        self, clip: ClipGroup, tagged: str | None, rule: CopyRule | None
+    ) -> tuple[str | None, PlanSource | None]:
+        if tagged:
+            return tagged, PlanSource.TAG
+        if rule:
+            return rule.asset_type_key, PlanSource.RULE
+        automatic = self._automatic(clip)
+        return automatic, PlanSource.AUTOMATIC if automatic else None
+
+    def _automatic(self, clip: ClipGroup) -> str | None:
+        """Camera originals anywhere. On a card, also its other video and its own files."""
+        if is_camera_clip(clip) or (self.is_card and clip.role is FileRole.ESSENCE):
+            return OCF
+        known_card = self.is_card and self.grouping.card_format != CardFormat.GENERIC
+        return CARD_EXTRAS if known_card and clip.role is FileRole.OTHER else None
+
+    def _asset_type(self, key: str) -> AssetType:
+        if key not in self.types:
+            self.types[key] = get_active_type(self.db, key)
+        return self.types[key]
+
+    def _shot(self, cover: Covering, box: str) -> ShotWith:
+        if self.is_card:
+            return self.card.with_tag(cover, self.card.roll)
+        return self.card.with_tag(cover, roll_from_folder(cover, box, self.card.roll))
+
+    def _placed(self, decision: Decision, cover: Covering, box: str) -> Decision:
+        """The decision with its folder, if it is copied and has a type."""
+        decision = replace(decision, tag_path=cover.entry)
+        if decision.state is not PlanState.PLANNED or decision.asset_type is None:
+            return decision
+        if self.inputs.layout is OffloadLayout.AS_IS:
+            return replace(decision, folder=self.inputs.as_is_folder or "")
+        where = cover.entry or box
+        profile = self.places.profile(decision.asset_type, decision.rule, cover, where)
+        if profile is None:
+            return decision
+        needs = None if self.is_card and cover.entry is None else where
+        folder = self.places.folders.resolve(profile, decision.shot, needs)
+        dropped = "" if self.is_card else outer(cover.keep_from, box)
+        return replace(decision, profile=profile, folder=folder, dropped=dropped)
 
 
 def _matches(rule: CopyRule, clip: ClipGroup, card_format: str) -> bool:

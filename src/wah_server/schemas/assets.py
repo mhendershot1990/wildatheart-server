@@ -136,7 +136,7 @@ class AssetOut(BaseModel):
     uuid: str
     project_uuid: str
     name: str
-    asset_type_key: str
+    asset_type_key: str | None = Field(description="Null only when skipped untagged.")
     status: AssetStatus
     version_number: int | None
     offload_uuid: str | None = Field(description="The card it came from; null for tool outputs.")
@@ -190,6 +190,7 @@ class AssetFileOut(BaseModel):
 
     place: FilePlace = "card"
     role: FileRole
+    asset_type_key: str | None
     filename: str
     card_relative_path: str | None
     relative_path: str | None = Field(description="Planned place in the project folder.")

@@ -9,7 +9,9 @@ from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, Ver
 
 # Code relies on these keys, so they can't be renamed or archived.
 SYSTEM_ASSET_TYPES = ("ocf", "proxy")
-# The type of the asset holding a card's files that belong to no clip.
+# Files that belong to a camera clip but aren't its picture or sound.
+OCF_SIDECAR = "ocf_sidecar"
+# The type of the asset holding a card's index files.
 CARD_EXTRAS = "card_extras"
 # The reserved global profile whose folder template names a new project's folder.
 PROJECT_ROOT = "project_root"

@@ -43,11 +43,21 @@ def make_setup(client: TestClient, admin_headers: H) -> Setup:
     project = client.post(
         "/api/v1/projects", json={"code": "WAH-7", "name": "Seven"}, headers=producer
     ).json()
+    for position, kind in enumerate(("wav", "jpg"), start=900):
+        add_rule(client, producer, position, f"**/*.{kind}")
     base = f"/api/v1/projects/{project['uuid']}"
     camera = client.post(f"{base}/cameras", json={"label": "A"}, headers=producer).json()
     day = client.post(f"{base}/shoot-days", json={"day_number": 3}, headers=producer).json()
     assistant = {**login(client, "ash"), "X-WAH-Workstation": ws["uuid"]}
     return Setup(project, camera, day, producer, assistant)
+
+
+def add_rule(client: TestClient, producer: H, position: int, glob: str, key: str = "ocf") -> None:
+    """A studio copy rule: these files are of type `key` and go to its folder."""
+    rule = {"position": position, "name": glob, "match_glob": glob, "action": "copy"}
+    body = {**rule, "asset_type": key, "path_profile": key}
+    response = client.post("/api/v1/copy-rules", json=body, headers=producer)
+    assert response.status_code == 201, response.text
 
 
 def start_body(setup: Setup, card: list[tuple[str, int]], **extra: object) -> dict:

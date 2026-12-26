@@ -44,8 +44,8 @@ def test_a_new_extension_becomes_clips(client: TestClient) -> None:
         types = load_file_types(db)
     assert types.video == {"mov", "mp4", "xyz"}
     grouping = group_files(["CARD/take.xyz", "CARD/old.mxf"], types)
-    assert [c.name for c in grouping.clips] == ["take"]
-    assert grouping.loose == {"CARD/old.mxf": FileRole.OTHER}, "mxf was taken off the list"
+    clips = {c.name: c.is_clip for c in grouping.clips}
+    assert clips == {"take": True, "old.mxf": False}, "mxf was taken off the list"
 
 
 def test_ignored_names_and_bad_entries(client: TestClient) -> None:

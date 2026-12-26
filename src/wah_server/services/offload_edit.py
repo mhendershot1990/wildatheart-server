@@ -12,7 +12,8 @@ from wah_server.models import AssetFile, Offload, OffloadLayout
 from wah_server.schemas.offloads import OffloadUpdate
 from wah_server.schemas.rolls import RollUpdate
 from wah_server.services import audit, rolls
-from wah_server.services.plan_overrides import ensure_usable
+from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.plan_tags import ensure_usable, stored
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.staged_manifest import get_registering
 
@@ -21,16 +22,16 @@ ROLL_KEYS = ("camera_uuid", "shoot_day_uuid")
 
 
 def _counts(offload: Offload) -> dict[str, Any]:
-    """The audited fields, with the exclusion and override lists as sizes."""
+    """The audited fields, with the exclusion list as its size."""
     return {
         **audit.snapshot(offload, AUDITED),
         "exclude": len(offload.excluded_paths),
-        "profile_overrides": offload.profile_overrides,
+        "tags": offload.tags,
     }
 
 
 def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUpdate) -> Offload:
-    """Rename its roll, set camera/day, change layout, folder, exclusions or overrides."""
+    """Rename its roll, set camera/day, change layout, folder, exclusions or tags."""
     offload = get_registering(db, uuid)
     ensure_active(offload.project)
     changes = data.model_dump(exclude_unset=True)
@@ -46,10 +47,10 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
         offload.as_is_folder = changes["as_is_folder"]
     if "exclude" in changes:
         offload.excluded_paths = changes["exclude"]
-    if "profile_overrides" in changes:
-        offload.profile_overrides = changes["profile_overrides"]
+    if data.tags is not None:
+        offload.tags = stored(data.tags)
     _ensure_folder_fits_layout(offload)
-    ensure_usable(db, offload.project, offload.layout, offload.profile_overrides)
+    ensure_usable(db, offload.project, offload.layout, offload_inputs(offload).tags)
     db.flush()
     after = _counts(offload)
     audit.record(db, principal.actor, "offload.update", offload, audit.diff(before, after))
@@ -57,7 +58,7 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
 
 
 def _ensure_folder_fits_layout(offload: Offload) -> None:
-    if offload.layout is OffloadLayout.RULES and offload.as_is_folder is not None:
+    if offload.layout is not OffloadLayout.AS_IS and offload.as_is_folder is not None:
         raise AppError(422, "as_is_folder_needs_as_is", "as_is_folder needs layout as_is.")
 
 

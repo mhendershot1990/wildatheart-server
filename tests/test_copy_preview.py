@@ -18,6 +18,7 @@ from wah_server.models import Role
 
 H = dict[str, str]
 LINES = [{"path": p, "size": s} for p, s in RED_CARD]
+TAGS = {"SOUND": {"asset_type": "ocf"}, "DCIM": {"asset_type": "ocf"}}
 
 
 @pytest.fixture
@@ -54,6 +55,7 @@ def test_session_and_camera_are_listed_with_their_choices(client: TestClient, se
         "profiles": ["ocf"],
         "field": None,
         "options": None,
+        "paths": [],
     }
     folders = {(f["action"], f["target_folder"]) for f in preview["folders"]}
     assert folders == {("copy", None)}, "the folder can't be filled yet"
@@ -88,21 +90,26 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
     assert preview["missing_variables"] == []
     assert (preview["card_format"], preview["clip_count"], preview["file_count"]) == ("red", 3, 6)
     assert preview["files_by_plan_state"] == {"planned": 5, "not_planned": 1}
-    copy = next(f for f in preview["folders"] if f["action"] == "copy")
-    assert copy == {
+    by_type = {(f["asset_type"], f["source"]): f for f in preview["folders"]}
+    assert by_type["ocf", "automatic"] == {
         "action": "copy",
         "asset_type": "ocf",
         "profile": "ocf",
-        "source": "default",
+        "source": "automatic",
         "target_folder": "01_ORIGINALS/A/03/A001",
-        "file_count": 5,
-        "bytes": 2511,
+        "file_count": 2,
+        "bytes": 2000,
     }
+    assert by_type["ocf_sidecar", "automatic"]["file_count"] == 1
 
 
-def test_as_is_never_misses_anything(client: TestClient, setup: Setup) -> None:
+def test_as_is_needs_tags_but_no_values(client: TestClient, setup: Setup) -> None:
     override_ocf(client, setup, "01_ORIGINALS/{camera}/{session}/{roll}")
     preview = _preview(client, setup, lines=LINES, layout="as_is", as_is_folder="Drives/One")
+    assert (preview["ready"], preview["untagged"]) == (False, ["DCIM", "SOUND"])
+    preview = _preview(
+        client, setup, lines=LINES, layout="as_is", as_is_folder="Drives/One", tags=TAGS
+    )
     assert preview["ready"] is True
     assert preview["missing_variables"] == []
     targets = {f["target_folder"] for f in preview["folders"] if f["action"] == "copy"}
@@ -141,11 +148,11 @@ def commit_after_patch(client: TestClient, setup: Setup, uuid: str) -> int:
 
 
 def test_preview_reports_conflicts(client: TestClient, setup: Setup) -> None:
-    register(client, setup, layout="as_is", roll_name="ONE", volume_uuid="V1")
-    preview = _preview(client, setup, lines=LINES, layout="as_is", roll_name="TWO")
+    register(client, setup, layout="as_is", roll_name="ONE", volume_uuid="V1", tags=TAGS)
+    preview = _preview(client, setup, lines=LINES, layout="as_is", roll_name="TWO", tags=TAGS)
     assert preview["ready"] is False
     assert "SOUND/T001.WAV" in preview["conflicts"]
-    reoffload = _preview(client, setup, lines=LINES, layout="as_is", roll_name="ONE")
+    reoffload = _preview(client, setup, lines=LINES, layout="as_is", roll_name="ONE", tags=TAGS)
     assert reoffload["conflicts"] == [], "a roll's own files are replaced, not a conflict"
 
 

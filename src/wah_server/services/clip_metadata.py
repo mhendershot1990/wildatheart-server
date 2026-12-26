@@ -18,7 +18,7 @@ from wah_server.models import (
     PlanState,
     Severity,
 )
-from wah_server.models.media import LOOSE, is_clip
+from wah_server.models.media import NOT_CLIPS, is_clip
 from wah_server.schemas.clips import ClipUpdate, MetadataPage, MetadataResult
 from wah_server.services import audit, event_feed
 from wah_server.services.common import ensure_version, get_by_uuid
@@ -77,7 +77,7 @@ def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
 def get_clip(db: Session, uuid: str) -> Asset:
     """A clip by uuid; 404 for other kinds of asset."""
     clip = get_by_uuid(db, Asset, uuid)
-    if clip.grouping_rule in {None, LOOSE}:
+    if clip.grouping_rule in {None, *NOT_CLIPS}:
         raise AppError(404, "not_found", "No clips with that id.")
     return clip
 

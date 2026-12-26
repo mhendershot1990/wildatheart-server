@@ -24,7 +24,12 @@ DRIVE = [
     ("Docs/notes.pdf", 7),
     (".DS_Store", 1),
 ]
-AS_IS = {"layout": "as_is", "camera_uuid": None, "shoot_day_uuid": None}
+TAGS = {
+    "Interviews": {"asset_type": "ocf"},
+    "Broll": {"asset_type": "ocf"},
+    "Docs": {"asset_type": "proxy"},
+}
+AS_IS = {"layout": "as_is", "camera_uuid": None, "shoot_day_uuid": None, "tags": TAGS}
 
 
 @pytest.fixture
@@ -50,7 +55,7 @@ def test_as_is_keeps_the_source_shape_without_a_shoot_day(client: TestClient, se
     assert clip["target"] == "Interviews/Ana/clip01.mov"
     assert clip["target_folder"] == ""
     assert clip["asset_type"] == "ocf"
-    assert plan["Docs/notes.pdf"]["action"] == "copy", "files without a clip are copied too"
+    assert plan["Docs/notes.pdf"]["asset_type"] == "proxy"
     assert plan[".DS_Store"]["action"] == "skip", "two drives' .DS_Store would collide"
 
 
@@ -128,7 +133,8 @@ def test_exclusions_skip_whole_clips_in_rules_layout(client: TestClient, setup: 
 
 def test_exclusions_take_folders_in_as_is_layout(client: TestClient, setup: Setup) -> None:
     rmd = "A001_C001_0101XX.RDC/A001_C001_0101XX.RMD"
-    committed = _as_is(client, setup, RED_CARD, exclude=[rmd, "DCIM"])
+    tags = {"SOUND": {"asset_type": "ocf"}}
+    committed = _as_is(client, setup, RED_CARD, exclude=[rmd, "DCIM"], tags=tags)
     plan = plan_lines(client, setup, committed["offload"]["uuid"])
     assert {plan[p]["action"] for p, _ in RED_CARD[:3]} == {"skip"}, "the clip isn't split"
     assert plan["DCIM/IMG_0001.JPG"]["action"] == "skip"
@@ -170,7 +176,7 @@ def test_patch_layout_and_roll_rules(client: TestClient, setup: Setup) -> None:
     assert taken.json()["error"]["code"] == "roll_name_taken"
     folder_only = client.patch(url, json={"as_is_folder": "X"}, headers=setup.assistant)
     assert folder_only.json()["error"]["code"] == "as_is_folder_needs_as_is"
-    body = {"layout": "as_is", "as_is_folder": "X", "exclude": ["Docs"]}
+    body = {"layout": "as_is", "as_is_folder": "X", "exclude": ["Docs"], "tags": TAGS}
     patched = client.patch(url, json=body, headers=setup.assistant).json()
     assert (patched["layout"], patched["as_is_folder"], patched["exclude"]) == (
         "as_is",

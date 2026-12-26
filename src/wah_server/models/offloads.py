@@ -68,8 +68,8 @@ class Offload(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, 
     as_is_folder: Mapped[str | None] = mapped_column(String(500))
     # Card-relative files or folders the user chose not to copy (whole clips, dev-docs/03).
     excluded_paths: Mapped[list[str]] = mapped_column(JSON, default=list)
-    # Card-relative file/folder → path profile key chosen for that offload only (dev-docs/03).
-    profile_overrides: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    # Source-relative file/folder → the user's tag, a schemas.tags.FileTag (dev-docs/03).
+    tags: Mapped[dict[str, dict[str, Any]]] = mapped_column(JSON, default=dict)
     committed_at: Mapped[datetime | None]
     started_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]

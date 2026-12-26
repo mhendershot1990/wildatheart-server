@@ -19,6 +19,7 @@ from wah_server.models import (
     PlanState,
 )
 from wah_server.schemas.offloads import PAGE_LINES, ManifestCommit, PlanLine, PlanPage
+from wah_server.schemas.tags import FileTag
 from wah_server.services import audit
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
@@ -26,9 +27,9 @@ from wah_server.services.copy_plan import PlanInputs, build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.media_writer import write_plan
 from wah_server.services.plan_exclusions import ensure_known
-from wah_server.services.plan_overrides import ensure_known_paths, ensure_usable
-from wah_server.services.plan_requirements import refuse_missing
+from wah_server.services.plan_requirements import refuse_incomplete
 from wah_server.services.plan_summary import ACTIONS, refuse_conflicts
+from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
 from wah_server.services.staged_manifest import (
     ManifestLine,
     count_pages,
@@ -55,14 +56,15 @@ def commit_manifest(
     manifest = read_manifest(db, offload)
     _check_totals(db, offload, manifest, data)
     ensure_known(offload.excluded_paths, manifest)
-    ensure_known_paths(offload.profile_overrides, manifest)
-    ensure_usable(db, offload.project, offload.layout, offload.profile_overrides)
-    grouping = group_files(sorted(manifest), load_file_types(db))
+    inputs = offload_inputs(offload)
+    ensure_known_paths(inputs.tags, manifest)
+    ensure_usable(db, offload.project, offload.layout, inputs.tags)
+    grouping = group_files(manifest, load_file_types(db), mixed=inputs.mixed)
     offload.card_format = CardFormat(grouping.card_format)
-    plan = build_plan(db, offload.project, offload_inputs(offload), grouping)
-    refuse_missing(db, offload.project, plan.missing)
+    plan = build_plan(db, offload.project, inputs, grouping)
+    refuse_incomplete(db, offload.project, plan)
     refuse_conflicts(db, offload.project_id, offload.id, plan)
-    written = write_plan(db, offload, plan, manifest, grouping.loose)
+    written = write_plan(db, offload, plan, manifest)
     discard_manifest(db, offload)
     offload.planned_file_count = written.planned_files
     offload.planned_bytes = written.planned_bytes
@@ -91,7 +93,7 @@ def offload_inputs(offload: Offload) -> PlanInputs:
         layout=offload.layout,
         as_is_folder=offload.as_is_folder,
         excluded=frozenset(offload.excluded_paths),
-        overrides=offload.profile_overrides,
+        tags={path: FileTag.model_validate(tag) for path, tag in offload.tags.items()},
     )
 
 
@@ -115,16 +117,15 @@ def plan_page(db: Session, uuid: str, page: int) -> PlanPage:
 
 def _plan_line(media: AssetFile) -> PlanLine:
     path = media.card_relative_path or ""
-    folder = None
-    if media.relative_path is not None:
-        folder = media.relative_path[: -len(path) - 1]
+    target = media.relative_path
+    keeps_path = target is not None and f"/{target}".endswith(f"/{path}")
     return PlanLine(
         path=path,
         clip=None,
         action=ACTIONS[media.plan_state or PlanState.NOT_PLANNED],
-        asset_type=media.asset_type.key,
-        target_folder=folder,
-        target=media.relative_path,
+        asset_type=media.asset_type_key,
+        target_folder=target[: -len(path) - 1] if target is not None and keeps_path else None,
+        target=target,
     )
 
 
