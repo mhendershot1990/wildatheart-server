@@ -53,7 +53,7 @@ def recompute_assets(db: Session, offload: Offload) -> None:
 
 
 def asset_status(files: list[FileState]) -> AssetStatus:
-    """dev-docs/02 Clip: deliberately not planned, then problems, then copy progress."""
+    """dev-docs/02 Asset: deliberately not planned, then problems, then copy progress."""
     if {plan for _, plan, _ in files} == {PlanState.NOT_PLANNED}:
         return AssetStatus.NOT_PLANNED
     essence = {status for role, _, status in files if role in ESSENCE_ROLES}

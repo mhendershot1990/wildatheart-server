@@ -1,15 +1,11 @@
 """Asset types (dev-docs/02 Asset types)."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING
 
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
-
-if TYPE_CHECKING:
-    pass
 
 # Code relies on these keys, so they can't be renamed or archived.
 SYSTEM_ASSET_TYPES = ("ocf", "proxy")
