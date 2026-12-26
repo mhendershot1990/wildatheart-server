@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import ManifestLine, Offload, OffloadStatus, Project
+from wah_server.models import Offload, OffloadStatus, Project
 from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
@@ -29,6 +29,7 @@ from wah_server.services.plan_summary import (
     override_summary,
     planned_targets,
 )
+from wah_server.services.staged_manifest import read_manifest
 
 
 def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> PlanPreview:
@@ -77,10 +78,7 @@ def _manifest_sizes(
 ) -> dict[str, int]:
     if offload is None:
         return {line.path: line.size for line in data.lines or []}
-    staged = select(ManifestLine.path, ManifestLine.size_bytes).where(
-        ManifestLine.offload_id == offload.id
-    )
-    return {path: size for path, size in db.execute(staged).all()}
+    return {path: line.size_bytes for path, line in read_manifest(db, offload).items()}
 
 
 def _inputs(

@@ -10,6 +10,7 @@ from wah_server.errors import AppError
 from wah_server.models import (
     Asset,
     AssetFile,
+    InboxKind,
     IssueKind,
     MetadataSource,
     MetadataStatus,
@@ -22,8 +23,7 @@ from wah_server.schemas.clips import ClipUpdate, MetadataPage, MetadataResult
 from wah_server.services import audit, event_feed
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
-from wah_server.services.offload_register import record_page
-from wah_server.services.upload_streams import stream_for
+from wah_server.services.upload_streams import PageRef, record_page, stream_for
 
 SCHEMA = "wah-metadata/1"
 FIELD_MAP = {
@@ -56,7 +56,7 @@ def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
     if header is not None and header.get("schema") != SCHEMA:
         raise AppError(422, "unknown_metadata", f"Expected {SCHEMA}.")
     stream = stream_for(db, offload, "clip_metadata", _identity(header))
-    if not record_page(db, offload, stream, page.page, len(page.lines)):
+    if not record_page(db, offload, PageRef(InboxKind.CLIP_METADATA, stream, page.page)):
         return MetadataResult(result="duplicate", matched=0, unmatched=[])
     records = [line for line in page.lines if isinstance(line.get("path"), str)]
     matched, unmatched = 0, []

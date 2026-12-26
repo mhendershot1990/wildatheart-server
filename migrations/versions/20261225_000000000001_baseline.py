@@ -2,7 +2,7 @@
 
 Revision ID: 000000000001
 Revises:
-Create Date: 2026-12-25 18:26:34.833569
+Create Date: 2026-12-25 18:28:18.947440
 """
 
 from collections.abc import Sequence
@@ -513,21 +513,59 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_offloads_volume_uuid"), ["volume_uuid"], unique=False)
 
     op.create_table(
-        "manifest_lines",
-        sa.Column("offload_id", sa.Integer(), nullable=False),
-        sa.Column("path", sa.String(length=1000), nullable=False),
-        sa.Column("size_bytes", sa.Integer(), nullable=False),
-        sa.Column("mtime", sa.String(length=40), nullable=True),
+        "inbox",
+        sa.Column(
+            "kind",
+            sa.Enum(
+                "manifest",
+                "transfer_log",
+                "clip_metadata",
+                "event",
+                name="inboxkind",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("received_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("offload_id", sa.Integer(), nullable=True),
+        sa.Column("payload_json", sa.JSON(none_as_null=True), nullable=True),
+        sa.Column("stream", sa.String(length=80), nullable=True),
+        sa.Column("page", sa.Integer(), nullable=True),
+        sa.Column("spool_id", sa.String(length=64), nullable=True),
+        sa.Column("event_type", sa.String(length=32), nullable=True),
+        sa.Column("occurred_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("workstation_id", sa.Integer(), nullable=True),
+        sa.Column("copyd_version", sa.String(length=64), nullable=True),
+        sa.Column("copy_job_id", sa.String(length=64), nullable=True),
+        sa.Column("processed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("process_error", sa.String(length=1000), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
+        sa.CheckConstraint(
+            "(kind = 'event') = (spool_id IS NOT NULL) AND (kind = 'event') = (stream IS NULL)",
+            name=op.f("ck_inbox_event_or_page"),
+        ),
         sa.ForeignKeyConstraint(
             ["offload_id"],
             ["offloads.id"],
-            name=op.f("fk_manifest_lines_offload_id_offloads"),
-            ondelete="CASCADE",
+            name=op.f("fk_inbox_offload_id_offloads"),
+            ondelete="RESTRICT",
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_manifest_lines")),
-        sa.UniqueConstraint("offload_id", "path", name="uq_manifest_lines_path"),
+        sa.ForeignKeyConstraint(
+            ["workstation_id"],
+            ["workstations.id"],
+            name=op.f("fk_inbox_workstation_id_workstations"),
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_inbox")),
+        sa.UniqueConstraint("offload_id", "stream", "page", name="uq_inbox_stream_page"),
+        sa.UniqueConstraint("spool_id", name=op.f("uq_inbox_spool_id")),
     )
+    with op.batch_alter_table("inbox", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_inbox_copy_job_id"), ["copy_job_id"], unique=False)
+        batch_op.create_index("ix_inbox_unprocessed", ["kind", "processed_at"], unique=False)
+
     op.create_table(
         "offload_destinations",
         sa.Column("offload_id", sa.Integer(), nullable=False),
@@ -732,57 +770,6 @@ def upgrade() -> None:
         )
         batch_op.create_index("ix_resolve_jobs_request", ["request_key"], unique=False)
 
-    op.create_table(
-        "transfer_events",
-        sa.Column("spool_id", sa.String(length=64), nullable=False),
-        sa.Column("event_type", sa.String(length=32), nullable=False),
-        sa.Column("occurred_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("received_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("workstation_id", sa.Integer(), nullable=True),
-        sa.Column("copyd_version", sa.String(length=64), nullable=True),
-        sa.Column("copy_job_id", sa.String(length=64), nullable=True),
-        sa.Column("offload_id", sa.Integer(), nullable=True),
-        sa.Column("payload_json", sa.JSON(), nullable=False),
-        sa.Column("processed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("process_error", sa.String(length=1000), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["offload_id"],
-            ["offloads.id"],
-            name=op.f("fk_transfer_events_offload_id_offloads"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_transfer_events_workstation_id_workstations"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_transfer_events")),
-        sa.UniqueConstraint("spool_id", name=op.f("uq_transfer_events_spool_id")),
-    )
-    with op.batch_alter_table("transfer_events", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_transfer_events_copy_job_id"), ["copy_job_id"], unique=False
-        )
-        batch_op.create_index("ix_transfer_events_unprocessed", ["processed_at"], unique=False)
-
-    op.create_table(
-        "upload_pages",
-        sa.Column("offload_id", sa.Integer(), nullable=False),
-        sa.Column("stream", sa.String(length=80), nullable=False),
-        sa.Column("page", sa.Integer(), nullable=False),
-        sa.Column("line_count", sa.Integer(), nullable=False),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["offload_id"],
-            ["offloads.id"],
-            name=op.f("fk_upload_pages_offload_id_offloads"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_upload_pages")),
-        sa.UniqueConstraint("offload_id", "stream", "page", name="uq_upload_pages_stream_page"),
-    )
     op.create_table(
         "assets",
         sa.Column("project_id", sa.Integer(), nullable=False),
@@ -1317,12 +1304,6 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_assets_asset_type_id"))
 
     op.drop_table("assets")
-    op.drop_table("upload_pages")
-    with op.batch_alter_table("transfer_events", schema=None) as batch_op:
-        batch_op.drop_index("ix_transfer_events_unprocessed")
-        batch_op.drop_index(batch_op.f("ix_transfer_events_copy_job_id"))
-
-    op.drop_table("transfer_events")
     with op.batch_alter_table("resolve_jobs", schema=None) as batch_op:
         batch_op.drop_index("ix_resolve_jobs_request")
         batch_op.drop_index(batch_op.f("ix_resolve_jobs_project_id"))
@@ -1334,7 +1315,11 @@ def downgrade() -> None:
         batch_op.drop_index("ix_offload_destinations_copy_ids")
 
     op.drop_table("offload_destinations")
-    op.drop_table("manifest_lines")
+    with op.batch_alter_table("inbox", schema=None) as batch_op:
+        batch_op.drop_index("ix_inbox_unprocessed")
+        batch_op.drop_index(batch_op.f("ix_inbox_copy_job_id"))
+
+    op.drop_table("inbox")
     with op.batch_alter_table("offloads", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_offloads_volume_uuid"))
         batch_op.drop_index(batch_op.f("ix_offloads_status"))

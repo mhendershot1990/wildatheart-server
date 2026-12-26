@@ -19,12 +19,12 @@ from wah_server.models import (
     AssetStatus,
     CopyStatus,
     FileRole,
-    ManifestLine,
     Offload,
     PlanState,
 )
 from wah_server.services.card_assets import clips_by_name, put_clip, put_loose
 from wah_server.services.copy_plan import Decision, Plan, target_path
+from wah_server.services.staged_manifest import ManifestLine
 from wah_server.services.verified_copies import follow_sources, forget_copies, update_files
 
 BATCH = 1000

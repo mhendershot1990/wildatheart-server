@@ -8,12 +8,13 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Principal
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import IssueKind, Offload, Severity, TransferEvent
+from wah_server.models import InboxItem, InboxKind, IssueKind, Offload, Severity
 from wah_server.schemas.transfers import IngestResult, TransferEventIn
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
 from wah_server.services.transfer_handlers import HANDLERS, is_from_past_attempt
 
 LATE_AFTER = timedelta(minutes=10)
+IS_EVENT = InboxItem.kind == InboxKind.EVENT
 
 
 class UnmatchedEventError(LookupError):
@@ -22,9 +23,10 @@ class UnmatchedEventError(LookupError):
 
 def ingest(db: Session, principal: Principal, event: TransferEventIn) -> IngestResult:
     """`duplicate` if seen before; else stored, then `processed` or `stored_unmatched`."""
-    if db.scalar(select(TransferEvent.id).where(TransferEvent.spool_id == event.spool_id)):
+    if db.scalar(select(InboxItem.id).where(InboxItem.spool_id == event.spool_id)):
         return "duplicate"
-    row = TransferEvent(
+    row = InboxItem(
+        kind=InboxKind.EVENT,
         spool_id=event.spool_id,
         event_type=event.type,
         occurred_at=event.occurred_at,
@@ -39,7 +41,7 @@ def ingest(db: Session, principal: Principal, event: TransferEventIn) -> IngestR
     return process(db, row)
 
 
-def process(db: Session, row: TransferEvent) -> IngestResult:
+def process(db: Session, row: InboxItem) -> IngestResult:
     """Apply a stored event; a failure is recorded on the row (replayable), never raised."""
     try:
         with db.begin_nested():
@@ -54,27 +56,27 @@ def process(db: Session, row: TransferEvent) -> IngestResult:
     return "processed"
 
 
-def _apply(db: Session, offload: Offload, row: TransferEvent) -> None:
-    handler = HANDLERS[row.event_type]
+def _apply(db: Session, offload: Offload, row: InboxItem) -> None:
+    handler = HANDLERS[row.event_type or ""]
     if is_from_past_attempt(offload, row.copy_job_id):
         return
-    handler(db, offload, row.payload_json)
+    handler(db, offload, row.payload_json or {})
     offload.last_event_at = row.received_at
     auto_clear(db, offload, {IssueKind.STALLED})  # word from wah-copyd again
     _flag_if_late(db, offload, row)
 
 
-def list_events(db: Session, *, unprocessed: bool) -> list[TransferEvent]:
+def list_events(db: Session, *, unprocessed: bool) -> list[InboxItem]:
     """The newest 200 stored events, optionally only those that failed to process."""
-    stmt = select(TransferEvent).order_by(TransferEvent.id.desc()).limit(200)
+    stmt = select(InboxItem).where(IS_EVENT).order_by(InboxItem.id.desc()).limit(200)
     if unprocessed:
-        stmt = stmt.where(TransferEvent.processed_at.is_(None))
+        stmt = stmt.where(InboxItem.processed_at.is_(None))
     return list(db.scalars(stmt))
 
 
 def replay(db: Session, spool_id: str) -> IngestResult:
     """Process a stored event again (after a fix, or once its offload exists)."""
-    row = db.scalar(select(TransferEvent).where(TransferEvent.spool_id == spool_id))
+    row = db.scalar(select(InboxItem).where(InboxItem.spool_id == spool_id))
     if row is None:
         raise AppError(404, "not_found", "No stored event with that spool id.")
     if row.processed_at is not None:
@@ -82,16 +84,16 @@ def replay(db: Session, spool_id: str) -> IngestResult:
     return process(db, row)
 
 
-def _offload_for(db: Session, row: TransferEvent) -> Offload:
-    ref = _text(row.payload_json.get("externalRef"))
+def _offload_for(db: Session, row: InboxItem) -> Offload:
+    ref = _text((row.payload_json or {}).get("externalRef"))
     offload = db.scalar(select(Offload).where(Offload.uuid == ref)) if ref else None
     if offload is None:
         raise UnmatchedEventError("no_matching_offload")
     return offload
 
 
-def _flag_if_late(db: Session, offload: Offload, row: TransferEvent) -> None:
-    delay = row.received_at - row.occurred_at
+def _flag_if_late(db: Session, offload: Offload, row: InboxItem) -> None:
+    delay = row.received_at - (row.occurred_at or row.received_at)
     if delay > LATE_AFTER:
         message = f"{row.event_type} arrived {int(delay.total_seconds() // 60)} min late"
         raise_issue(db, offload, IssueSpec(IssueKind.EVENT_SPOOLED_LATE, Severity.WARNING, message))

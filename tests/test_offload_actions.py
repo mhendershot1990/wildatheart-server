@@ -11,7 +11,7 @@ from tests.copyd_sim import Copyd
 from tests.offload_helpers import Setup, make_setup, register
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import Issue, Offload, Role, TransferEvent
+from wah_server.models import InboxItem, InboxKind, Issue, Offload, Role
 from wah_server.services.watchdog import run_watchdog
 
 H = dict[str, str]
@@ -190,8 +190,8 @@ def test_unmatched_event_can_be_replayed(
     assert [e["spool_id"] for e in unprocessed.json()] == ["early"]
     # The admin fixes the payload's reference (as a support step would), then replays.
     with transaction(write=True) as db:
-        row = db.scalars(select(TransferEvent)).one()
-        row.payload_json = {**row.payload_json, "externalRef": real}
+        row = db.scalars(select(InboxItem).where(InboxItem.kind == InboxKind.EVENT)).one()
+        row.payload_json = {**(row.payload_json or {}), "externalRef": real}
     replayed = client.post("/api/v1/admin/transfer-events/early/replay", headers=admin_headers)
     assert replayed.json() == {"result": "processed"}
     assert copyd.state()["status"] == "queued"

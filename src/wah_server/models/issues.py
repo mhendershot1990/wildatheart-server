@@ -1,4 +1,4 @@
-"""Offload issues and the raw wah-copyd event store (dev-docs/02)."""
+"""Offload issues (dev-docs/02 issues)."""
 
 from datetime import datetime
 from typing import Any
@@ -46,24 +46,3 @@ class Issue(IdMixin, PublicIdMixin, TimestampMixin, Base):
     resolved_at: Mapped[datetime | None]
     resolution: Mapped[Resolution | None] = mapped_column(str_enum(Resolution))
     resolution_note: Mapped[str | None] = mapped_column(String(2000))
-
-
-class TransferEvent(IdMixin, Base):
-    """Every spooled wah-copyd event, stored before it is processed (replayable)."""
-
-    __tablename__ = "transfer_events"
-    __table_args__ = (Index("ix_transfer_events_unprocessed", "processed_at"),)
-
-    spool_id: Mapped[str] = mapped_column(String(64), unique=True)
-    event_type: Mapped[str] = mapped_column(String(32))
-    occurred_at: Mapped[datetime]
-    received_at: Mapped[datetime]
-    workstation_id: Mapped[int | None] = mapped_column(
-        ForeignKey("workstations.id", ondelete="RESTRICT")
-    )
-    copyd_version: Mapped[str | None] = mapped_column(String(64))
-    copy_job_id: Mapped[str | None] = mapped_column(String(64), index=True)
-    offload_id: Mapped[int | None] = mapped_column(ForeignKey("offloads.id", ondelete="RESTRICT"))
-    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON)
-    processed_at: Mapped[datetime | None]
-    process_error: Mapped[str | None] = mapped_column(String(1000))

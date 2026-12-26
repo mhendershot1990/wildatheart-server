@@ -121,29 +121,3 @@ class OffloadDestination(IdMixin, TimestampMixin, Base):
     completed_at: Mapped[datetime | None]
 
     offload: Mapped[Offload] = relationship(back_populates="all_destinations")
-
-
-class UploadPage(IdMixin, Base):
-    """Which pages of a paged upload arrived, so a resent page is a no-op."""
-
-    __tablename__ = "upload_pages"
-    __table_args__ = (
-        UniqueConstraint("offload_id", "stream", "page", name="uq_upload_pages_stream_page"),
-    )
-
-    offload_id: Mapped[int] = mapped_column(ForeignKey("offloads.id", ondelete="CASCADE"))
-    stream: Mapped[str] = mapped_column(String(80))  # "manifest", "transfer_log:<attempt>"
-    page: Mapped[int]
-    line_count: Mapped[int]
-
-
-class ManifestLine(IdMixin, Base):
-    """A staged manifest line, until the offload is committed."""
-
-    __tablename__ = "manifest_lines"
-    __table_args__ = (UniqueConstraint("offload_id", "path", name="uq_manifest_lines_path"),)
-
-    offload_id: Mapped[int] = mapped_column(ForeignKey("offloads.id", ondelete="CASCADE"))
-    path: Mapped[str] = mapped_column(String(1000))
-    size_bytes: Mapped[int]
-    mtime: Mapped[str | None] = mapped_column(String(40))

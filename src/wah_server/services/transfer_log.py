@@ -12,6 +12,7 @@ from wah_server.models import (
     CopyStatus,
     DestinationState,
     FileRole,
+    InboxKind,
     IssueKind,
     Offload,
     OffloadStatus,
@@ -24,7 +25,6 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.file_status import recompute_assets, recompute_files
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
 from wah_server.services.offload_actions import RETRYABLE, resolve_retried
-from wah_server.services.offload_register import record_page
 from wah_server.services.offload_status import (
     RUNNING,
     recompute_card,
@@ -32,7 +32,7 @@ from wah_server.services.offload_status import (
     transition,
 )
 from wah_server.services.reconcile import JobContext, reconcile_lines
-from wah_server.services.upload_streams import digest, stream_for
+from wah_server.services.upload_streams import PageRef, digest, record_page, stream_for
 from wah_server.services.verified_copies import UNTOUCHED, restore_verified
 
 SCHEMA = "wah-transfer-log/1"
@@ -49,7 +49,7 @@ def add_page(db: Session, uuid: str, page: TransferLogPage) -> LogPageResult:
         return "duplicate"  # a late log of an earlier attempt
     header = next((line for line in page.lines if "schema" in line), None)
     stream = _stream(db, offload, page.job_id, header)
-    if not record_page(db, offload, stream, page.page, len(page.lines)):
+    if not record_page(db, offload, PageRef(InboxKind.TRANSFER_LOG, stream, page.page)):
         return "duplicate"
     if header is not None:
         _apply_header(offload, page.job_id, header)

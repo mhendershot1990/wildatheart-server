@@ -14,18 +14,16 @@ from wah_server.errors import AppError
 from wah_server.models import (
     AssetFile,
     IssueKind,
-    ManifestLine,
     Offload,
     OffloadDestination,
     OffloadLayout,
     OffloadStatus,
-    UploadPage,
 )
 from wah_server.services import event_feed
 from wah_server.services.issues import auto_clear
 from wah_server.services.offload_status import transition
+from wah_server.services.staged_manifest import discard_manifest
 
-MANIFEST = "manifest"
 S = OffloadStatus
 SETTLED = {S.COMPLETED, S.COMPLETED_WITH_WARNINGS, S.FAILED, S.CANCELED}
 COPYING_NOW = {S.QUEUED, S.COPYING, S.SUSPENDED, S.RECONCILING}
@@ -72,10 +70,7 @@ def reopen(db: Session, offload: Offload, *, confirmed: bool) -> None:
         for name in TIMES:
             setattr(offload, name, None)
         auto_clear(db, offload, CLEARED)
-    db.execute(delete(ManifestLine).where(ManifestLine.offload_id == offload.id))
-    db.execute(
-        delete(UploadPage).where(UploadPage.offload_id == offload.id, UploadPage.stream == MANIFEST)
-    )
+    discard_manifest(db, offload)
 
 
 def withdraw(db: Session, offload: Offload) -> bool:
