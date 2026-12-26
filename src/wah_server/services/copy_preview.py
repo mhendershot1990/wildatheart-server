@@ -12,13 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import ManifestLine, Offload, OffloadStatus, Project, Roll
+from wah_server.models import ManifestLine, Offload, OffloadStatus, Project
 from wah_server.schemas.copy_preview import PlanPreview, PlanPreviewRequest
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_plan import PlanInputs, build_plan, plan_files
 from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_commit import offload_inputs
+from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_overrides import ensure_known_paths, ensure_usable
 from wah_server.services.plan_requirements import describe_missing
@@ -28,7 +29,6 @@ from wah_server.services.plan_summary import (
     override_summary,
     planned_targets,
 )
-from wah_server.services.rolls import camera_in_project, shoot_day_in_project
 
 
 def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> PlanPreview:
@@ -43,8 +43,8 @@ def preview_plan(db: Session, project_uuid: str, data: PlanPreviewRequest) -> Pl
     grouping = group_files(sorted(sizes), load_file_types(db))
     plan = build_plan(db, project, inputs, grouping)
     missing = describe_missing(db, project, plan.missing)
-    roll_id = _roll_id(db, project, offload, inputs.roll_name)
-    conflicts = conflicting_targets(db, project.id, roll_id, planned_targets(plan))
+    offload_id = _offload_id(db, project, offload, inputs.roll_name)
+    conflicts = conflicting_targets(db, project.id, offload_id, planned_targets(plan))
     return PlanPreview(
         layout=inputs.layout,
         roll_name=inputs.roll_name,
@@ -93,9 +93,9 @@ def _inputs(
     if "roll_name" in sent:
         changes["roll_name"] = data.roll_name
     if "camera_uuid" in sent:
-        changes["camera"] = camera_in_project(db, project, data.camera_uuid)
+        changes["camera"] = CAMERAS.in_project(db, project, data.camera_uuid)
     if "shoot_day_uuid" in sent:
-        changes["day"] = shoot_day_in_project(db, project, data.shoot_day_uuid)
+        changes["day"] = DAYS.in_project(db, project, data.shoot_day_uuid)
     if data.layout is not None:
         changes["layout"] = data.layout
     if "as_is_folder" in sent:
@@ -107,12 +107,13 @@ def _inputs(
     return replace(base, **changes)
 
 
-def _roll_id(
+def _offload_id(
     db: Session, project: Project, offload: Offload | None, roll_name: str | None
 ) -> int | None:
-    """The roll whose own files don't count as conflicts (a re-offload replaces them)."""
+    """The card whose own files don't count as conflicts (a re-offload replaces them)."""
     if offload is not None:
-        return offload.roll_id
+        return offload.id
     if roll_name is None:
         return None
-    return db.scalar(select(Roll.id).where(Roll.project_id == project.id, Roll.name == roll_name))
+    known = select(Offload.id).where(Offload.project_id == project.id, Offload.name == roll_name)
+    return db.scalar(known)

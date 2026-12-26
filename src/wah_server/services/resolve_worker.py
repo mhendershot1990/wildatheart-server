@@ -39,7 +39,7 @@ from wah_server.services.resolve_job_status import (
     transition,
 )
 from wah_server.services.resolve_job_view import cloud_media_path
-from wah_server.services.resolve_outputs import finish_outputs, reserve_output
+from wah_server.services.resolve_outputs import finish_outputs, reserve_render
 
 
 def claimed_job(db: Session, principal: Principal, uuid: str) -> ResolveJob:
@@ -112,7 +112,7 @@ def request_output(
     """Where to write one render of the caller's job (reserved as a project asset)."""
     job = claimed_job(db, principal, uuid)
     _keep_alive(db, principal, job)
-    return reserve_output(db, principal, job, request)
+    return reserve_render(db, principal, job, request)
 
 
 def complete(db: Session, principal: Principal, uuid: str, report: CompleteRequest) -> ResolveJob:

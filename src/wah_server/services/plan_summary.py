@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import MediaFile, PlanAction, PlanSource, PlanState
+from wah_server.models import AssetFile, PlanAction, PlanSource, PlanState
 from wah_server.schemas.copy_preview import PlanFolder, PlanOverride
 from wah_server.services.copy_plan import Plan, plan_files, target_path
 
@@ -78,26 +78,26 @@ def planned_targets(plan: Plan) -> list[str]:
 
 
 def conflicting_targets(
-    db: Session, project_id: int, roll_id: int | None, targets: list[str]
+    db: Session, project_id: int, offload_id: int | None, targets: list[str]
 ) -> list[str]:
-    """Targets already used by another roll's files in the project (the first 20)."""
+    """Targets already used in the project by another roll's files or a tool's (the first 20)."""
     clash: list[str] = []
     for start in range(0, len(targets), CHUNK):
-        stmt = select(MediaFile.relative_path).where(
-            MediaFile.project_id == project_id,
-            MediaFile.relative_path.in_(targets[start : start + CHUNK]),
+        stmt = select(AssetFile.relative_path).where(
+            AssetFile.project_id == project_id,
+            AssetFile.relative_path.in_(targets[start : start + CHUNK]),
         )
-        if roll_id is not None:
-            stmt = stmt.where(MediaFile.roll_id != roll_id)
+        if offload_id is not None:
+            stmt = stmt.where(AssetFile.offload_id.is_distinct_from(offload_id))
         clash += [p for p in db.scalars(stmt.limit(MAX_CONFLICTS)) if p is not None]
         if len(clash) >= MAX_CONFLICTS:
             break
     return sorted(clash)[:MAX_CONFLICTS]
 
 
-def refuse_conflicts(db: Session, project_id: int, roll_id: int, plan: Plan) -> None:
+def refuse_conflicts(db: Session, project_id: int, offload_id: int, plan: Plan) -> None:
     """Two files (e.g. from two cards) may never be planned to the same path: 409."""
-    clash = conflicting_targets(db, project_id, roll_id, planned_targets(plan))
+    clash = conflicting_targets(db, project_id, offload_id, planned_targets(plan))
     if clash:
         raise AppError(
             409,

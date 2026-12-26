@@ -7,19 +7,19 @@ from sqlalchemy.orm import Session
 
 from wah_server.db.types import utcnow
 from wah_server.models import (
-    Clip,
+    Asset,
+    AssetFile,
+    Issue,
     IssueKind,
-    MediaFile,
     MetadataStatus,
     Offload,
-    OffloadIssue,
     OffloadStatus,
     PlanState,
     Severity,
 )
+from wah_server.services.assets import expire_reservations
 from wah_server.services.issues import IssueSpec, raise_issue
-from wah_server.services.offload_status import recompute_roll, transition
-from wah_server.services.project_assets import expire_reservations
+from wah_server.services.offload_status import recompute_card, transition
 from wah_server.services.resolve_sweeper import sweep_leases
 
 NOT_STARTED_AFTER = timedelta(minutes=2)
@@ -58,7 +58,7 @@ def _not_started(db: Session, now: datetime) -> int:
         transition(offload, OffloadStatus.NOT_STARTED)
         message = "wah-copyd never reported the job as accepted"
         raise_issue(db, offload, IssueSpec(IssueKind.NOT_STARTED, Severity.ERROR, message))
-        recompute_roll(db, offload.roll)
+        recompute_card(db, offload)
     return len(stuck)
 
 
@@ -98,23 +98,26 @@ def _metadata_missing(db: Session, now: datetime) -> int:
 
 
 def _has_pending_clips(db: Session, offload: Offload) -> bool:
-    planned_clips = select(MediaFile.clip_id).where(
-        MediaFile.offload_id == offload.id, MediaFile.plan_state == PlanState.PLANNED
+    planned_clips = select(AssetFile.asset_id).where(
+        AssetFile.offload_id == offload.id,
+        AssetFile.attempt == offload.attempt,
+        AssetFile.plan_state == PlanState.PLANNED,
     )
-    pending = select(Clip.id).where(
-        Clip.id.in_(planned_clips), Clip.metadata_status == MetadataStatus.PENDING
+    pending = select(Asset.id).where(
+        Asset.id.in_(planned_clips), Asset.metadata_status == MetadataStatus.PENDING
     )
     return db.scalar(pending.limit(1)) is not None
 
 
 def _already_flagged(db: Session, offload: Offload) -> bool:
-    """Once per offload, even after someone acknowledged or resolved it."""
+    """Once per attempt, even after someone acknowledged or resolved it."""
     return (
         db.scalar(
-            select(OffloadIssue.id)
+            select(Issue.id)
             .where(
-                OffloadIssue.offload_id == offload.id,
-                OffloadIssue.kind == IssueKind.METADATA_FAILED,
+                Issue.offload_id == offload.id,
+                Issue.kind == IssueKind.METADATA_FAILED,
+                Issue.detected_at >= offload.committed_at,
             )
             .limit(1)
         )

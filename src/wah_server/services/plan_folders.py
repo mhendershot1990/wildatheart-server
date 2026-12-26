@@ -10,14 +10,14 @@ from typing import Any
 
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Camera, PathProfile, ProfileScope, Project, ShootDay
+from wah_server.models import Camera, PathProfile, ProfileScope, Project, ProjectDay
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.services.project_variables import check_used, day_values, project_values
 from wah_server.templates import fill, template_fields
 
 
 def offload_values(
-    project: Project, roll_name: str | None, camera: Camera | None, day: ShootDay | None
+    project: Project, roll_name: str | None, camera: Camera | None, day: ProjectDay | None
 ) -> dict[str, Any]:
     """What an offload knows: the project's variables, the shoot day, camera and roll."""
     values: dict[str, Any] = {

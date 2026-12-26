@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from wah_server.api.deps import if_match, page_request, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
-from wah_server.models import RollStatus
+from wah_server.models import CardStatus
 from wah_server.schemas.common import Page
 from wah_server.schemas.rolls import RollOut, RollUpdate
 from wah_server.services import rolls
@@ -25,7 +25,7 @@ def list_rolls(
     uuid: str,
     _: Reader,
     page: Paging,
-    status: RollStatus | None = None,
+    status: CardStatus | None = None,
     shoot_day: str | None = None,
     camera: str | None = None,
 ) -> Page[RollOut]:

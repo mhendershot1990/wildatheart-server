@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from wah_server.models.enums import (
     AssetStatus,
-    ClipStatus,
     CopyStatus,
     FileRole,
     MetadataSource,
@@ -22,15 +21,15 @@ Short = Annotated[str, Field(max_length=100)]
 
 
 class ClipOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     uuid: str
-    roll_uuid: str
+    roll_uuid: str = Field(validation_alias="offload_uuid")
     camera_uuid: str | None
     shoot_day_uuid: str | None
-    clip_name: str
+    clip_name: str = Field(validation_alias="name")
     grouping_rule: str
-    status: ClipStatus
+    status: AssetStatus
     codec: str | None
     container: str | None
     width: int | None

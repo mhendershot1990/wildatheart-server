@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
+    AssetFile,
     CopyStatus,
     DestinationState,
     FileRole,
     IssueKind,
-    MediaFile,
     Offload,
     OffloadStatus,
     PlanState,
@@ -21,18 +21,19 @@ from wah_server.models import (
 from wah_server.schemas.transfers import LogPageResult, TransferLogPage
 from wah_server.services import copy_destinations
 from wah_server.services.common import get_by_uuid
-from wah_server.services.file_status import recompute_clips, recompute_files
+from wah_server.services.file_status import recompute_assets, recompute_files
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
 from wah_server.services.offload_actions import RETRYABLE, resolve_retried
 from wah_server.services.offload_register import record_page
 from wah_server.services.offload_status import (
     RUNNING,
-    recompute_roll,
+    recompute_card,
     settle_offload,
     transition,
 )
 from wah_server.services.reconcile import JobContext, reconcile_lines
 from wah_server.services.upload_streams import digest, stream_for
+from wah_server.services.verified_copies import UNTOUCHED, restore_verified
 
 SCHEMA = "wah-transfer-log/1"
 SETTLES = RUNNING | {OffloadStatus.RECONCILING} | RETRYABLE
@@ -44,6 +45,8 @@ def add_page(db: Session, uuid: str, page: TransferLogPage) -> LogPageResult:
     offload = get_by_uuid(db, Offload, uuid)
     if offload.committed_at is None:
         raise AppError(409, "offload_not_committed", "Commit the manifest first.")
+    if page.job_id in offload.past_copy_job_ids:
+        return "duplicate"  # a late log of an earlier attempt
     header = next((line for line in page.lines if "schema" in line), None)
     stream = _stream(db, offload, page.job_id, header)
     if not record_page(db, offload, stream, page.page, len(page.lines)):
@@ -92,9 +95,11 @@ def _finish(db: Session, offload: Offload, job: JobContext) -> None:
     for destination in job.destinations.values():
         destination.transfer_log_received_at = now
     job_ok = all(d.state is DestinationState.COMPLETED for d in job.destinations.values())
+    if not job_ok:
+        restore_verified(db, offload, UNTOUCHED)
     for media in _unconfirmed(db, offload, job):
         _settle_unconfirmed(db, offload, media, job_ok)
-    recompute_clips(db, offload.roll)
+    recompute_assets(db, offload)
     if not job.is_index and (offload.status in SETTLES):
         if offload.status in RETRYABLE:
             transition(offload, OffloadStatus.QUEUED)  # wah-copyd reran it before POST /retry
@@ -102,24 +107,25 @@ def _finish(db: Session, offload: Offload, job: JobContext) -> None:
             auto_clear(db, offload, CLEARED_BY_SUCCESS)
             resolve_retried(db, offload)
         settle_offload(db, offload)
-    recompute_roll(db, offload.roll)
+    recompute_card(db, offload)
 
 
-def _unconfirmed(db: Session, offload: Offload, job: JobContext) -> list[MediaFile]:
+def _unconfirmed(db: Session, offload: Offload, job: JobContext) -> list[AssetFile]:
     waiting = CopyStatus.PENDING_INDEX if job.is_index else CopyStatus.EXPECTED
     state = PlanState.IN_PLACE if job.is_index else PlanState.PLANNED
     return list(
         db.scalars(
-            select(MediaFile).where(
-                MediaFile.offload_id == offload.id,
-                MediaFile.plan_state == state,
-                MediaFile.copy_status == waiting,
+            select(AssetFile).where(
+                AssetFile.offload_id == offload.id,
+                AssetFile.attempt == offload.attempt,
+                AssetFile.plan_state == state,
+                AssetFile.copy_status == waiting,
             )
         )
     )
 
 
-def _settle_unconfirmed(db: Session, offload: Offload, media: MediaFile, job_ok: bool) -> None:
+def _settle_unconfirmed(db: Session, offload: Offload, media: AssetFile, job_ok: bool) -> None:
     if not job_ok:
         media.copy_status = CopyStatus.FAILED  # the transfer_failed issue covers it
         return

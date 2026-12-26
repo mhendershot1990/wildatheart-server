@@ -7,7 +7,7 @@ from sqlalchemy import select
 from tests.conftest import make_asset_types
 from tests.offload_helpers import RED_CARD, Setup, make_setup, register, start_body
 from wah_server.db.engine import transaction
-from wah_server.models import Clip, MediaFile, Offload
+from wah_server.models import AssetFile
 
 H = dict[str, str]
 
@@ -107,9 +107,9 @@ def test_rules_distribute_whole_clips(client: TestClient, setup: Setup) -> None:
     assert {plan[p]["action"] for p, _ in RED_CARD[:3]} == {"skip"}
     with transaction(write=False) as db:
         jpg = db.scalar(
-            select(MediaFile).where(MediaFile.card_relative_path == "DCIM/IMG_0001.JPG")
+            select(AssetFile).where(AssetFile.card_relative_path == "DCIM/IMG_0001.JPG")
         )
-        assert jpg is not None and jpg.copy_status.value == "not_planned"
+        assert jpg is not None and jpg.copy_status == "not_planned"
         assert jpg.relative_path is None
 
 
@@ -160,19 +160,3 @@ def test_roll_rules_on_start(client: TestClient, setup: Setup) -> None:
 def test_missing_camera_blocks_a_plan_that_needs_it(client: TestClient, setup: Setup) -> None:
     with pytest.raises(AssertionError, match="missing_variables"):
         register(client, setup, camera_uuid=None)
-
-
-def test_reoffload_reuses_rows(client: TestClient, setup: Setup) -> None:
-    first = register(client, setup)
-    second = register(client, setup, reoffload=True)
-    assert second["offload"]["is_reoffload"] is True
-    with transaction(write=False) as db:
-        files = db.scalars(select(MediaFile)).all()
-        clips = db.scalars(select(Clip)).all()
-    assert len(files) == len(RED_CARD)
-    assert len(clips) == 3
-    with transaction(write=False) as db:
-        newest = db.scalar(select(Offload).where(Offload.uuid == second["offload"]["uuid"]))
-        assert newest is not None
-        assert {f.offload_id for f in files} == {newest.id}, "rows now belong to the re-offload"
-    assert first["offload"]["uuid"] != second["offload"]["uuid"]

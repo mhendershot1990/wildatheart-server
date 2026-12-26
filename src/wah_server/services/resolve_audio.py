@@ -7,7 +7,7 @@ from fractions import Fraction
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import AudioMatch, AudioSources, Clip, Project, ShootDay
+from wah_server.models import Asset, AudioMatch, AudioSources, Project, ProjectDay
 from wah_server.services.resolve_clips import ClipInfo, day_clips
 
 TIMECODE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})[:;.](\d{2,3})$")
@@ -36,10 +36,11 @@ def is_audio(info: ClipInfo, asset_type: str) -> bool:
 
 
 def match_day(
-    db: Session, day: ShootDay, picked: list[ClipInfo], request: AudioRequest
+    db: Session, where: tuple[Project, ProjectDay], picked: list[ClipInfo], request: AudioRequest
 ) -> DayAudio:
     """The audio to sync one day's video with; 422 when there is none or no primary."""
-    candidates = _candidates(db, day, picked, request)
+    _, day = where
+    candidates = _candidates(db, where, picked, request)
     usable = [info for info in candidates if info.renderable]
     if not usable:
         raise AppError(
@@ -54,7 +55,7 @@ def match_day(
     return DayAudio([info for info in usable if info.recorder == primary], primary)
 
 
-def video_flags(video: Clip, audio: list[ClipInfo]) -> list[str]:
+def video_flags(video: Asset, audio: list[ClipInfo]) -> list[str]:
     """`no_timecode` for video without usable timecode; `no_audio_match` when every audio
     clip's timecode range is known and none overlaps the video's."""
     span = timecode_span(video)
@@ -67,7 +68,7 @@ def video_flags(video: Clip, audio: list[ClipInfo]) -> list[str]:
     return [] if overlaps else [NO_AUDIO_MATCH]
 
 
-def timecode_span(clip: Clip) -> tuple[Fraction, Fraction] | None:
+def timecode_span(clip: Asset) -> tuple[Fraction, Fraction] | None:
     """Start and end in seconds from the clip's timecode, frame rate and length."""
     match = TIMECODE.match(clip.start_tc or "")
     rate = _rate(clip.fps)
@@ -88,20 +89,19 @@ def _rate(fps: str | None) -> Fraction | None:
 
 
 def _candidates(
-    db: Session, day: ShootDay, picked: list[ClipInfo], request: AudioRequest
+    db: Session, where: tuple[Project, ProjectDay], picked: list[ClipInfo], request: AudioRequest
 ) -> list[ClipInfo]:
     picked_audio = [info for info in picked if is_audio(info, request.asset_type)]
     if request.match is AudioMatch.SELECTION:
         return picked_audio
-    project: Project = day.project
-    everything = day_clips(db, project, day.id, request.asset_type)
+    everything = day_clips(db, *where, request.asset_type)
     if request.match is AudioMatch.SAME_DAY:
         return everything
-    rolls = {info.clip.roll_id for info in picked}
-    return [info for info in everything if info.clip.roll_id in rolls]
+    cards = {info.clip.offload_id for info in picked}
+    return [info for info in everything if info.clip.offload_id in cards]
 
 
-def _primary(day: ShootDay, recorders: list[str], chosen: str | None) -> str:
+def _primary(day: ProjectDay, recorders: list[str], chosen: str | None) -> str:
     if chosen is None and len(recorders) == 1:
         return recorders[0]
     if chosen is None:

@@ -2,7 +2,7 @@
 
 Revision ID: 000000000001
 Revises:
-Create Date: 2026-12-25 18:00:42.910388
+Create Date: 2026-12-25 18:23:11.053216
 """
 
 from collections.abc import Sequence
@@ -278,6 +278,8 @@ def upgrade() -> None:
         sa.Column("default_fps", sa.String(length=20), nullable=True),
         sa.Column("required_copies", sa.Integer(), nullable=False),
         sa.Column("destination_template", sa.String(length=500), nullable=False),
+        sa.Column("project_days", sa.JSON(), nullable=False),
+        sa.Column("cameras", sa.JSON(), nullable=False),
         sa.Column("created_by", sa.Integer(), nullable=True),
         sa.Column("archived_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("deleted_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
@@ -481,27 +483,139 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_audit_log_occurred_at"), ["occurred_at"], unique=False)
 
     op.create_table(
-        "cameras",
+        "offloads",
         sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("label", sa.String(length=20), nullable=False),
-        sa.Column("make", sa.String(length=100), nullable=True),
-        sa.Column("model", sa.String(length=100), nullable=True),
-        sa.Column("serial", sa.String(length=100), nullable=True),
+        sa.Column("name", sa.String(length=64), nullable=False),
+        sa.Column("volume_name", sa.String(length=255), nullable=True),
+        sa.Column("volume_uuid", sa.String(length=64), nullable=True),
+        sa.Column("media_serial", sa.String(length=100), nullable=True),
+        sa.Column("capacity_bytes", sa.Integer(), nullable=True),
+        sa.Column(
+            "card_format",
+            sa.Enum(
+                "red",
+                "sony_xavc",
+                "sony_xocn",
+                "braw",
+                "canon",
+                "arri",
+                "generic",
+                name="cardformat",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "card_status",
+            sa.Enum(
+                "registered",
+                "offloading",
+                "secured",
+                "has_issues",
+                name="cardstatus",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("secured_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("attempt", sa.Integer(), nullable=False),
+        sa.Column("previous_attempt", sa.JSON(), nullable=True),
+        sa.Column("past_copy_job_ids", sa.JSON(), nullable=False),
+        sa.Column("workstation_id", sa.Integer(), nullable=True),
+        sa.Column("started_by_user_id", sa.Integer(), nullable=True),
+        sa.Column("source_root", sa.String(length=500), nullable=False),
+        sa.Column("is_reoffload", sa.Boolean(), nullable=False),
+        sa.Column("expected_file_count", sa.Integer(), nullable=False),
+        sa.Column("expected_bytes", sa.Integer(), nullable=False),
+        sa.Column("planned_file_count", sa.Integer(), nullable=False),
+        sa.Column("planned_bytes", sa.Integer(), nullable=False),
+        sa.Column("copy_job_id", sa.String(length=64), nullable=True),
+        sa.Column("copyd_version", sa.String(length=64), nullable=True),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "registering",
+                "pending",
+                "queued",
+                "not_started",
+                "copying",
+                "suspended",
+                "stalled",
+                "reconciling",
+                "completed",
+                "completed_with_warnings",
+                "failed",
+                "canceled",
+                name="offloadstatus",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column(
+            "layout",
+            sa.Enum(
+                "rules",
+                "as_is",
+                name="offloadlayout",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("as_is_folder", sa.String(length=500), nullable=True),
+        sa.Column("excluded_paths", sa.JSON(), nullable=False),
+        sa.Column("profile_overrides", sa.JSON(), nullable=False),
+        sa.Column("committed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("started_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("completed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("last_event_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("uuid", sa.String(length=36), nullable=False),
         sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
+        sa.Column("camera_label", sa.String(length=20), nullable=True),
+        sa.Column("camera_make", sa.String(length=100), nullable=True),
+        sa.Column("camera_model", sa.String(length=100), nullable=True),
+        sa.Column("camera_serial", sa.String(length=100), nullable=True),
+        sa.Column("project_day", sa.Integer(), nullable=True),
+        sa.Column("project_date", sa.Date(), nullable=True),
+        sa.Column("unit", sa.String(length=50), nullable=True),
+        sa.Column("session", sa.String(length=64), nullable=True),
         sa.ForeignKeyConstraint(
             ["project_id"],
             ["projects.id"],
-            name=op.f("fk_cameras_project_id_projects"),
+            name=op.f("fk_offloads_project_id_projects"),
             ondelete="RESTRICT",
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_cameras")),
-        sa.UniqueConstraint("project_id", "label", name="uq_cameras_project_label"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_cameras_uuid")),
+        sa.ForeignKeyConstraint(
+            ["started_by_user_id"],
+            ["users.id"],
+            name=op.f("fk_offloads_started_by_user_id_users"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["workstation_id"],
+            ["workstations.id"],
+            name=op.f("fk_offloads_workstation_id_workstations"),
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_offloads")),
+        sa.UniqueConstraint("project_id", "name", name="uq_offloads_project_name"),
+        sa.UniqueConstraint("uuid", name=op.f("uq_offloads_uuid")),
     )
+    with op.batch_alter_table("offloads", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_offloads_copy_job_id"), ["copy_job_id"], unique=False)
+        batch_op.create_index(batch_op.f("ix_offloads_status"), ["status"], unique=False)
+        batch_op.create_index(batch_op.f("ix_offloads_volume_uuid"), ["volume_uuid"], unique=False)
+
     op.create_table(
         "path_profiles",
         sa.Column("project_id", sa.Integer(), nullable=True),
@@ -685,31 +799,6 @@ def upgrade() -> None:
         )
 
     op.create_table(
-        "shoot_days",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("day_number", sa.Integer(), nullable=False),
-        sa.Column("date", sa.Date(), nullable=True),
-        sa.Column("unit", sa.String(length=50), nullable=False),
-        sa.Column("label", sa.String(length=64), nullable=True),
-        sa.Column("notes", sa.String(length=2000), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_shoot_days_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_shoot_days")),
-        sa.UniqueConstraint(
-            "project_id", "day_number", "unit", name="uq_shoot_days_project_day_unit"
-        ),
-        sa.UniqueConstraint("uuid", name=op.f("uq_shoot_days_uuid")),
-    )
-    op.create_table(
         "copy_rules",
         sa.Column("project_id", sa.Integer(), nullable=True),
         sa.Column("position", sa.Integer(), nullable=False),
@@ -801,94 +890,75 @@ def upgrade() -> None:
         )
 
     op.create_table(
-        "project_assets",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("asset_type_id", sa.Integer(), nullable=False),
-        sa.Column("path_profile_id", sa.Integer(), nullable=True),
-        sa.Column("relative_path", sa.String(length=1000), nullable=False),
-        sa.Column("folder", sa.String(length=1000), nullable=False),
-        sa.Column("storage_root_id", sa.Integer(), nullable=False),
-        sa.Column("root_relative_path", sa.String(length=1500), nullable=False),
-        sa.Column("version_number", sa.Integer(), nullable=True),
+        "manifest_lines",
+        sa.Column("offload_id", sa.Integer(), nullable=False),
+        sa.Column("path", sa.String(length=1000), nullable=False),
+        sa.Column("size_bytes", sa.Integer(), nullable=False),
+        sa.Column("mtime", sa.String(length=40), nullable=True),
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["offload_id"],
+            ["offloads.id"],
+            name=op.f("fk_manifest_lines_offload_id_offloads"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_manifest_lines")),
+        sa.UniqueConstraint("offload_id", "path", name="uq_manifest_lines_path"),
+    )
+    op.create_table(
+        "offload_destinations",
+        sa.Column("offload_id", sa.Integer(), nullable=False),
+        sa.Column("offload_attempt", sa.Integer(), nullable=False),
+        sa.Column("label", sa.String(length=100), nullable=False),
+        sa.Column("storage_root_id", sa.Integer(), nullable=True),
+        sa.Column("destination_path", sa.String(length=500), nullable=False),
+        sa.Column("absolute_destination_path", sa.String(length=1000), nullable=False),
+        sa.Column("copy_job_id", sa.String(length=64), nullable=True),
+        sa.Column("copy_destination_id", sa.String(length=64), nullable=True),
+        sa.Column("attempt", sa.Integer(), nullable=False),
         sa.Column(
-            "status",
+            "state",
             sa.Enum(
-                "reserved",
-                "written",
+                "completed",
                 "failed",
-                "deleted",
-                name="assetstatus",
+                "canceled",
+                name="destinationstate",
                 native_enum=False,
                 create_constraint=True,
                 length=32,
             ),
-            nullable=False,
+            nullable=True,
         ),
-        sa.Column("size_bytes", sa.Integer(), nullable=True),
-        sa.Column("checksum_algo", sa.String(length=16), nullable=True),
-        sa.Column("checksum", sa.String(length=128), nullable=True),
-        sa.Column("created_by_user_id", sa.Integer(), nullable=True),
-        sa.Column("created_by_api_key_id", sa.Integer(), nullable=True),
-        sa.Column("workstation_id", sa.Integer(), nullable=True),
-        sa.Column("tool", sa.String(length=100), nullable=True),
-        sa.Column("reserved_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("written_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("verify_mode", sa.String(length=16), nullable=True),
+        sa.Column("hash_algos", sa.JSON(), nullable=True),
+        sa.Column("bytes_copied", sa.Integer(), nullable=True),
+        sa.Column(
+            "transfer_log_received_at", wah_server.db.types.UTCDateTime(length=30), nullable=True
+        ),
+        sa.Column("completed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
         sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
         sa.ForeignKeyConstraint(
-            ["asset_type_id"],
-            ["asset_types.id"],
-            name=op.f("fk_project_assets_asset_type_id_asset_types"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["created_by_api_key_id"],
-            ["api_keys.id"],
-            name=op.f("fk_project_assets_created_by_api_key_id_api_keys"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["created_by_user_id"],
-            ["users.id"],
-            name=op.f("fk_project_assets_created_by_user_id_users"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["path_profile_id"],
-            ["path_profiles.id"],
-            name=op.f("fk_project_assets_path_profile_id_path_profiles"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_project_assets_project_id_projects"),
-            ondelete="RESTRICT",
+            ["offload_id"],
+            ["offloads.id"],
+            name=op.f("fk_offload_destinations_offload_id_offloads"),
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["storage_root_id"],
             ["storage_roots.id"],
-            name=op.f("fk_project_assets_storage_root_id_storage_roots"),
+            name=op.f("fk_offload_destinations_storage_root_id_storage_roots"),
             ondelete="RESTRICT",
         ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_project_assets_workstation_id_workstations"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_project_assets")),
-        sa.UniqueConstraint("project_id", "relative_path", name="uq_project_assets_project_path"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_project_assets_uuid")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_offload_destinations")),
     )
-    with op.batch_alter_table("project_assets", schema=None) as batch_op:
+    with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
         batch_op.create_index(
-            "ix_project_assets_profile_folder",
-            ["project_id", "path_profile_id", "folder"],
-            unique=False,
+            "ix_offload_destinations_copy_ids", ["copy_job_id", "copy_destination_id"], unique=False
+        )
+        batch_op.create_index(
+            batch_op.f("ix_offload_destinations_offload_id"), ["offload_id"], unique=False
         )
 
     op.create_table(
@@ -929,7 +999,8 @@ def upgrade() -> None:
     op.create_table(
         "resolve_jobs",
         sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("shoot_day_id", sa.Integer(), nullable=False),
+        sa.Column("project_day", sa.Integer(), nullable=False),
+        sa.Column("unit", sa.String(length=50), nullable=False),
         sa.Column("recipe_id", sa.Integer(), nullable=False),
         sa.Column("resolve_project_id", sa.Integer(), nullable=False),
         sa.Column(
@@ -1052,12 +1123,6 @@ def upgrade() -> None:
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
-            ["shoot_day_id"],
-            ["shoot_days.id"],
-            name=op.f("fk_resolve_jobs_shoot_day_id_shoot_days"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
             ["target_user_id"],
             ["users.id"],
             name=op.f("fk_resolve_jobs_target_user_id_users"),
@@ -1078,565 +1143,6 @@ def upgrade() -> None:
             batch_op.f("ix_resolve_jobs_project_id"), ["project_id"], unique=False
         )
         batch_op.create_index("ix_resolve_jobs_request", ["request_key"], unique=False)
-
-    op.create_table(
-        "rolls",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("camera_id", sa.Integer(), nullable=True),
-        sa.Column("shoot_day_id", sa.Integer(), nullable=True),
-        sa.Column("name", sa.String(length=64), nullable=False),
-        sa.Column("volume_name", sa.String(length=255), nullable=True),
-        sa.Column("volume_uuid", sa.String(length=64), nullable=True),
-        sa.Column("media_serial", sa.String(length=100), nullable=True),
-        sa.Column("capacity_bytes", sa.Integer(), nullable=True),
-        sa.Column(
-            "card_format",
-            sa.Enum(
-                "red",
-                "sony_xavc",
-                "sony_xocn",
-                "braw",
-                "canon",
-                "arri",
-                "generic",
-                name="cardformat",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "registered",
-                "offloading",
-                "secured",
-                "has_issues",
-                name="rollstatus",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("secured_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["camera_id"],
-            ["cameras.id"],
-            name=op.f("fk_rolls_camera_id_cameras"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_rolls_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["shoot_day_id"],
-            ["shoot_days.id"],
-            name=op.f("fk_rolls_shoot_day_id_shoot_days"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_rolls")),
-        sa.UniqueConstraint("project_id", "name", name="uq_rolls_project_name"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_rolls_uuid")),
-    )
-    with op.batch_alter_table("rolls", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_rolls_camera_id"), ["camera_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_rolls_shoot_day_id"), ["shoot_day_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_rolls_volume_uuid"), ["volume_uuid"], unique=False)
-
-    op.create_table(
-        "clips",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("roll_id", sa.Integer(), nullable=False),
-        sa.Column("clip_name", sa.String(length=300), nullable=False),
-        sa.Column("grouping_rule", sa.String(length=32), nullable=False),
-        sa.Column("rule_version", sa.Integer(), nullable=False),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "registered",
-                "copying",
-                "secured",
-                "partial",
-                "failed",
-                "missing",
-                "not_planned",
-                "indexed",
-                name="clipstatus",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("codec", sa.String(length=64), nullable=True),
-        sa.Column("container", sa.String(length=64), nullable=True),
-        sa.Column("width", sa.Integer(), nullable=True),
-        sa.Column("height", sa.Integer(), nullable=True),
-        sa.Column("fps", sa.String(length=20), nullable=True),
-        sa.Column("start_tc", sa.String(length=16), nullable=True),
-        sa.Column("duration_frames", sa.Integer(), nullable=True),
-        sa.Column("audio_channels", sa.Integer(), nullable=True),
-        sa.Column("camera_model", sa.String(length=100), nullable=True),
-        sa.Column("camera_serial", sa.String(length=100), nullable=True),
-        sa.Column("reel_name", sa.String(length=100), nullable=True),
-        sa.Column("metadata_json", sa.JSON(), nullable=True),
-        sa.Column(
-            "metadata_status",
-            sa.Enum(
-                "pending",
-                "extracted",
-                "failed",
-                "unsupported",
-                name="metadatastatus",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column(
-            "metadata_source",
-            sa.Enum(
-                "wah_probe",
-                "header",
-                "manual",
-                name="metadatasource",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=True,
-        ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("version", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_clips_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["roll_id"], ["rolls.id"], name=op.f("fk_clips_roll_id_rolls"), ondelete="RESTRICT"
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_clips")),
-        sa.UniqueConstraint("roll_id", "clip_name", name="uq_clips_roll_name"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_clips_uuid")),
-    )
-    with op.batch_alter_table("clips", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_clips_project_id"), ["project_id"], unique=False)
-
-    op.create_table(
-        "offloads",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("roll_id", sa.Integer(), nullable=False),
-        sa.Column("workstation_id", sa.Integer(), nullable=True),
-        sa.Column("started_by_user_id", sa.Integer(), nullable=True),
-        sa.Column("source_root", sa.String(length=500), nullable=False),
-        sa.Column("is_reoffload", sa.Boolean(), nullable=False),
-        sa.Column("expected_file_count", sa.Integer(), nullable=False),
-        sa.Column("expected_bytes", sa.Integer(), nullable=False),
-        sa.Column("planned_file_count", sa.Integer(), nullable=False),
-        sa.Column("planned_bytes", sa.Integer(), nullable=False),
-        sa.Column("copy_job_id", sa.String(length=64), nullable=True),
-        sa.Column("copyd_version", sa.String(length=64), nullable=True),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "registering",
-                "pending",
-                "queued",
-                "not_started",
-                "copying",
-                "suspended",
-                "stalled",
-                "reconciling",
-                "completed",
-                "completed_with_warnings",
-                "failed",
-                "canceled",
-                name="offloadstatus",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column(
-            "layout",
-            sa.Enum(
-                "rules",
-                "as_is",
-                name="offloadlayout",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            server_default="rules",
-            nullable=False,
-        ),
-        sa.Column("as_is_folder", sa.String(length=500), nullable=True),
-        sa.Column("excluded_paths", sa.JSON(), server_default="[]", nullable=False),
-        sa.Column("profile_overrides", sa.JSON(), server_default="{}", nullable=False),
-        sa.Column("committed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("started_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("completed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("last_event_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_offloads_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["roll_id"], ["rolls.id"], name=op.f("fk_offloads_roll_id_rolls"), ondelete="RESTRICT"
-        ),
-        sa.ForeignKeyConstraint(
-            ["started_by_user_id"],
-            ["users.id"],
-            name=op.f("fk_offloads_started_by_user_id_users"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_offloads_workstation_id_workstations"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_offloads")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_offloads_uuid")),
-    )
-    with op.batch_alter_table("offloads", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_offloads_copy_job_id"), ["copy_job_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_offloads_roll_id"), ["roll_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_offloads_status"), ["status"], unique=False)
-
-    op.create_table(
-        "worker_cloud_loads",
-        sa.Column("workstation_id", sa.Integer(), nullable=False),
-        sa.Column("resolve_project_id", sa.Integer(), nullable=False),
-        sa.Column("media_path", sa.String(length=1000), nullable=False),
-        sa.Column("job_id", sa.Integer(), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["job_id"],
-            ["resolve_jobs.id"],
-            name=op.f("fk_worker_cloud_loads_job_id_resolve_jobs"),
-            ondelete="SET NULL",
-        ),
-        sa.ForeignKeyConstraint(
-            ["resolve_project_id"],
-            ["resolve_projects.id"],
-            name=op.f("fk_worker_cloud_loads_resolve_project_id_resolve_projects"),
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
-            ["workstation_id"],
-            ["workstations.id"],
-            name=op.f("fk_worker_cloud_loads_workstation_id_workstations"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_worker_cloud_loads")),
-        sa.UniqueConstraint(
-            "workstation_id", "resolve_project_id", name="uq_worker_cloud_loads_station_project"
-        ),
-    )
-    op.create_table(
-        "manifest_lines",
-        sa.Column("offload_id", sa.Integer(), nullable=False),
-        sa.Column("path", sa.String(length=1000), nullable=False),
-        sa.Column("size_bytes", sa.Integer(), nullable=False),
-        sa.Column("mtime", sa.String(length=40), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["offload_id"],
-            ["offloads.id"],
-            name=op.f("fk_manifest_lines_offload_id_offloads"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_manifest_lines")),
-        sa.UniqueConstraint("offload_id", "path", name="uq_manifest_lines_path"),
-    )
-    op.create_table(
-        "media_files",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("roll_id", sa.Integer(), nullable=False),
-        sa.Column("offload_id", sa.Integer(), nullable=False),
-        sa.Column("clip_id", sa.Integer(), nullable=True),
-        sa.Column("card_relative_path", sa.String(length=1000), nullable=False),
-        sa.Column("relative_path", sa.String(length=1000), nullable=True),
-        sa.Column("filename", sa.String(length=300), nullable=False),
-        sa.Column("extension", sa.String(length=32), nullable=False),
-        sa.Column(
-            "role",
-            sa.Enum(
-                "essence",
-                "sidecar",
-                "audio",
-                "still",
-                "system",
-                "other",
-                name="filerole",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("asset_type_id", sa.Integer(), nullable=False),
-        sa.Column(
-            "plan_state",
-            sa.Enum(
-                "planned",
-                "not_planned",
-                "in_place",
-                name="planstate",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("copy_rule_id", sa.Integer(), nullable=True),
-        sa.Column("path_profile_id", sa.Integer(), nullable=True),
-        sa.Column("size_bytes", sa.Integer(), nullable=False),
-        sa.Column("source_mtime", sa.String(length=40), nullable=True),
-        sa.Column("checksum_algo", sa.String(length=16), nullable=True),
-        sa.Column("checksum", sa.String(length=128), nullable=True),
-        sa.Column("extra_checksums", sa.JSON(), nullable=True),
-        sa.Column(
-            "copy_status",
-            sa.Enum(
-                "expected",
-                "copied",
-                "secured",
-                "failed",
-                "missing",
-                "unexpected",
-                "not_planned",
-                "pending_index",
-                "indexed",
-                name="copystatus",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["asset_type_id"],
-            ["asset_types.id"],
-            name=op.f("fk_media_files_asset_type_id_asset_types"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["clip_id"],
-            ["clips.id"],
-            name=op.f("fk_media_files_clip_id_clips"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["copy_rule_id"],
-            ["copy_rules.id"],
-            name=op.f("fk_media_files_copy_rule_id_copy_rules"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["offload_id"],
-            ["offloads.id"],
-            name=op.f("fk_media_files_offload_id_offloads"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["path_profile_id"],
-            ["path_profiles.id"],
-            name=op.f("fk_media_files_path_profile_id_path_profiles"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-            name=op.f("fk_media_files_project_id_projects"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["roll_id"],
-            ["rolls.id"],
-            name=op.f("fk_media_files_roll_id_rolls"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_media_files")),
-        sa.UniqueConstraint("roll_id", "card_relative_path", name="uq_media_files_roll_path"),
-    )
-    with op.batch_alter_table("media_files", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_media_files_asset_type_id"), ["asset_type_id"], unique=False
-        )
-        batch_op.create_index(batch_op.f("ix_media_files_checksum"), ["checksum"], unique=False)
-        batch_op.create_index(batch_op.f("ix_media_files_clip_id"), ["clip_id"], unique=False)
-        batch_op.create_index(
-            "ix_media_files_offload_status", ["offload_id", "copy_status"], unique=False
-        )
-        batch_op.create_index(
-            "uq_media_files_project_target",
-            ["project_id", "relative_path"],
-            unique=True,
-            sqlite_where=sa.text("relative_path IS NOT NULL"),
-        )
-
-    op.create_table(
-        "offload_destinations",
-        sa.Column("offload_id", sa.Integer(), nullable=False),
-        sa.Column("label", sa.String(length=100), nullable=False),
-        sa.Column("destination_path", sa.String(length=500), nullable=False),
-        sa.Column("absolute_destination_path", sa.String(length=1000), nullable=False),
-        sa.Column("copy_job_id", sa.String(length=64), nullable=True),
-        sa.Column("copy_destination_id", sa.String(length=64), nullable=True),
-        sa.Column("attempt", sa.Integer(), nullable=False),
-        sa.Column(
-            "state",
-            sa.Enum(
-                "completed",
-                "failed",
-                "canceled",
-                name="destinationstate",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=True,
-        ),
-        sa.Column("verify_mode", sa.String(length=16), nullable=True),
-        sa.Column("hash_algos", sa.JSON(), nullable=True),
-        sa.Column("bytes_copied", sa.Integer(), nullable=True),
-        sa.Column(
-            "transfer_log_received_at", wah_server.db.types.UTCDateTime(length=30), nullable=True
-        ),
-        sa.Column("completed_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["offload_id"],
-            ["offloads.id"],
-            name=op.f("fk_offload_destinations_offload_id_offloads"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_offload_destinations")),
-    )
-    with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
-        batch_op.create_index(
-            "ix_offload_destinations_copy_ids", ["copy_job_id", "copy_destination_id"], unique=False
-        )
-        batch_op.create_index(
-            batch_op.f("ix_offload_destinations_offload_id"), ["offload_id"], unique=False
-        )
-
-    op.create_table(
-        "project_asset_sources",
-        sa.Column("project_asset_id", sa.Integer(), nullable=False),
-        sa.Column("clip_id", sa.Integer(), nullable=False),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["clip_id"],
-            ["clips.id"],
-            name=op.f("fk_project_asset_sources_clip_id_clips"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_asset_id"],
-            ["project_assets.id"],
-            name=op.f("fk_project_asset_sources_project_asset_id_project_assets"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_project_asset_sources")),
-        sa.UniqueConstraint(
-            "project_asset_id", "clip_id", name="uq_project_asset_sources_asset_clip"
-        ),
-    )
-    with op.batch_alter_table("project_asset_sources", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_project_asset_sources_clip_id"), ["clip_id"], unique=False
-        )
-
-    op.create_table(
-        "resolve_job_items",
-        sa.Column("job_id", sa.Integer(), nullable=False),
-        sa.Column("clip_id", sa.Integer(), nullable=False),
-        sa.Column(
-            "role",
-            sa.Enum(
-                "video",
-                "audio",
-                name="jobitemrole",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("recorder", sa.String(length=100), nullable=True),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "queued",
-                "running",
-                "completed",
-                "failed",
-                "skipped",
-                name="jobitemstatus",
-                native_enum=False,
-                create_constraint=True,
-                length=32,
-            ),
-            nullable=False,
-        ),
-        sa.Column("progress", sa.Double(), nullable=True),
-        sa.Column("flags", sa.JSON(), nullable=False),
-        sa.Column("error", sa.String(length=2000), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("uuid", sa.String(length=36), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["clip_id"],
-            ["clips.id"],
-            name=op.f("fk_resolve_job_items_clip_id_clips"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["job_id"],
-            ["resolve_jobs.id"],
-            name=op.f("fk_resolve_job_items_job_id_resolve_jobs"),
-            ondelete="CASCADE",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_resolve_job_items")),
-        sa.UniqueConstraint("job_id", "clip_id", name="uq_resolve_job_items_job_clip"),
-        sa.UniqueConstraint("uuid", name=op.f("uq_resolve_job_items_uuid")),
-    )
-    with op.batch_alter_table("resolve_job_items", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_resolve_job_items_clip_id"), ["clip_id"], unique=False)
 
     op.create_table(
         "transfer_events",
@@ -1690,38 +1196,436 @@ def upgrade() -> None:
         sa.UniqueConstraint("offload_id", "stream", "page", name="uq_upload_pages_stream_page"),
     )
     op.create_table(
-        "file_copies",
-        sa.Column("media_file_id", sa.Integer(), nullable=False),
-        sa.Column("offload_destination_id", sa.Integer(), nullable=False),
-        sa.Column("path", sa.String(length=1000), nullable=False),
-        sa.Column("checksum", sa.String(length=128), nullable=False),
-        sa.Column("verified_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        "assets",
+        sa.Column("project_id", sa.Integer(), nullable=False),
+        sa.Column("asset_type_id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=300), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "registered",
+                "copying",
+                "secured",
+                "partial",
+                "failed",
+                "missing",
+                "not_planned",
+                "indexed",
+                "reserved",
+                "written",
+                "deleted",
+                name="assetstatus",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("version_number", sa.Integer(), nullable=True),
+        sa.Column("offload_id", sa.Integer(), nullable=True),
+        sa.Column("grouping_rule", sa.String(length=32), nullable=True),
+        sa.Column("rule_version", sa.Integer(), nullable=True),
+        sa.Column("codec", sa.String(length=64), nullable=True),
+        sa.Column("container", sa.String(length=64), nullable=True),
+        sa.Column("width", sa.Integer(), nullable=True),
+        sa.Column("height", sa.Integer(), nullable=True),
+        sa.Column("fps", sa.String(length=20), nullable=True),
+        sa.Column("start_tc", sa.String(length=16), nullable=True),
+        sa.Column("duration_frames", sa.Integer(), nullable=True),
+        sa.Column("audio_channels", sa.Integer(), nullable=True),
+        sa.Column("reel_name", sa.String(length=100), nullable=True),
+        sa.Column("first_frame", sa.Integer(), nullable=True),
+        sa.Column("last_frame", sa.Integer(), nullable=True),
+        sa.Column("frame_count", sa.Integer(), nullable=True),
+        sa.Column("metadata_json", sa.JSON(), nullable=True),
+        sa.Column(
+            "metadata_status",
+            sa.Enum(
+                "pending",
+                "extracted",
+                "failed",
+                "unsupported",
+                name="metadatastatus",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=True,
+        ),
+        sa.Column(
+            "metadata_source",
+            sa.Enum(
+                "wah_probe",
+                "header",
+                "manual",
+                name="metadatasource",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=True,
+        ),
+        sa.Column("source_asset_id", sa.Integer(), nullable=True),
+        sa.Column("resolve_job_id", sa.Integer(), nullable=True),
+        sa.Column("render_preset_id", sa.Integer(), nullable=True),
+        sa.Column(
+            "linked_in_resolve_at", wah_server.db.types.UTCDateTime(length=30), nullable=True
+        ),
+        sa.Column("path_profile_id", sa.Integer(), nullable=True),
+        sa.Column("folder", sa.String(length=1000), nullable=True),
+        sa.Column("tool", sa.String(length=100), nullable=True),
+        sa.Column("created_by_user_id", sa.Integer(), nullable=True),
+        sa.Column("created_by_api_key_id", sa.Integer(), nullable=True),
+        sa.Column("workstation_id", sa.Integer(), nullable=True),
+        sa.Column("reserved_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("written_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("uuid", sa.String(length=36), nullable=False),
+        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
+        sa.Column("camera_label", sa.String(length=20), nullable=True),
+        sa.Column("camera_make", sa.String(length=100), nullable=True),
+        sa.Column("camera_model", sa.String(length=100), nullable=True),
+        sa.Column("camera_serial", sa.String(length=100), nullable=True),
+        sa.Column("project_day", sa.Integer(), nullable=True),
+        sa.Column("project_date", sa.Date(), nullable=True),
+        sa.Column("unit", sa.String(length=50), nullable=True),
+        sa.Column("session", sa.String(length=64), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["asset_type_id"],
+            ["asset_types.id"],
+            name=op.f("fk_assets_asset_type_id_asset_types"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["created_by_api_key_id"],
+            ["api_keys.id"],
+            name=op.f("fk_assets_created_by_api_key_id_api_keys"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["created_by_user_id"],
+            ["users.id"],
+            name=op.f("fk_assets_created_by_user_id_users"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["offload_id"],
+            ["offloads.id"],
+            name=op.f("fk_assets_offload_id_offloads"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["path_profile_id"],
+            ["path_profiles.id"],
+            name=op.f("fk_assets_path_profile_id_path_profiles"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+            name=op.f("fk_assets_project_id_projects"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["render_preset_id"],
+            ["render_presets.id"],
+            name=op.f("fk_assets_render_preset_id_render_presets"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["resolve_job_id"],
+            ["resolve_jobs.id"],
+            name=op.f("fk_assets_resolve_job_id_resolve_jobs"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["source_asset_id"],
+            ["assets.id"],
+            name=op.f("fk_assets_source_asset_id_assets"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["workstation_id"],
+            ["workstations.id"],
+            name=op.f("fk_assets_workstation_id_workstations"),
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_assets")),
+        sa.UniqueConstraint("uuid", name=op.f("uq_assets_uuid")),
+    )
+    with op.batch_alter_table("assets", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_assets_asset_type_id"), ["asset_type_id"], unique=False
+        )
+        batch_op.create_index(
+            "ix_assets_profile_folder", ["project_id", "path_profile_id", "folder"], unique=False
+        )
+        batch_op.create_index(
+            "ix_assets_project_type", ["project_id", "asset_type_id"], unique=False
+        )
+        batch_op.create_index(
+            batch_op.f("ix_assets_resolve_job_id"), ["resolve_job_id"], unique=False
+        )
+        batch_op.create_index(
+            batch_op.f("ix_assets_source_asset_id"), ["source_asset_id"], unique=False
+        )
+        batch_op.create_index(
+            "uq_assets_offload_name",
+            ["offload_id", "name"],
+            unique=True,
+            sqlite_where=sa.text("grouping_rule != 'loose'"),
+        )
+
+    op.create_table(
+        "worker_cloud_loads",
+        sa.Column("workstation_id", sa.Integer(), nullable=False),
+        sa.Column("resolve_project_id", sa.Integer(), nullable=False),
+        sa.Column("media_path", sa.String(length=1000), nullable=False),
+        sa.Column("job_id", sa.Integer(), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
         sa.ForeignKeyConstraint(
-            ["media_file_id"],
-            ["media_files.id"],
-            name=op.f("fk_file_copies_media_file_id_media_files"),
+            ["job_id"],
+            ["resolve_jobs.id"],
+            name=op.f("fk_worker_cloud_loads_job_id_resolve_jobs"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["resolve_project_id"],
+            ["resolve_projects.id"],
+            name=op.f("fk_worker_cloud_loads_resolve_project_id_resolve_projects"),
             ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["workstation_id"],
+            ["workstations.id"],
+            name=op.f("fk_worker_cloud_loads_workstation_id_workstations"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_worker_cloud_loads")),
+        sa.UniqueConstraint(
+            "workstation_id", "resolve_project_id", name="uq_worker_cloud_loads_station_project"
+        ),
+    )
+    op.create_table(
+        "asset_files",
+        sa.Column("asset_id", sa.Integer(), nullable=False),
+        sa.Column("project_id", sa.Integer(), nullable=False),
+        sa.Column("asset_type_id", sa.Integer(), nullable=False),
+        sa.Column("filename", sa.String(length=300), nullable=False),
+        sa.Column("extension", sa.String(length=32), nullable=False),
+        sa.Column(
+            "role",
+            sa.Enum(
+                "essence",
+                "sidecar",
+                "audio",
+                "still",
+                "system",
+                "other",
+                name="filerole",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("relative_path", sa.String(length=1000), nullable=True),
+        sa.Column("size_bytes", sa.Integer(), nullable=True),
+        sa.Column("checksum_algo", sa.String(length=16), nullable=True),
+        sa.Column("checksum", sa.String(length=128), nullable=True),
+        sa.Column("offload_id", sa.Integer(), nullable=True),
+        sa.Column("attempt", sa.Integer(), nullable=True),
+        sa.Column("card_relative_path", sa.String(length=1000), nullable=True),
+        sa.Column("source_mtime", sa.String(length=40), nullable=True),
+        sa.Column("extra_checksums", sa.JSON(), nullable=True),
+        sa.Column(
+            "plan_state",
+            sa.Enum(
+                "planned",
+                "not_planned",
+                "in_place",
+                name="planstate",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=True,
+        ),
+        sa.Column(
+            "copy_status",
+            sa.Enum(
+                "expected",
+                "copied",
+                "secured",
+                "failed",
+                "missing",
+                "unexpected",
+                "not_planned",
+                "pending_index",
+                "indexed",
+                name="copystatus",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=True,
+        ),
+        sa.Column("copy_rule_id", sa.Integer(), nullable=True),
+        sa.Column("path_profile_id", sa.Integer(), nullable=True),
+        sa.Column("source_file_id", sa.Integer(), nullable=True),
+        sa.Column("offload_destination_id", sa.Integer(), nullable=True),
+        sa.Column("storage_root_id", sa.Integer(), nullable=True),
+        sa.Column("path", sa.String(length=1500), nullable=True),
+        sa.Column("verified_at", wah_server.db.types.UTCDateTime(length=30), nullable=True),
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["asset_id"],
+            ["assets.id"],
+            name=op.f("fk_asset_files_asset_id_assets"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["asset_type_id"],
+            ["asset_types.id"],
+            name=op.f("fk_asset_files_asset_type_id_asset_types"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["copy_rule_id"],
+            ["copy_rules.id"],
+            name=op.f("fk_asset_files_copy_rule_id_copy_rules"),
+            ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
             ["offload_destination_id"],
             ["offload_destinations.id"],
-            name=op.f("fk_file_copies_offload_destination_id_offload_destinations"),
+            name=op.f("fk_asset_files_offload_destination_id_offload_destinations"),
             ondelete="RESTRICT",
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_file_copies")),
+        sa.ForeignKeyConstraint(
+            ["offload_id"],
+            ["offloads.id"],
+            name=op.f("fk_asset_files_offload_id_offloads"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["path_profile_id"],
+            ["path_profiles.id"],
+            name=op.f("fk_asset_files_path_profile_id_path_profiles"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+            name=op.f("fk_asset_files_project_id_projects"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["source_file_id"],
+            ["asset_files.id"],
+            name=op.f("fk_asset_files_source_file_id_asset_files"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["storage_root_id"],
+            ["storage_roots.id"],
+            name=op.f("fk_asset_files_storage_root_id_storage_roots"),
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_asset_files")),
+        sa.UniqueConstraint("offload_id", "card_relative_path", name="uq_asset_files_card_path"),
         sa.UniqueConstraint(
-            "media_file_id", "offload_destination_id", name="uq_file_copies_file_destination"
+            "source_file_id", "offload_destination_id", name="uq_asset_files_source_destination"
         ),
     )
+    with op.batch_alter_table("asset_files", schema=None) as batch_op:
+        batch_op.create_index(batch_op.f("ix_asset_files_asset_id"), ["asset_id"], unique=False)
+        batch_op.create_index(
+            batch_op.f("ix_asset_files_asset_type_id"), ["asset_type_id"], unique=False
+        )
+        batch_op.create_index(batch_op.f("ix_asset_files_checksum"), ["checksum"], unique=False)
+        batch_op.create_index(
+            "ix_asset_files_offload_status", ["offload_id", "copy_status"], unique=False
+        )
+        batch_op.create_index(
+            "uq_asset_files_project_path",
+            ["project_id", "relative_path"],
+            unique=True,
+            sqlite_where=sa.text("relative_path IS NOT NULL"),
+        )
+
     op.create_table(
-        "offload_issues",
+        "resolve_job_items",
+        sa.Column("job_id", sa.Integer(), nullable=False),
+        sa.Column("asset_id", sa.Integer(), nullable=False),
+        sa.Column(
+            "role",
+            sa.Enum(
+                "video",
+                "audio",
+                name="jobitemrole",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("recorder", sa.String(length=100), nullable=True),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "queued",
+                "running",
+                "completed",
+                "failed",
+                "skipped",
+                name="jobitemstatus",
+                native_enum=False,
+                create_constraint=True,
+                length=32,
+            ),
+            nullable=False,
+        ),
+        sa.Column("progress", sa.Double(), nullable=True),
+        sa.Column("flags", sa.JSON(), nullable=False),
+        sa.Column("error", sa.String(length=2000), nullable=True),
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("uuid", sa.String(length=36), nullable=False),
+        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["asset_id"],
+            ["assets.id"],
+            name=op.f("fk_resolve_job_items_asset_id_assets"),
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["job_id"],
+            ["resolve_jobs.id"],
+            name=op.f("fk_resolve_job_items_job_id_resolve_jobs"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_resolve_job_items")),
+        sa.UniqueConstraint("job_id", "asset_id", name="uq_resolve_job_items_job_asset"),
+        sa.UniqueConstraint("uuid", name=op.f("uq_resolve_job_items_uuid")),
+    )
+    with op.batch_alter_table("resolve_job_items", schema=None) as batch_op:
+        batch_op.create_index(
+            batch_op.f("ix_resolve_job_items_asset_id"), ["asset_id"], unique=False
+        )
+
+    op.create_table(
+        "issues",
         sa.Column("offload_id", sa.Integer(), nullable=False),
         sa.Column("offload_destination_id", sa.Integer(), nullable=True),
-        sa.Column("media_file_id", sa.Integer(), nullable=True),
-        sa.Column("clip_id", sa.Integer(), nullable=True),
+        sa.Column("asset_file_id", sa.Integer(), nullable=True),
+        sa.Column("asset_id", sa.Integer(), nullable=True),
         sa.Column(
             "kind",
             sa.Enum(
@@ -1788,140 +1692,82 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["acknowledged_by"],
             ["users.id"],
-            name=op.f("fk_offload_issues_acknowledged_by_users"),
+            name=op.f("fk_issues_acknowledged_by_users"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
-            ["clip_id"],
-            ["clips.id"],
-            name=op.f("fk_offload_issues_clip_id_clips"),
+            ["asset_file_id"],
+            ["asset_files.id"],
+            name=op.f("fk_issues_asset_file_id_asset_files"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
-            ["media_file_id"],
-            ["media_files.id"],
-            name=op.f("fk_offload_issues_media_file_id_media_files"),
-            ondelete="RESTRICT",
+            ["asset_id"], ["assets.id"], name=op.f("fk_issues_asset_id_assets"), ondelete="RESTRICT"
         ),
         sa.ForeignKeyConstraint(
             ["offload_destination_id"],
             ["offload_destinations.id"],
-            name=op.f("fk_offload_issues_offload_destination_id_offload_destinations"),
+            name=op.f("fk_issues_offload_destination_id_offload_destinations"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
             ["offload_id"],
             ["offloads.id"],
-            name=op.f("fk_offload_issues_offload_id_offloads"),
+            name=op.f("fk_issues_offload_id_offloads"),
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
             ["resolved_by"],
             ["users.id"],
-            name=op.f("fk_offload_issues_resolved_by_users"),
+            name=op.f("fk_issues_resolved_by_users"),
             ondelete="RESTRICT",
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_offload_issues")),
-        sa.UniqueConstraint("uuid", name=op.f("uq_offload_issues_uuid")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_issues")),
+        sa.UniqueConstraint("uuid", name=op.f("uq_issues_uuid")),
     )
-    with op.batch_alter_table("offload_issues", schema=None) as batch_op:
-        batch_op.create_index(
-            "ix_offload_issues_offload_open", ["offload_id", "resolved_at"], unique=False
-        )
+    with op.batch_alter_table("issues", schema=None) as batch_op:
+        batch_op.create_index("ix_issues_offload_open", ["offload_id", "resolved_at"], unique=False)
 
-    op.create_table(
-        "proxies",
-        sa.Column("clip_id", sa.Integer(), nullable=False),
-        sa.Column("render_preset_id", sa.Integer(), nullable=False),
-        sa.Column("project_asset_id", sa.Integer(), nullable=False),
-        sa.Column("job_item_id", sa.Integer(), nullable=True),
-        sa.Column(
-            "linked_in_resolve_at", wah_server.db.types.UTCDateTime(length=30), nullable=True
-        ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.Column("updated_at", wah_server.db.types.UTCDateTime(length=30), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["clip_id"], ["clips.id"], name=op.f("fk_proxies_clip_id_clips"), ondelete="RESTRICT"
-        ),
-        sa.ForeignKeyConstraint(
-            ["job_item_id"],
-            ["resolve_job_items.id"],
-            name=op.f("fk_proxies_job_item_id_resolve_job_items"),
-            ondelete="SET NULL",
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_asset_id"],
-            ["project_assets.id"],
-            name=op.f("fk_proxies_project_asset_id_project_assets"),
-            ondelete="RESTRICT",
-        ),
-        sa.ForeignKeyConstraint(
-            ["render_preset_id"],
-            ["render_presets.id"],
-            name=op.f("fk_proxies_render_preset_id_render_presets"),
-            ondelete="RESTRICT",
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_proxies")),
-        sa.UniqueConstraint("clip_id", "render_preset_id", name="uq_proxies_clip_preset"),
-    )
     _add_by_hand()
 
 
 def downgrade() -> None:
-    op.drop_table("proxies")
-    with op.batch_alter_table("offload_issues", schema=None) as batch_op:
-        batch_op.drop_index("ix_offload_issues_offload_open")
+    with op.batch_alter_table("issues", schema=None) as batch_op:
+        batch_op.drop_index("ix_issues_offload_open")
 
-    op.drop_table("offload_issues")
-    op.drop_table("file_copies")
+    op.drop_table("issues")
+    with op.batch_alter_table("resolve_job_items", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_resolve_job_items_asset_id"))
+
+    op.drop_table("resolve_job_items")
+    with op.batch_alter_table("asset_files", schema=None) as batch_op:
+        batch_op.drop_index(
+            "uq_asset_files_project_path", sqlite_where=sa.text("relative_path IS NOT NULL")
+        )
+        batch_op.drop_index("ix_asset_files_offload_status")
+        batch_op.drop_index(batch_op.f("ix_asset_files_checksum"))
+        batch_op.drop_index(batch_op.f("ix_asset_files_asset_type_id"))
+        batch_op.drop_index(batch_op.f("ix_asset_files_asset_id"))
+
+    op.drop_table("asset_files")
+    op.drop_table("worker_cloud_loads")
+    with op.batch_alter_table("assets", schema=None) as batch_op:
+        batch_op.drop_index(
+            "uq_assets_offload_name", sqlite_where=sa.text("grouping_rule != 'loose'")
+        )
+        batch_op.drop_index(batch_op.f("ix_assets_source_asset_id"))
+        batch_op.drop_index(batch_op.f("ix_assets_resolve_job_id"))
+        batch_op.drop_index("ix_assets_project_type")
+        batch_op.drop_index("ix_assets_profile_folder")
+        batch_op.drop_index(batch_op.f("ix_assets_asset_type_id"))
+
+    op.drop_table("assets")
     op.drop_table("upload_pages")
     with op.batch_alter_table("transfer_events", schema=None) as batch_op:
         batch_op.drop_index("ix_transfer_events_unprocessed")
         batch_op.drop_index(batch_op.f("ix_transfer_events_copy_job_id"))
 
     op.drop_table("transfer_events")
-    with op.batch_alter_table("resolve_job_items", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_resolve_job_items_clip_id"))
-
-    op.drop_table("resolve_job_items")
-    with op.batch_alter_table("project_asset_sources", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_project_asset_sources_clip_id"))
-
-    op.drop_table("project_asset_sources")
-    with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_offload_destinations_offload_id"))
-        batch_op.drop_index("ix_offload_destinations_copy_ids")
-
-    op.drop_table("offload_destinations")
-    with op.batch_alter_table("media_files", schema=None) as batch_op:
-        batch_op.drop_index(
-            "uq_media_files_project_target", sqlite_where=sa.text("relative_path IS NOT NULL")
-        )
-        batch_op.drop_index("ix_media_files_offload_status")
-        batch_op.drop_index(batch_op.f("ix_media_files_clip_id"))
-        batch_op.drop_index(batch_op.f("ix_media_files_checksum"))
-        batch_op.drop_index(batch_op.f("ix_media_files_asset_type_id"))
-
-    op.drop_table("media_files")
-    op.drop_table("manifest_lines")
-    op.drop_table("worker_cloud_loads")
-    with op.batch_alter_table("offloads", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_offloads_status"))
-        batch_op.drop_index(batch_op.f("ix_offloads_roll_id"))
-        batch_op.drop_index(batch_op.f("ix_offloads_copy_job_id"))
-
-    op.drop_table("offloads")
-    with op.batch_alter_table("clips", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_clips_project_id"))
-
-    op.drop_table("clips")
-    with op.batch_alter_table("rolls", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_rolls_volume_uuid"))
-        batch_op.drop_index(batch_op.f("ix_rolls_shoot_day_id"))
-        batch_op.drop_index(batch_op.f("ix_rolls_camera_id"))
-
-    op.drop_table("rolls")
     with op.batch_alter_table("resolve_jobs", schema=None) as batch_op:
         batch_op.drop_index("ix_resolve_jobs_request")
         batch_op.drop_index(batch_op.f("ix_resolve_jobs_project_id"))
@@ -1932,10 +1778,12 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_project_field_values_project_id"))
 
     op.drop_table("project_field_values")
-    with op.batch_alter_table("project_assets", schema=None) as batch_op:
-        batch_op.drop_index("ix_project_assets_profile_folder")
+    with op.batch_alter_table("offload_destinations", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_offload_destinations_offload_id"))
+        batch_op.drop_index("ix_offload_destinations_copy_ids")
 
-    op.drop_table("project_assets")
+    op.drop_table("offload_destinations")
+    op.drop_table("manifest_lines")
     with op.batch_alter_table("copy_rules", schema=None) as batch_op:
         batch_op.drop_index(
             "uq_copy_rules_global_position", sqlite_where=sa.text("project_id IS NULL")
@@ -1943,7 +1791,6 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_copy_rules_project_id"))
 
     op.drop_table("copy_rules")
-    op.drop_table("shoot_days")
     with op.batch_alter_table("resolve_projects", schema=None) as batch_op:
         batch_op.drop_index(
             "uq_resolve_projects_main", sqlite_where=sa.text("is_main = 1 AND archived_at IS NULL")
@@ -1959,7 +1806,12 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_path_profiles_project_id"))
 
     op.drop_table("path_profiles")
-    op.drop_table("cameras")
+    with op.batch_alter_table("offloads", schema=None) as batch_op:
+        batch_op.drop_index(batch_op.f("ix_offloads_volume_uuid"))
+        batch_op.drop_index(batch_op.f("ix_offloads_status"))
+        batch_op.drop_index(batch_op.f("ix_offloads_copy_job_id"))
+
+    op.drop_table("offloads")
     with op.batch_alter_table("audit_log", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_audit_log_occurred_at"))
         batch_op.drop_index("ix_audit_log_entity")
@@ -2014,8 +1866,8 @@ def _add_by_hand() -> None:
         op.execute(AUDIT_APPEND_ONLY.format(op=operation, OP=operation.upper()))
     # The same open problem is never raised twice (NULL ids compared as 0).
     op.execute(
-        "CREATE UNIQUE INDEX uq_offload_issues_open ON offload_issues (offload_id, kind,"
-        " coalesce(offload_destination_id, 0), coalesce(media_file_id, 0))"
+        "CREATE UNIQUE INDEX uq_issues_open ON issues (offload_id, kind,"
+        " coalesce(offload_destination_id, 0), coalesce(asset_file_id, 0))"
         " WHERE resolved_at IS NULL"
     )
     _seed()
@@ -2024,6 +1876,7 @@ def _add_by_hand() -> None:
 def _seed() -> None:
     _insert("asset_types", key="ocf", label="Original camera files", is_system=True)
     _insert("asset_types", key="proxy", label="Proxies", is_system=True)
+    _insert("asset_types", key="card_extras", label="Loose card files", is_system=True)
     _insert(
         "storage_roots",
         key="primary",

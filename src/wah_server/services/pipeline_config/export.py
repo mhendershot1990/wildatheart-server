@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from wah_server.models import AssetType, CopyRule, PathProfile, ProjectField, StorageRoot
+from wah_server.models.assets import CARD_EXTRAS
 from wah_server.schemas.pipeline import FORMAT_VERSION, PipelineConfig, PipelineSettings
 from wah_server.services import (
     asset_types,
@@ -23,7 +24,9 @@ def export_config(db: Session) -> PipelineConfig:
     """Every active type, root, field (with options), profile, rule, preset, recipe; settings."""
     return PipelineConfig(
         version=FORMAT_VERSION,
-        asset_types=[_asset_type(t) for t in asset_types.list_asset_types(db)],
+        asset_types=[
+            _asset_type(t) for t in asset_types.list_asset_types(db) if t.key != CARD_EXTRAS
+        ],
         storage_roots=[_root(r) for r in storage_roots.list_roots(db)],
         project_fields=[_field(f) for f in project_fields.list_fields(db)],
         path_profiles=[_profile(p) for p in path_profiles.list_global_profiles(db)],

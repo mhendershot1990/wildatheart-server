@@ -1,4 +1,4 @@
-"""Reading offloads, clips and media files (dev-docs/04 Offloads, Clips)."""
+"""Reading offloads, clips and card files (dev-docs/04 Offloads, Clips)."""
 
 from dataclasses import dataclass
 
@@ -6,24 +6,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.models import (
-    Clip,
-    ClipStatus,
+    Asset,
+    AssetFile,
+    AssetStatus,
     CopyStatus,
-    MediaFile,
     MetadataStatus,
     Offload,
     OffloadStatus,
     PlanState,
     Project,
-    Roll,
 )
+from wah_server.models.media import is_clip
 from wah_server.services.common import PageRequest, get_by_uuid, paginate
 
 
 @dataclass(frozen=True)
 class ClipFilters:
     roll_uuid: str | None = None
-    status: ClipStatus | None = None
+    status: AssetStatus | None = None
     metadata_status: MetadataStatus | None = None
 
 
@@ -41,16 +41,17 @@ def list_offloads(
 
 def list_clips(
     db: Session, project_uuid: str, filters: ClipFilters, page: PageRequest
-) -> tuple[list[Clip], str | None]:
+) -> tuple[list[Asset], str | None]:
     """A project's clips newest first, by roll, status and/or metadata status."""
-    stmt = select(Clip).where(Clip.project_id == get_by_uuid(db, Project, project_uuid).id)
+    project = get_by_uuid(db, Project, project_uuid)
+    stmt = select(Asset).where(Asset.project_id == project.id, is_clip())
     if filters.roll_uuid is not None:
-        stmt = stmt.where(Clip.roll.has(Roll.uuid == filters.roll_uuid))
+        stmt = stmt.where(Asset.offload.has(Offload.uuid == filters.roll_uuid))
     if filters.status is not None:
-        stmt = stmt.where(Clip.status == filters.status)
+        stmt = stmt.where(Asset.status == filters.status)
     if filters.metadata_status is not None:
-        stmt = stmt.where(Clip.metadata_status == filters.metadata_status)
-    return paginate(db, stmt, Clip, page)
+        stmt = stmt.where(Asset.metadata_status == filters.metadata_status)
+    return paginate(db, stmt, Asset, page)
 
 
 def list_files(
@@ -59,18 +60,20 @@ def list_files(
     status: tuple[CopyStatus | None, PlanState | None],
     after_id: int | None,
     limit: int,
-) -> tuple[list[MediaFile], int | None]:
-    """An offload's files by id (media files have no public uuid; the cursor is the id)."""
+) -> tuple[list[AssetFile], int | None]:
+    """The card's files in the current attempt, by id (the cursor: files have no public uuid)."""
     copy_status, plan_state = status
     offload = get_by_uuid(db, Offload, offload_uuid)
-    stmt = select(MediaFile).where(MediaFile.offload_id == offload.id)
+    stmt = select(AssetFile).where(
+        AssetFile.offload_id == offload.id, AssetFile.attempt == offload.attempt
+    )
     if copy_status is not None:
-        stmt = stmt.where(MediaFile.copy_status == copy_status)
+        stmt = stmt.where(AssetFile.copy_status == copy_status)
     if plan_state is not None:
-        stmt = stmt.where(MediaFile.plan_state == plan_state)
+        stmt = stmt.where(AssetFile.plan_state == plan_state)
     if after_id is not None:
-        stmt = stmt.where(MediaFile.id > after_id)
-    rows = list(db.scalars(stmt.order_by(MediaFile.id).limit(limit + 1)))
+        stmt = stmt.where(AssetFile.id > after_id)
+    rows = list(db.scalars(stmt.order_by(AssetFile.id).limit(limit + 1)))
     if len(rows) <= limit:
         return rows, None
     return rows[:limit], rows[limit - 1].id

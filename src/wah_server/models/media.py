@@ -1,37 +1,63 @@
-"""Clips, media files and their verified copies (dev-docs/02 Offloads and files)."""
+"""Assets and where their files are (dev-docs/02 Assets)."""
 
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import JSON, ColumnElement, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.assets import AssetType
+from wah_server.models.assets import AssetType, PathProfile
 from wah_server.models.enums import (
-    ClipStatus,
+    AssetStatus,
     CopyStatus,
     FileRole,
     MetadataSource,
     MetadataStatus,
     PlanState,
 )
-from wah_server.models.projects import Roll
+from wah_server.models.offloads import Offload, OffloadDestination
+from wah_server.models.projects import Project
+from wah_server.models.resolve import RenderPreset
+from wah_server.models.shoot import ShootMixin
+from wah_server.models.storage import StorageRoot
+
+# The grouping_rule of the one asset per card that holds the files belonging to no clip.
+LOOSE = "loose"
 
 
-class Clip(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
-    __tablename__ = "clips"
-    __table_args__ = (UniqueConstraint("roll_id", "clip_name", name="uq_clips_roll_name"),)
+class Asset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, ShootMixin, Base):
+    """One clip from a card, one file a tool made, or a card's loose files."""
 
-    project_id: Mapped[int] = mapped_column(
-        ForeignKey("projects.id", ondelete="RESTRICT"), index=True
+    __tablename__ = "assets"
+    __table_args__ = (
+        Index(
+            "uq_assets_offload_name",
+            "offload_id",
+            "name",
+            unique=True,
+            sqlite_where=text(f"grouping_rule != '{LOOSE}'"),
+        ),
+        Index("ix_assets_project_type", "project_id", "asset_type_id"),
+        Index("ix_assets_profile_folder", "project_id", "path_profile_id", "folder"),
     )
-    roll_id: Mapped[int] = mapped_column(ForeignKey("rolls.id", ondelete="RESTRICT"))
-    clip_name: Mapped[str] = mapped_column(String(300))
-    grouping_rule: Mapped[str] = mapped_column(String(32))
-    rule_version: Mapped[int]
-    status: Mapped[ClipStatus] = mapped_column(str_enum(ClipStatus), default=ClipStatus.REGISTERED)
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
+    asset_type_id: Mapped[int] = mapped_column(
+        ForeignKey("asset_types.id", ondelete="RESTRICT"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(300))
+    status: Mapped[AssetStatus] = mapped_column(
+        str_enum(AssetStatus), default=AssetStatus.REGISTERED
+    )
+    version_number: Mapped[int | None]
+
+    # From a card (null for tool outputs).
+    offload_id: Mapped[int | None] = mapped_column(ForeignKey("offloads.id", ondelete="RESTRICT"))
+    grouping_rule: Mapped[str | None] = mapped_column(String(32))
+    rule_version: Mapped[int | None]
+
     codec: Mapped[str | None] = mapped_column(String(64))
     container: Mapped[str | None] = mapped_column(String(64))
     width: Mapped[int | None]
@@ -40,95 +66,171 @@ class Clip(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     start_tc: Mapped[str | None] = mapped_column(String(16))
     duration_frames: Mapped[int | None]
     audio_channels: Mapped[int | None]
-    camera_model: Mapped[str | None] = mapped_column(String(100))
-    camera_serial: Mapped[str | None] = mapped_column(String(100))
     reel_name: Mapped[str | None] = mapped_column(String(100))
+    # Image sequences: the frames themselves are rows in asset_files.
+    first_frame: Mapped[int | None]
+    last_frame: Mapped[int | None]
+    frame_count: Mapped[int | None]
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    metadata_status: Mapped[MetadataStatus] = mapped_column(
-        str_enum(MetadataStatus), default=MetadataStatus.PENDING
-    )
+    metadata_status: Mapped[MetadataStatus | None] = mapped_column(str_enum(MetadataStatus))
     metadata_source: Mapped[MetadataSource | None] = mapped_column(str_enum(MetadataSource))
 
-    roll: Mapped[Roll] = relationship(lazy="joined")
+    # What it was made from. An output of several clips has only its job.
+    source_asset_id: Mapped[int | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="RESTRICT"), index=True
+    )
+    resolve_job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("resolve_jobs.id", ondelete="RESTRICT"), index=True
+    )
+    render_preset_id: Mapped[int | None] = mapped_column(
+        ForeignKey("render_presets.id", ondelete="RESTRICT")
+    )
+    linked_in_resolve_at: Mapped[datetime | None]
+
+    # A tool's output: how its path was chosen, and by whom.
+    path_profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("path_profiles.id", ondelete="RESTRICT")
+    )
+    folder: Mapped[str | None] = mapped_column(String(1000))  # for version allocation
+    tool: Mapped[str | None] = mapped_column(String(100))
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    created_by_api_key_id: Mapped[int | None] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="RESTRICT")
+    )
+    workstation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workstations.id", ondelete="RESTRICT")
+    )
+    reserved_at: Mapped[datetime | None]
+    written_at: Mapped[datetime | None]
+
+    project: Mapped[Project] = relationship(lazy="joined")
+    asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    offload: Mapped[Offload | None] = relationship(lazy="joined")
+    path_profile: Mapped[PathProfile | None] = relationship(lazy="joined")
+    render_preset: Mapped[RenderPreset | None] = relationship()
+    source: Mapped[Asset | None] = relationship(
+        remote_side="Asset.id", lazy="selectin", join_depth=1
+    )
+    # The one file of a tool's output; null for card assets.
+    output: Mapped[AssetFile | None] = relationship(
+        primaryjoin="and_(AssetFile.asset_id == Asset.id, AssetFile.offload_id.is_(None))",
+        viewonly=True,
+        lazy="selectin",
+    )
 
     @property
-    def roll_uuid(self) -> str:
-        return self.roll.uuid
+    def project_uuid(self) -> str:
+        return self.project.uuid
 
     @property
-    def camera_uuid(self) -> str | None:
-        return self.roll.camera_uuid
+    def asset_type_key(self) -> str:
+        return self.asset_type.key
 
     @property
-    def shoot_day_uuid(self) -> str | None:
-        return self.roll.shoot_day_uuid
+    def path_profile_key(self) -> str | None:
+        return self.path_profile.key if self.path_profile else None
+
+    @property
+    def offload_uuid(self) -> str | None:
+        return self.offload.uuid if self.offload else None
+
+    @property
+    def roll_name(self) -> str:
+        """The card it came from (empty for tool outputs)."""
+        return self.offload.name if self.offload else ""
+
+    @property
+    def source_uuid(self) -> str | None:
+        return self.source.uuid if self.source else None
 
 
-class MediaFile(IdMixin, TimestampMixin, Base):
-    """One file of a registered card. `relative_path` is its planned target, if any."""
+def is_clip() -> ColumnElement[bool]:
+    """Assets that are clips: tool outputs have no grouping rule, loose files have `loose`."""
+    return Asset.grouping_rule != LOOSE
 
-    __tablename__ = "media_files"
+
+class AssetFile(IdMixin, TimestampMixin, Base):
+    """One file in one place: on the card, at a destination, or where a tool wrote it.
+
+    The card row holds the plan and the source checksum; each verified copy is a row of its
+    own that points back to it. A skipped file is just its card row.
+    """
+
+    __tablename__ = "asset_files"
     __table_args__ = (
-        UniqueConstraint("roll_id", "card_relative_path", name="uq_media_files_roll_path"),
+        UniqueConstraint("offload_id", "card_relative_path", name="uq_asset_files_card_path"),
+        UniqueConstraint(
+            "source_file_id", "offload_destination_id", name="uq_asset_files_source_destination"
+        ),
+        # Two files may never be meant for the same place in a project.
         Index(
-            "uq_media_files_project_target",
+            "uq_asset_files_project_path",
             "project_id",
             "relative_path",
             unique=True,
             sqlite_where=text("relative_path IS NOT NULL"),
         ),
-        Index("ix_media_files_offload_status", "offload_id", "copy_status"),
+        Index("ix_asset_files_offload_status", "offload_id", "copy_status"),
     )
 
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"), index=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
-    roll_id: Mapped[int] = mapped_column(ForeignKey("rolls.id", ondelete="RESTRICT"))
-    offload_id: Mapped[int] = mapped_column(ForeignKey("offloads.id", ondelete="RESTRICT"))
-    clip_id: Mapped[int | None] = mapped_column(
-        ForeignKey("clips.id", ondelete="RESTRICT"), index=True
-    )
-    card_relative_path: Mapped[str] = mapped_column(String(1000))
-    relative_path: Mapped[str | None] = mapped_column(String(1000))
-    filename: Mapped[str] = mapped_column(String(300))
-    extension: Mapped[str] = mapped_column(String(32))
-    role: Mapped[FileRole] = mapped_column(str_enum(FileRole))
     asset_type_id: Mapped[int] = mapped_column(
         ForeignKey("asset_types.id", ondelete="RESTRICT"), index=True
     )
-    plan_state: Mapped[PlanState] = mapped_column(str_enum(PlanState))
+    filename: Mapped[str] = mapped_column(String(300))
+    extension: Mapped[str] = mapped_column(String(32))
+    role: Mapped[FileRole] = mapped_column(str_enum(FileRole))
+    # Where the file goes in the project folder (null for skipped files and for copies).
+    relative_path: Mapped[str | None] = mapped_column(String(1000))
+    size_bytes: Mapped[int | None]
+    checksum_algo: Mapped[str | None] = mapped_column(String(16))
+    checksum: Mapped[str | None] = mapped_column(String(128), index=True)
+
+    # The card row.
+    offload_id: Mapped[int | None] = mapped_column(ForeignKey("offloads.id", ondelete="RESTRICT"))
+    attempt: Mapped[int | None]  # the offload attempt whose manifest last listed the file
+    card_relative_path: Mapped[str | None] = mapped_column(String(1000))
+    source_mtime: Mapped[str | None] = mapped_column(String(40))
+    extra_checksums: Mapped[dict[str, str] | None] = mapped_column(JSON)
+    plan_state: Mapped[PlanState | None] = mapped_column(str_enum(PlanState))
+    copy_status: Mapped[CopyStatus | None] = mapped_column(str_enum(CopyStatus))
     copy_rule_id: Mapped[int | None] = mapped_column(
         ForeignKey("copy_rules.id", ondelete="RESTRICT")
     )
     path_profile_id: Mapped[int | None] = mapped_column(
         ForeignKey("path_profiles.id", ondelete="RESTRICT")
     )
-    size_bytes: Mapped[int]
-    source_mtime: Mapped[str | None] = mapped_column(String(40))
-    checksum_algo: Mapped[str | None] = mapped_column(String(16))
-    checksum: Mapped[str | None] = mapped_column(String(128), index=True)
-    extra_checksums: Mapped[dict[str, str] | None] = mapped_column(JSON)
-    copy_status: Mapped[CopyStatus] = mapped_column(str_enum(CopyStatus))
 
+    # A copy, or a tool's file: the storage root (null: a shuttle drive) and the path on it.
+    source_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset_files.id", ondelete="CASCADE")
+    )
+    offload_destination_id: Mapped[int | None] = mapped_column(
+        ForeignKey("offload_destinations.id", ondelete="RESTRICT")
+    )
+    storage_root_id: Mapped[int | None] = mapped_column(
+        ForeignKey("storage_roots.id", ondelete="RESTRICT")
+    )
+    path: Mapped[str | None] = mapped_column(String(1500))
+    verified_at: Mapped[datetime | None]
+
+    asset: Mapped[Asset] = relationship(foreign_keys=[asset_id])
     asset_type: Mapped[AssetType] = relationship(lazy="joined")
+    storage_root: Mapped[StorageRoot | None] = relationship(lazy="joined")
+    offload_destination: Mapped[OffloadDestination | None] = relationship()
 
     @property
     def asset_type_key(self) -> str:
         return self.asset_type.key
 
+    @property
+    def destination(self) -> str | None:
+        """A copy's destination, by label."""
+        return self.offload_destination.label if self.offload_destination else None
 
-class FileCopy(IdMixin, TimestampMixin, Base):
-    """One verified copy of a media file at one destination attempt."""
-
-    __tablename__ = "file_copies"
-    __table_args__ = (
-        UniqueConstraint(
-            "media_file_id", "offload_destination_id", name="uq_file_copies_file_destination"
-        ),
-    )
-
-    media_file_id: Mapped[int] = mapped_column(ForeignKey("media_files.id", ondelete="CASCADE"))
-    offload_destination_id: Mapped[int] = mapped_column(
-        ForeignKey("offload_destinations.id", ondelete="RESTRICT")
-    )
-    path: Mapped[str] = mapped_column(String(1000))
-    checksum: Mapped[str] = mapped_column(String(128))
-    verified_at: Mapped[datetime]
+    @property
+    def storage_root_key(self) -> str | None:
+        return self.storage_root.key if self.storage_root else None

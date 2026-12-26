@@ -11,7 +11,7 @@ from tests.copyd_sim import Copyd
 from tests.offload_helpers import Setup, make_setup, register
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import Offload, OffloadIssue, Role, TransferEvent
+from wah_server.models import Issue, Offload, Role, TransferEvent
 from wah_server.services.watchdog import run_watchdog
 
 H = dict[str, str]
@@ -56,7 +56,7 @@ def test_b_retry_fixes_the_failed_destination(client: TestClient, copyd: Copyd) 
     assert copyd.roll()["status"] == "secured"
     assert _issues(client, copyd.headers, copyd) == []
     with transaction(write=False) as db:
-        retried_issue = db.scalars(select(OffloadIssue)).one()
+        retried_issue = db.scalars(select(Issue)).one()
     assert retried_issue.resolution is not None and retried_issue.resolution.value == "retried"
 
 
@@ -159,15 +159,13 @@ def test_watchdog_not_started_and_stalled(copyd: Copyd) -> None:
     with transaction(write=False) as db:
         open_issues = {
             i.kind.value: i.severity.value
-            for i in db.scalars(select(OffloadIssue).where(OffloadIssue.resolved_at.is_(None)))
+            for i in db.scalars(select(Issue).where(Issue.resolved_at.is_(None)))
         }
     assert open_issues == {"stalled": "error"}, "escalated after twice the limit"
     copyd.event("job.state", state="running")
     assert copyd.state()["status"] == "copying"
     with transaction(write=False) as db:
-        assert (
-            db.scalars(select(OffloadIssue).where(OffloadIssue.resolved_at.is_(None))).all() == []
-        )
+        assert db.scalars(select(Issue).where(Issue.resolved_at.is_(None))).all() == []
 
 
 def test_watchdog_flags_missing_metadata_once(copyd: Copyd) -> None:

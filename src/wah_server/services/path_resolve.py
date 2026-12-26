@@ -11,18 +11,17 @@ from wah_server.auth.principal import Principal
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
 from wah_server.models import (
-    AssetStatus,
+    Asset,
     PathProfile,
     ProfileScope,
     Project,
-    ProjectAsset,
     StorageRoot,
     User,
 )
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.assets import ResolveRequest
-from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
+from wah_server.services.output_files import NewOutput, reserve_output
 from wah_server.services.path_profiles import effective_profile
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_variables import check_used, project_values
@@ -52,19 +51,22 @@ def resolve_path(
     profile = effective_profile(db, project, request.profile)
     values = _variables(db, principal, project, profile, request.variables)
     folder = _filled_path(profile.folder_template, values)
-    version: int | None = None
+    relative, version = _file_in(db, profile, project, folder, values)
     asset_uuid: str | None = None
-    relative = folder
-    if profile.filename_template is not None:
-        if "version" in template_fields(profile.filename_template):
-            version = _next_version(db, profile, project, folder)
-            values["version"] = Padded(version, profile.version_padding)
-        relative = f"{folder}/{_filled_name(profile.filename_template, values)}"
-    if version is not None:
-        asset = _reserve(db, principal, profile, (project, folder, relative), version)
-        asset.tool = request.tool
-        asset_uuid = asset.uuid
     on_root = root_relative(profile, project, relative)
+    if version is not None:
+        new = NewOutput(
+            project=project,
+            asset_type=profile.asset_type,
+            storage_root=profile.storage_root,
+            relative_path=relative,
+            root_relative_path=on_root,
+            folder=folder,
+            profile=profile,
+            version=version,
+            tool=request.tool,
+        )
+        asset_uuid = reserve_output(db, principal.actor, new).uuid
     return Resolved(
         profile=profile.key,
         storage_root=profile.storage_root.key,
@@ -134,48 +136,30 @@ def _filled_name(template: str, values: dict[str, Any]) -> str:
     return name
 
 
+def _file_in(
+    db: Session, profile: PathProfile, project: Project, folder: str, values: dict[str, Any]
+) -> tuple[str, int | None]:
+    """The path with its file name and next version, for profiles that have them."""
+    if profile.filename_template is None:
+        return folder, None
+    version = None
+    if "version" in template_fields(profile.filename_template):
+        version = _next_version(db, profile, project, folder)
+        values["version"] = Padded(version, profile.version_padding)
+    return f"{folder}/{_filled_name(profile.filename_template, values)}", version
+
+
 def _next_version(db: Session, profile: PathProfile, project: Project, folder: str) -> int:
     # Runs inside the write transaction (BEGIN IMMEDIATE), so two callers can't both see
     # the same maximum; the unique path constraint is the backstop.
     current = db.scalar(
-        select(func.max(ProjectAsset.version_number)).where(
-            ProjectAsset.project_id == project.id,
-            ProjectAsset.path_profile_id == profile.id,
-            ProjectAsset.folder == folder,
+        select(func.max(Asset.version_number)).where(
+            Asset.project_id == project.id,
+            Asset.path_profile_id == profile.id,
+            Asset.folder == folder,
         )
     )
     return (current or 0) + 1
-
-
-def _reserve(
-    db: Session,
-    principal: Principal,
-    profile: PathProfile,
-    where: tuple[Project, str, str],
-    version: int,
-) -> ProjectAsset:
-    project, folder, relative = where
-    actor = principal.actor
-    asset = ProjectAsset(
-        project=project,
-        asset_type=profile.asset_type,
-        path_profile=profile,
-        relative_path=relative,
-        storage_root=profile.storage_root,
-        root_relative_path=root_relative(profile, project, relative),
-        folder=folder,
-        version_number=version,
-        status=AssetStatus.RESERVED,
-        created_by_user_id=actor.user_id,
-        created_by_api_key_id=actor.api_key_id,
-        workstation_id=actor.workstation_id,
-        reserved_at=utcnow(),
-    )
-    db.add(asset)
-    db.flush()
-    after = {"relative_path": relative, "version_number": version, "profile": profile.key}
-    audit.record(db, actor, "asset.reserve", asset, audit.Change(after=after))
-    return asset
 
 
 def _absolute(db: Session, principal: Principal, root: StorageRoot, on_root: str) -> str | None:

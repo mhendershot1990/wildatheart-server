@@ -7,7 +7,7 @@ from sqlalchemy import select
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
 from wah_server.db.engine import transaction
 from wah_server.db.types import utcnow
-from wah_server.models import FileCopy, MediaFile, Offload, OffloadDestination
+from wah_server.models import AssetFile, Offload, OffloadDestination
 
 H = dict[str, str]
 JOBS = "/api/v1/resolve-jobs"
@@ -39,10 +39,11 @@ def render_proxy(studio: Studio, clip: str) -> None:
 
 def verify_copy(label: str) -> None:
     with transaction(write=True) as db:
-        media = db.scalars(select(MediaFile)).one()
+        media = db.scalars(select(AssetFile).where(AssetFile.card_relative_path.is_not(None))).one()
         media.checksum_algo, media.checksum = "xxh64", "abc"
         destination = OffloadDestination(
             offload_id=db.scalars(select(Offload)).one().id,
+            offload_attempt=1,
             label=label,
             destination_path="x",
             absolute_destination_path="/x",
@@ -50,8 +51,15 @@ def verify_copy(label: str) -> None:
         db.add(destination)
         db.flush()
         db.add(
-            FileCopy(
-                media_file_id=media.id,
+            AssetFile(
+                asset_id=media.asset_id,
+                project_id=media.project_id,
+                offload_id=media.offload_id,
+                asset_type_id=media.asset_type_id,
+                role=media.role,
+                filename=media.filename,
+                extension=media.extension,
+                source_file_id=media.id,
                 offload_destination_id=destination.id,
                 path="x",
                 checksum="abc",

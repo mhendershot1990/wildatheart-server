@@ -7,20 +7,29 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.models import (
+    AssetFile,
     DestinationState,
     IssueKind,
-    MediaFile,
     Offload,
     OffloadStatus,
     Severity,
 )
 from wah_server.services import copy_destinations
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
-from wah_server.services.offload_status import RUNNING, recompute_roll, transition
+from wah_server.services.offload_actions import stop
+from wah_server.services.offload_reopen import SETTLED, forget_copy_job
+from wah_server.services.offload_status import RUNNING, recompute_card, transition
 from wah_server.services.reconcile import FAILURE_KINDS
 
 Payload = dict[str, Any]
 S = OffloadStatus
+
+
+def is_from_past_attempt(offload: Offload, job_id: str | None) -> bool:
+    """A wah-copyd job of an earlier attempt at this card: nothing it says counts any more."""
+    if job_id and offload.status is S.REGISTERING:
+        forget_copy_job(offload, job_id)  # this attempt has no job yet
+    return job_id in offload.past_copy_job_ids
 
 
 def is_index_job(offload: Offload, payload: Payload) -> bool:
@@ -35,12 +44,15 @@ def on_accepted(db: Session, offload: Offload, payload: Payload) -> None:
     if payload.get("mode") == "index":
         return
     job_id = str(payload["jobId"])
+    if offload.status in SETTLED and offload.copy_job_id not in {None, job_id}:
+        forget_copy_job(offload, job_id)  # of an attempt withdrawn before this arrived
+        return
     offload.copy_job_id = job_id
     copy_destinations.attach(offload, job_id, list(payload.get("destinations") or []))
     auto_clear(db, offload, {IssueKind.NOT_STARTED})
     if offload.status in {S.PENDING, S.NOT_STARTED, S.FAILED, S.COMPLETED_WITH_WARNINGS}:
         transition(offload, S.QUEUED)
-    recompute_roll(db, offload.roll)
+    recompute_card(db, offload)
 
 
 def on_state(db: Session, offload: Offload, payload: Payload) -> None:
@@ -57,12 +69,13 @@ def on_state(db: Session, offload: Offload, payload: Payload) -> None:
 
 def _cancel(db: Session, offload: Offload) -> None:
     """A cancel sends no job.completed and no transfer log: the offload ends here."""
-    transition(offload, S.CANCELED)
+    if stop(db, offload):
+        return
     # A warning, not an error: someone chose to stop it, and an open error on a final
-    # offload would hold its roll at has_issues for good.
+    # offload would hold its card at has_issues for good.
     message = "The copy job was cancelled in wah-copyd before it finished"
     raise_issue(db, offload, IssueSpec(IssueKind.TRANSFER_CANCELED, Severity.WARNING, message))
-    recompute_roll(db, offload.roll)
+    recompute_card(db, offload)
 
 
 def on_completed(db: Session, offload: Offload, payload: Payload) -> None:
@@ -83,9 +96,9 @@ def on_completed(db: Session, offload: Offload, payload: Payload) -> None:
 def on_file_failed(db: Session, offload: Offload, payload: Payload) -> None:
     """Raised live, during the copy, so the launcher can show it straight away."""
     media = db.scalar(
-        select(MediaFile).where(
-            MediaFile.roll_id == offload.roll_id,
-            MediaFile.card_relative_path == payload.get("path"),
+        select(AssetFile).where(
+            AssetFile.offload_id == offload.id,
+            AssetFile.card_relative_path == payload.get("path"),
         )
     )
     kind = FAILURE_KINDS.get(str(payload.get("failureKind")), IssueKind.VERIFICATION_ISSUE)
@@ -105,7 +118,7 @@ def on_volume_removed(db: Session, offload: Offload, payload: Payload) -> None:
     raise_issue(db, offload, IssueSpec(IssueKind.VOLUME_REMOVED, Severity.ERROR, message))
     if offload.status in RUNNING:
         transition(offload, S.SUSPENDED)
-    recompute_roll(db, offload.roll)
+    recompute_card(db, offload)
 
 
 def on_metadata_ready(db: Session, offload: Offload, payload: Payload) -> None:

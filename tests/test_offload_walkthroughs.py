@@ -7,7 +7,7 @@ from sqlalchemy import select
 from tests.copyd_sim import Copyd
 from tests.offload_helpers import RED_CARD, Setup, make_setup, register
 from wah_server.db.engine import transaction
-from wah_server.models import Clip, MediaFile, OffloadIssue, TransferEvent
+from wah_server.models import Asset, AssetFile, Issue, TransferEvent
 
 H = dict[str, str]
 
@@ -24,17 +24,16 @@ def copyd(client: TestClient, setup: Setup) -> Copyd:
 
 def _issues() -> dict[str, str]:
     with transaction(write=False) as db:
-        rows = db.scalars(select(OffloadIssue).where(OffloadIssue.resolved_at.is_(None)))
+        rows = db.scalars(select(Issue).where(Issue.resolved_at.is_(None)))
         return {row.kind.value: row.severity.value for row in rows}
 
 
 def _statuses(model: type) -> dict[str, str]:
     with transaction(write=False) as db:
-        if model is MediaFile:
-            return {
-                m.card_relative_path: m.copy_status.value for m in db.scalars(select(MediaFile))
-            }
-        return {c.clip_name: c.status.value for c in db.scalars(select(Clip))}
+        if model is AssetFile:
+            files = db.scalars(select(AssetFile).where(AssetFile.source_file_id.is_(None)))
+            return {str(f.card_relative_path): str(f.copy_status) for f in files}
+        return {a.name: a.status.value for a in db.scalars(select(Asset))}
 
 
 def test_a_clean_offload_secures_the_roll(copyd: Copyd) -> None:
@@ -53,8 +52,8 @@ def test_a_clean_offload_secures_the_roll(copyd: Copyd) -> None:
     roll = copyd.roll()
     assert roll["status"] == "secured"
     assert roll["secured_at"] is not None
-    assert set(_statuses(MediaFile).values()) == {"secured"}
-    assert set(_statuses(Clip).values()) == {"secured"}
+    assert set(_statuses(AssetFile).values()) == {"secured"}
+    assert set(_statuses(Asset).values()) == {"secured"}
     assert _issues() == {}
 
 
@@ -68,7 +67,7 @@ def test_b_a_failed_destination_leaves_files_copied_once(copyd: Copyd) -> None:
     copyd.upload_log(copyd.log_lines(failed_labels=("Shuttle 1",), state="failed"))
     assert copyd.state()["status"] == "failed"
     assert copyd.roll()["status"] == "has_issues"
-    assert set(_statuses(MediaFile).values()) == {"copied"}  # 1 of 2 copies
+    assert set(_statuses(AssetFile).values()) == {"copied"}  # 1 of 2 copies
     assert _issues() == {"transfer_failed": "error"}
 
 
@@ -110,7 +109,7 @@ def test_missing_unexpected_and_mismatched_files(copyd: Copyd) -> None:
     wav, jpg = "SOUND/T001.WAV", "DCIM/IMG_0001.JPG"
     lines = copyd.log_lines(skip=(wav,), extra=("STRAY.MOV",), size_of={jpg: 999})
     copyd.upload_log(lines)
-    statuses = _statuses(MediaFile)
+    statuses = _statuses(AssetFile)
     assert statuses[wav] == "missing"
     assert statuses[jpg] == "failed"
     assert statuses["STRAY.MOV"] == "unexpected"
@@ -120,7 +119,7 @@ def test_missing_unexpected_and_mismatched_files(copyd: Copyd) -> None:
         "unexpected_file": "warning",
     }
     assert copyd.state()["status"] == "failed"
-    assert _statuses(Clip)["T001"] == "missing"
+    assert _statuses(Asset)["T001"] == "missing"
 
 
 def test_file_failed_events_raise_issues_live(copyd: Copyd) -> None:
@@ -174,6 +173,6 @@ def test_e_distribution_rules_secure_without_skipped_files(
     copyd.accept_and_run()
     copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))
     copyd.upload_log(copyd.log_lines())
-    assert _statuses(MediaFile)["DCIM/IMG_0001.JPG"] == "not_planned"
+    assert _statuses(AssetFile)["DCIM/IMG_0001.JPG"] == "not_planned"
     assert copyd.state()["status"] == "completed"
     assert copyd.roll()["status"] == "secured"

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Project, ProjectStatus, Roll, RollStatus, StorageRoot
+from wah_server.models import CardStatus, Offload, Project, ProjectStatus, StorageRoot
 from wah_server.schemas.projects import ProjectCreate, ProjectUpdate
 from wah_server.services import audit
 from wah_server.services.common import PageRequest, ensure_version, get_by_uuid, paginate
@@ -36,7 +36,7 @@ AUDITED_FIELDS = [
 @dataclass(frozen=True)
 class ProjectSummary:
     project: Project
-    rolls_by_status: dict[RollStatus, int]
+    rolls_by_status: dict[CardStatus, int]
 
 
 def list_projects(
@@ -55,9 +55,11 @@ def get_project_summary(db: Session, uuid: str) -> ProjectSummary:
     """A project with its roll counts per status."""
     project = get_by_uuid(db, Project, uuid)
     rows = db.execute(
-        select(Roll.status, func.count()).where(Roll.project_id == project.id).group_by(Roll.status)
+        select(Offload.card_status, func.count())
+        .where(Offload.project_id == project.id)
+        .group_by(Offload.card_status)
     )
-    counts = dict.fromkeys(RollStatus, 0)
+    counts = dict.fromkeys(CardStatus, 0)
     for status, count in rows:
         counts[status] = count
     return ProjectSummary(project=project, rolls_by_status=counts)

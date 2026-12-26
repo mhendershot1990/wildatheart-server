@@ -8,15 +8,16 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.models import (
-    Clip,
+    Asset,
+    AssetFile,
     IssueKind,
-    MediaFile,
     MetadataSource,
     MetadataStatus,
     Offload,
     PlanState,
     Severity,
 )
+from wah_server.models.media import LOOSE, is_clip
 from wah_server.schemas.clips import ClipUpdate, MetadataPage, MetadataResult
 from wah_server.services import audit, event_feed
 from wah_server.services.common import ensure_version, get_by_uuid
@@ -38,6 +39,7 @@ FIELD_MAP = {
     "cameraSerial": "camera_serial",
     "reelName": "reel_name",
 }
+FRAME_MAP = {"firstFrame": "first_frame", "lastFrame": "last_frame", "frames": "frame_count"}
 STATUS = {
     "extracted": MetadataStatus.EXTRACTED,
     "partial": MetadataStatus.EXTRACTED,
@@ -72,11 +74,19 @@ def add_page(db: Session, uuid: str, page: MetadataPage) -> MetadataResult:
     return MetadataResult(result="completed", matched=matched, unmatched=unmatched)
 
 
+def get_clip(db: Session, uuid: str) -> Asset:
+    """A clip by uuid; 404 for other kinds of asset."""
+    clip = get_by_uuid(db, Asset, uuid)
+    if clip.grouping_rule in {None, LOOSE}:
+        raise AppError(404, "not_found", "No clips with that id.")
+    return clip
+
+
 def update_clip(
     db: Session, actor: Actor, uuid: str, data: ClipUpdate, expected_version: int | None
-) -> Clip:
+) -> Asset:
     """Manual metadata: marks the clip `manual` so a later probe upload leaves it alone."""
-    clip = get_by_uuid(db, Clip, uuid)
+    clip = get_clip(db, uuid)
     ensure_version(clip, expected_version)
     before = audit.snapshot(clip, EDITABLE)
     for field, value in data.model_dump(exclude_unset=True).items():
@@ -89,7 +99,7 @@ def update_clip(
     return clip
 
 
-def rematch_records(old_clips: list[Clip], clip_at: dict[str, Clip]) -> int:
+def rematch_records(old_clips: list[Asset], clip_at: dict[str, Asset]) -> int:
     """Give clips being regrouped away their stored probe record's new clip (by its path)."""
     records = [c.metadata_json for c in old_clips if c.metadata_json]
     records.sort(key=lambda record: "sequence" not in record)  # a sequence's record first
@@ -111,17 +121,18 @@ def _identity(header: dict[str, Any] | None) -> str | None:
     return f"{header.get('jobId') or ''}\n{header.get('probedAt') or ''}"
 
 
-def _clip_for(db: Session, offload: Offload, path: str) -> Clip | None:
+def _clip_for(db: Session, offload: Offload, path: str) -> Asset | None:
     media = db.scalar(
-        select(MediaFile).where(
-            MediaFile.roll_id == offload.roll_id, MediaFile.card_relative_path == path
+        select(AssetFile).where(
+            AssetFile.offload_id == offload.id, AssetFile.card_relative_path == path
         )
     )
-    return db.get(Clip, media.clip_id) if media and media.clip_id else None
+    return db.scalar(select(Asset).where(Asset.id == media.asset_id, is_clip())) if media else None
 
 
-def _apply_record(clip: Clip, record: dict[str, Any]) -> None:
+def _apply_record(clip: Asset, record: dict[str, Any]) -> None:
     clip.metadata_json = record
+    _apply_frames(clip, record.get("sequence"))
     if clip.metadata_source is MetadataSource.MANUAL:
         return  # people's corrections win
     fields = record.get("fields") or {}
@@ -133,17 +144,27 @@ def _apply_record(clip: Clip, record: dict[str, Any]) -> None:
     clip.metadata_source = MetadataSource.HEADER if is_header else MetadataSource.WAH_PROBE
 
 
+def _apply_frames(clip: Asset, sequence: object) -> None:
+    if not isinstance(sequence, dict):
+        return
+    for source_key, column in FRAME_MAP.items():
+        if isinstance(sequence.get(source_key), int):
+            setattr(clip, column, sequence[source_key])
+
+
 def _finish(db: Session, offload: Offload) -> None:
     """Clips with no record failed; one warning per offload if anything couldn't be read."""
-    planned = select(MediaFile.clip_id).where(
-        MediaFile.offload_id == offload.id, MediaFile.plan_state != PlanState.NOT_PLANNED
+    planned = select(AssetFile.asset_id).where(
+        AssetFile.offload_id == offload.id,
+        AssetFile.attempt == offload.attempt,
+        AssetFile.plan_state != PlanState.NOT_PLANNED,
     )
-    clips = db.scalars(select(Clip).where(Clip.id.in_(planned))).all()
+    clips = db.scalars(select(Asset).where(Asset.id.in_(planned), is_clip())).all()
     for clip in clips:
         if clip.metadata_status is MetadataStatus.PENDING:
             clip.metadata_status = MetadataStatus.FAILED
     unreadable = [
-        c.clip_name
+        c.name
         for c in clips
         if c.metadata_status in {MetadataStatus.FAILED, MetadataStatus.UNSUPPORTED}
     ]

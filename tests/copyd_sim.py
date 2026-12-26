@@ -22,6 +22,7 @@ class Copyd:
     setup: Setup
     offload: dict
     headers: dict[str, str] = field(default_factory=dict)
+    job: str = JOB
 
     def __post_init__(self) -> None:
         self.headers = self.headers or self.setup.assistant
@@ -45,7 +46,7 @@ class Copyd:
             "type": kind,
             "occurred_at": (datetime.now(UTC) - timedelta(minutes=minutes_ago)).isoformat(),
             "source": "wah-copyd/0.1.0",
-            "payload": {"jobId": JOB, "externalRef": self.offload["uuid"], **payload},
+            "payload": {"jobId": self.job, "externalRef": self.offload["uuid"], **payload},
         }
         response = self.client.post("/hooks/transfer/events", json=body, headers=self.headers)
         assert response.status_code == 200, response.text
@@ -78,7 +79,7 @@ class Copyd:
         }
         header = {
             "schema": "wah-transfer-log/1",
-            "jobId": JOB,
+            "jobId": self.job,
             "mode": "offload",
             "state": state,
             "finishedAt": datetime.now(UTC).isoformat(),  # a new value for every run of JOB
@@ -114,7 +115,7 @@ class Copyd:
         url = f"/api/v1/offloads/{self.offload['uuid']}/transfer-log"
         results = []
         for number, start in enumerate(range(0, len(lines), per_page), start=1):
-            body = {"job_id": JOB, "page": number, "lines": lines[start : start + per_page]}
+            body = {"job_id": self.job, "page": number, "lines": lines[start : start + per_page]}
             response = self.client.post(url, json=body, headers=self.headers)
             assert response.status_code == 200, response.text
             results.append(response.json()["result"])

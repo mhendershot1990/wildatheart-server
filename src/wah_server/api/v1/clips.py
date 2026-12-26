@@ -8,8 +8,7 @@ from wah_server.api.deps import if_match, page_request, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.models import (
-    Clip,
-    ClipStatus,
+    AssetStatus,
     CopyStatus,
     MetadataStatus,
     OffloadStatus,
@@ -28,7 +27,7 @@ from wah_server.schemas.common import Page
 from wah_server.schemas.offloads import OffloadOut
 from wah_server.services import clip_metadata, media_queries
 from wah_server.services.clip_view import clip_detail
-from wah_server.services.common import PageRequest, get_by_uuid
+from wah_server.services.common import PageRequest
 from wah_server.services.media_queries import ClipFilters
 
 router = APIRouter(tags=["clips"])
@@ -78,7 +77,7 @@ def list_clips(
     _: Reader,
     page: Paging,
     roll: str | None = None,
-    status: ClipStatus | None = None,
+    status: AssetStatus | None = None,
     metadata_status: MetadataStatus | None = None,
 ) -> Page[ClipOut]:
     filters = ClipFilters(roll, status, metadata_status)
@@ -92,7 +91,7 @@ def list_clips(
 def get_clip(uuid: str, principal: Reader) -> ClipDetail:
     """With its files and proxies; paths are for the calling workstation (X-WAH-Workstation)."""
     with transaction(write=False) as db:
-        clip = get_by_uuid(db, Clip, uuid)
+        clip = clip_metadata.get_clip(db, uuid)
         return clip_detail(db, clip, principal.actor.workstation_id)
 
 

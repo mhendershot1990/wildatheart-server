@@ -3,12 +3,12 @@ registering the card again (dev-docs/03 §2)."""
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor, Principal
 from wah_server.errors import AppError
-from wah_server.models import MediaFile, Offload, OffloadLayout, Roll
+from wah_server.models import AssetFile, Offload, OffloadLayout
 from wah_server.schemas.offloads import OffloadUpdate
 from wah_server.schemas.rolls import RollUpdate
 from wah_server.services import audit, rolls
@@ -16,7 +16,7 @@ from wah_server.services.offload_register import get_registering
 from wah_server.services.plan_overrides import ensure_usable
 from wah_server.services.project_guard import ensure_active
 
-AUDITED = ["roll_name", "camera_uuid", "shoot_day_uuid", "layout", "as_is_folder"]
+AUDITED = ["name", "camera_uuid", "shoot_day_uuid", "layout", "as_is_folder"]
 ROLL_KEYS = ("camera_uuid", "shoot_day_uuid")
 
 
@@ -39,7 +39,7 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
         _rename_roll(db, principal.actor, offload, changes["roll_name"])
     roll_changes = {k: changes[k] for k in ROLL_KEYS if k in changes}
     if roll_changes:
-        rolls.update_roll(db, principal.actor, offload.roll.uuid, RollUpdate(**roll_changes), None)
+        rolls.update_roll(db, principal.actor, offload.uuid, RollUpdate(**roll_changes), None)
     if "layout" in changes:
         offload.layout = changes["layout"]
     if "as_is_folder" in changes:
@@ -62,25 +62,21 @@ def _ensure_folder_fits_layout(offload: Offload) -> None:
 
 
 def _rename_roll(db: Session, actor: Actor, offload: Offload, name: str) -> None:
-    """Only a roll this offload created (no other offloads, no files) can be renamed."""
-    roll = offload.roll
-    if name == roll.name:
+    """Only a card nothing is known about yet (first attempt, no files) can be renamed."""
+    if name == offload.name:
         return
-    others = db.scalar(
-        select(func.count()).where(Offload.roll_id == roll.id, Offload.id != offload.id)
-    )
-    files = db.scalar(select(func.count()).where(MediaFile.roll_id == roll.id))
-    if others or files:
+    files = select(AssetFile.id).where(AssetFile.offload_id == offload.id).limit(1)
+    if offload.attempt > 1 or db.scalar(files) is not None:
         raise AppError(
             409,
             "roll_not_renamable",
-            f"Roll {roll.name} already has other offloads; register a new offload instead.",
-            {"roll": roll.uuid},
+            f"Roll {offload.name} was offloaded before; register a new offload instead.",
+            {"roll": offload.uuid},
         )
-    taken = select(Roll.id).where(Roll.project_id == roll.project_id, Roll.name == name)
+    taken = select(Offload.id).where(Offload.project_id == offload.project_id, Offload.name == name)
     if db.scalar(taken) is not None:
         raise AppError(409, "roll_name_taken", f"Roll {name} already exists in this project.")
-    change = audit.Change(before={"name": roll.name}, after={"name": name})
-    roll.name = name
+    change = audit.Change(before={"name": offload.name}, after={"name": name})
+    offload.name = name
     db.flush()
-    audit.record(db, actor, "roll.update", roll, change)
+    audit.record(db, actor, "roll.update", offload, change)

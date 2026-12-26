@@ -1,15 +1,14 @@
-"""Shoot days, cameras and rolls through the API (and create_roll for the offload flow)."""
+"""Shoot days, cameras and rolls through the API."""
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_user
-from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
-from wah_server.errors import AppError
-from wah_server.models import CardFormat, Role
-from wah_server.schemas.rolls import RollCreate
-from wah_server.services import rolls
+from wah_server.models import CardFormat, Offload, Project, Role
+from wah_server.services.common import get_by_uuid
+from wah_server.services.pick_lists import CAMERAS, DAYS
+from wah_server.services.shoot_columns import camera_columns, day_columns, put_on_card
 
 H = dict[str, str]
 
@@ -52,10 +51,18 @@ def _add_camera(client: TestClient, headers: H, project: dict, label: str = "A")
     return response.json()
 
 
-def _make_roll(project: dict, name: str = "A001", **extra: object) -> str:
-    data = RollCreate.model_validate({"name": name, "card_format": CardFormat.RED, **extra})
+def _make_roll(
+    project: dict, name: str = "A001", camera: str | None = None, day: str | None = None
+) -> str:
     with transaction(write=True) as db:
-        return rolls.create_roll(db, Actor.system("test"), project["uuid"], data).uuid
+        owner = get_by_uuid(db, Project, project["uuid"])
+        offload = Offload(
+            project=owner, name=name, source_root=f"/Volumes/{name}", card_format=CardFormat.RED
+        )
+        db.add(offload)
+        columns = camera_columns(CAMERAS.in_project(db, owner, camera))
+        put_on_card(db, offload, columns | day_columns(DAYS.in_project(db, owner, day)))
+        return offload.uuid
 
 
 def test_assistant_adds_shoot_days_and_cameras(
@@ -145,16 +152,23 @@ def test_children_of_an_archived_project_are_read_only(
     roll = _make_roll(project)
     client.post(f"/api/v1/projects/{project['uuid']}/archive", headers=producer)
     base = f"/api/v1/projects/{project['uuid']}"
+    start = {
+        "project": project["uuid"],
+        "roll_name": "A002",
+        "source_root": "/Volumes/A002",
+        "destinations": [{"label": "NAS", "kind": "nas"}],
+        "file_count": 0,
+        "bytes": 0,
+    }
     attempts = [
         client.post(f"{base}/shoot-days", json={"day_number": 2}, headers=assistant),
         client.post(f"{base}/cameras", json={"label": "B"}, headers=assistant),
         client.patch(f"/api/v1/shoot-days/{day['uuid']}", json={"notes": "x"}, headers=assistant),
         client.patch(f"/api/v1/cameras/{camera['uuid']}", json={"make": "x"}, headers=assistant),
         client.patch(f"/api/v1/rolls/{roll}", json={"camera_uuid": None}, headers=assistant),
+        client.post("/api/v1/offloads", json=start, headers=assistant),
     ]
     assert {r.json()["error"]["code"] for r in attempts} == {"project_not_active"}
-    with pytest.raises(AppError, match="archived"):
-        _make_roll(project, "A002")
 
 
 def test_assistant_assigns_camera_and_day_to_a_roll(
@@ -190,17 +204,11 @@ def test_roll_cannot_use_another_projects_camera(
     assert response.json()["error"]["code"] == "wrong_project"
 
 
-def test_create_roll_rejects_a_duplicate_name(project: dict) -> None:
-    _make_roll(project)
-    with pytest.raises(AppError, match="already exists"):
-        _make_roll(project)
-
-
 def test_roll_detail_and_filters(client: TestClient, assistant: H, project: dict) -> None:
     a = _add_camera(client, assistant, project, "A")
     _add_camera(client, assistant, project, "B")
     day = _add_day(client, assistant, project)
-    roll = _make_roll(project, "A001", camera_uuid=a["uuid"], shoot_day_uuid=day["uuid"])
+    roll = _make_roll(project, "A001", camera=a["uuid"], day=day["uuid"])
     _make_roll(project, "B001")
     detail = client.get(f"/api/v1/rolls/{roll}", headers=assistant).json()
     assert detail["status"] == "registered"

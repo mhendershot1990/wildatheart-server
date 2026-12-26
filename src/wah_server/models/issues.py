@@ -11,17 +11,17 @@ from wah_server.db.types import str_enum
 from wah_server.models.enums import IssueKind, Resolution, Severity
 
 
-class OffloadIssue(IdMixin, PublicIdMixin, TimestampMixin, Base):
-    __tablename__ = "offload_issues"
+class Issue(IdMixin, PublicIdMixin, TimestampMixin, Base):
+    __tablename__ = "issues"
     __table_args__ = (
-        Index("ix_offload_issues_offload_open", "offload_id", "resolved_at"),
+        Index("ix_issues_offload_open", "offload_id", "resolved_at"),
         # The same open problem is never raised twice (NULLs compared as 0).
         Index(
-            "uq_offload_issues_open",
+            "uq_issues_open",
             "offload_id",
             "kind",
             func.coalesce(text("offload_destination_id"), 0),
-            func.coalesce(text("media_file_id"), 0),
+            func.coalesce(text("asset_file_id"), 0),
             unique=True,
             sqlite_where=text("resolved_at IS NULL"),
         ),
@@ -31,10 +31,10 @@ class OffloadIssue(IdMixin, PublicIdMixin, TimestampMixin, Base):
     offload_destination_id: Mapped[int | None] = mapped_column(
         ForeignKey("offload_destinations.id", ondelete="RESTRICT")
     )
-    media_file_id: Mapped[int | None] = mapped_column(
-        ForeignKey("media_files.id", ondelete="RESTRICT")
+    asset_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset_files.id", ondelete="RESTRICT")
     )
-    clip_id: Mapped[int | None] = mapped_column(ForeignKey("clips.id", ondelete="RESTRICT"))
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
     kind: Mapped[IssueKind] = mapped_column(str_enum(IssueKind))
     severity: Mapped[Severity] = mapped_column(str_enum(Severity))
     message: Mapped[str] = mapped_column(String(1000))
