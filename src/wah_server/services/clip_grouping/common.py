@@ -82,7 +82,7 @@ def folder(path: str) -> str:
 
 
 def is_system(path: str, types: FileTypes = DEFAULT_TYPES) -> bool:
-    """Finder/Windows/Spotlight clutter: copied, but never part of a clip."""
+    """Finder/Windows/Spotlight clutter: never copied, never part of a clip."""
     p = parts(path)
     if p.name.lower() in types.ignored_file or p.name.startswith("._"):
         return True

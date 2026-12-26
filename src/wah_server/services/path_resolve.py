@@ -90,9 +90,10 @@ def _variables(
     server = project_values(db, project)
     server["date"] = today()
     if request.asset_type is not None:
-        server["asset_type"] = request.asset_type
+        server["asset_type"] = get_active_type(db, request.asset_type).key
     server["user"] = username(db, principal)
-    missing = sorted(used - server.keys() - {"version"} - set(request.variables))
+    sent = set(request.variables) - {"asset_type"}  # a field of its own, checked above
+    missing = sorted(used - server.keys() - {"version"} - sent)
     if missing:
         raise AppError(
             422, "missing_variables", f"Missing: {', '.join(missing)}", {"missing": missing}

@@ -3,8 +3,8 @@
 {% block content %}
 <p><a href="/admin/path-templates">← Path templates</a></p>
 <h1>{{ path_template.label }}</h1>
-<p class="hint">Key <code>{{ path_template.key }}</code> · type {{ path_template.type.value }}{% if path_template.asset_type_key %} · asset type <code>{{ path_template.asset_type_key }}</code>{% endif %}{% if path_template.archived_at %} · archived {{ path_template.archived_at | when }}{% endif %}</p>
-<p class="hint">The key, type and asset type can't change. Other changes only affect new files; files already written keep their paths. Use Preview to check a change before saving.</p>
+<p class="hint">Key <code>{{ path_template.key }}</code> · type {{ path_template.type.value }}{% if path_template.archived_at %} · archived {{ path_template.archived_at | when }}{% endif %}</p>
+<p class="hint">The key and type can't change. Other changes only affect new files; files already written keep their paths. Use Preview to check a change before saving.</p>
 {% if names_project_folders %}<p class="hint">New project folders are named by this path template. To archive it, first <a href="/admin/path-templates#project-folder">choose another one</a>.</p>{% endif %}
 <div class="side-by-side">
 <form method="post" action="/admin/path-templates/{{ path_template.uuid }}" class="grid">

@@ -73,7 +73,6 @@ def test_preview_button_does_not_save(admin: TestClient) -> None:
         "key": "stills",
         "label": "Stills",
         "type": "copy",
-        "asset_type": "",
         "folder": "{project_path}/Stills/{camera}",
         "storage_root": "primary",
     }

@@ -83,6 +83,20 @@ def test_same_named_files_get_unique_clip_names() -> None:
     assert sorted(clips) == ["A/take1", "B/take1"]
 
 
+def test_a_red_card_folder_has_index_files() -> None:
+    r3d, bdm = "A001.RDM/C001.RDC/C001_001.R3D", "A001.RDM/digital_magazine.bdm"
+    grouping = group_files([r3d, bdm])
+    assert (_clips([r3d, bdm]).keys(), grouping.loose) == ({"C001"}, {bdm: FileRole.OTHER})
+    assert grouping.card_roots == {"A001.RDM"}
+
+
+def test_footage_out_of_place_on_a_card_is_still_a_clip() -> None:
+    """Never an index file: those are skipped when the card's clips are."""
+    paths = ["A001.RDM/C002_001.R3D", "B/PRIVATE/M4ROOT/CLIP/C0001.ari"]
+    grouping = group_files(paths)
+    assert (_clips(paths).keys(), grouping.loose) == ({"C002_001", "C0001"}, {})
+
+
 def test_a_mixed_source_uses_every_formats_rules() -> None:
     paths = {
         "A/A001_0001.braw",
@@ -92,7 +106,7 @@ def test_a_mixed_source_uses_every_formats_rules() -> None:
         "Stills/IMG_1.jpg",
         "Stills/IMG_1.mov",
     }
-    grouping = group_files(paths, mixed=True)
+    grouping = group_files(paths)
     assert {c.name: c.rule for c in grouping.clips} == {
         "A001_0001": "braw",
         "B001_C001_0101XX": "red",

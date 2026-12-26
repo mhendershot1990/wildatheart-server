@@ -26,7 +26,6 @@ EXPORT = {
     "key": "export",
     "label": "Exports",
     "type": "render",
-    "asset_type": "edit",
     "folder": "{project_path}/Exports",
     "file_name": "{timeline}.{ext}",
 }
@@ -78,9 +77,9 @@ def test_create_edit_archive_asset_type(client: TestClient, producer: H, viewer:
     all_types = client.get("/api/v1/asset-types?archived=true", headers=viewer).json()
     assert "sfx" in _keys(all_types)
 
-    path_template = {"key": "sfx", "label": "SFX", "type": "copy", "asset_type": "sfx"}
-    path_template["folder"] = "{project_path}/Audio/SFX"
-    refused = client.post("/api/v1/path-templates", json=path_template, headers=producer)
+    row = {"match": {"path": "**/SFX/**"}, "asset_type": "sfx"}
+    workflow = {"key": "sfx", "label": "SFX", "steps": [{"type": "tag", "rows": [row]}]}
+    refused = client.post("/api/v1/workflows", json=workflow, headers=producer)
     assert refused.json()["error"]["code"] == "asset_type_archived"
 
 
@@ -90,11 +89,7 @@ def test_create_edit_archive_asset_type(client: TestClient, producer: H, viewer:
 def test_studio_path_templates_are_seeded(client: TestClient, viewer: H) -> None:
     rows = client.get("/api/v1/path-templates", headers=viewer).json()
     assert _keys(rows) == ["ocf", "project_root", "proxy"]
-    assert [(r["type"], r["asset_type_key"]) for r in rows] == [
-        ("copy", "ocf"),
-        ("folder", None),
-        ("render", "proxy"),
-    ]
+    assert [r["type"] for r in rows] == ["copy", "folder", "render"]
     assert rows[0]["folder"] == "{project_path}/Footage/D{day:02}/{camera}/{roll}"
     assert rows[1]["folder"] == "Projects/{project_code}"
 
@@ -116,16 +111,9 @@ def test_invalid_templates_are_422(client: TestClient, producer: H, field: str, 
     assert response.status_code == 422, response.text
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"type": "copy"},  # with a file name
-        {"type": "folder", "file_name": None},  # with an asset type
-        {"asset_type": None},  # a render without one
-    ],
-)
-def test_the_type_decides_what_a_template_has(
-    client: TestClient, producer: H, change: dict[str, str | None]
+@pytest.mark.parametrize("change", [{"type": "copy"}, {"type": "folder"}, {"asset_type": "edit"}])
+def test_only_renders_have_a_file_name_and_none_has_a_tag(
+    client: TestClient, producer: H, change: dict[str, str]
 ) -> None:
     sent = {**EXPORT, **change}
     refused = client.post("/api/v1/path-templates", json=sent, headers=producer)
@@ -143,7 +131,6 @@ def test_a_projects_own_template_replaces_the_studio_one(client: TestClient, pro
         "key": "proxy",
         "label": "Proxies",
         "type": "render",
-        "asset_type": "proxy",
         "folder": "{project_path}/Editorial/Proxies/{roll}",
     }
     copied = client.post(url, json={**body, "type": "copy"}, headers=producer)

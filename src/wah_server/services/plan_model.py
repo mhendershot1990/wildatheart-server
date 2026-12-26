@@ -83,7 +83,6 @@ class Plan:
     clips: list[PlannedClip]
     loose: list[PlannedFile]
     missing: dict[str, Missing]  # by variable
-    unplaced: dict[str, set[str]]  # tag → the source folders of its files without a path
 
     def files(self) -> Iterator[PlannedFile]:
         """Every file of the source."""

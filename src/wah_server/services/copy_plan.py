@@ -35,7 +35,7 @@ def build_plan(db: Session, project: Project, inputs: PlanInputs, grouping: Grou
     decider = _Decider(db, project, inputs, grouping)
     clips = [decider.clip(clip) for clip in grouping.clips]
     loose = [decider.index_file(path, role) for path, role in grouping.loose.items()]
-    return Plan(clips, loose, decider.places.folders.missing, decider.places.unplaced)
+    return Plan(clips, loose, decider.places.folders.missing)
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ class _Decider:
         self.places = Places(db, project, inputs.user)
         self.types: dict[str, AssetType] = {}
         self.card = card_details(project, inputs)
-        self.leads: dict[str, Decision] = {}  # by card layout: its first clip not skipped
+        self.leads: dict[str, Decision] = {}  # by card: see _lead
 
     def clip(self, clip: ClipGroup) -> PlannedClip:
         """The plan for one asset."""
@@ -74,9 +74,7 @@ class _Decider:
         tagged = self._tag(clip_subject(clip), cover, self.automatic.for_clip(clip))
         box = container(first, clip.rule, self.grouping.card_roots)
         decision = self._decide(tagged, cover, box, excluded=self.excluded.covers_clip(clip))
-        card = under_root(first, self.grouping.card_roots)
-        if card is not None and decision.state is not PlanState.NOT_PLANNED:
-            self.leads.setdefault(card, decision)
+        self._lead(first, decision)
         sidecar = self.automatic.for_sidecars(clip, tagged.subject.asset_type)
         return PlannedClip(clip, decision, self._asset_type(sidecar))
 
@@ -102,6 +100,15 @@ class _Decider:
                 lead, asset_type=kind, source=source, tag_row=None, tag_path=cover.entry
             )
         return PlannedFile(path, role, kind, decision)
+
+    def _lead(self, first: str, decision: Decision) -> None:
+        """A card's index files go with its first copied clip, else its first one in place."""
+        card = under_root(first, self.grouping.card_roots)
+        if card is None or decision.state is PlanState.NOT_PLANNED:
+            return
+        lead = self.leads.get(card)
+        if lead is None or (lead.state, decision.state) == (PlanState.IN_PLACE, PlanState.PLANNED):
+            self.leads[card] = decision
 
     def _tag(self, subject: Subject, cover: Covering, automatic: str | None) -> _Tagged:
         """The user's tag, else the workflow's first matching row, else the automatic tag."""
@@ -135,7 +142,7 @@ class _Decider:
         )
         if state is not PlanState.PLANNED or decision.asset_type is None:
             return decision
-        return self.places.placed(decision, cover, box)
+        return self.places.placed(decision, cover, box, tagged.subject.paths[0])
 
     def _asset_type(self, key: str | None) -> AssetType | None:
         if key is None:

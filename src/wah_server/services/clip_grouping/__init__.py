@@ -98,7 +98,7 @@ def _members(clips: list[ClipGroup]) -> set[str]:
 
 
 def _is_media(path: str, types: FileTypes) -> bool:
-    return ext(path) in types.video | types.audio
+    return ext(path) in types.video | types.audio | formats.CAMERA_EXTENSIONS.keys()
 
 
 def _make_names_unique(clips: list[ClipGroup]) -> None:

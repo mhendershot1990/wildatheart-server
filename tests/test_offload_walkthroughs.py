@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.copyd_sim import Copyd
-from tests.offload_helpers import RED_CARD, Setup, make_setup, register, set_rules
+from tests.offload_helpers import RED_CARD, Setup, make_setup, register, set_steps
 from wah_server.db.engine import transaction
 from wah_server.models import Asset, AssetFile, InboxItem, InboxKind, Issue
 
@@ -29,11 +29,15 @@ def _issues() -> dict[str, str]:
 
 
 def _statuses(model: type) -> dict[str, str]:
+    """Without .DS_Store and the asset holding it: clutter is never copied."""
     with transaction(write=False) as db:
         if model is AssetFile:
-            files = db.scalars(select(AssetFile).where(AssetFile.source_file_id.is_(None)))
+            on_card = AssetFile.source_file_id.is_(None) & (AssetFile.filename != ".DS_Store")
+            files = db.scalars(select(AssetFile).where(on_card))
             return {str(f.card_relative_path): str(f.copy_status) for f in files}
-        return {a.name: a.status.value for a in db.scalars(select(Asset))}
+        return {
+            a.name: a.status.value for a in db.scalars(select(Asset)) if a.name != "Loose files"
+        }
 
 
 def test_a_clean_offload_secures_the_roll(copyd: Copyd) -> None:
@@ -157,11 +161,10 @@ def test_copy_agent_key_can_report(client: TestClient, admin_headers: H, setup: 
     assert client.get("/api/v1/projects", headers=headers).status_code == 403, "nothing else"
 
 
-def test_e_distribution_rules_secure_without_skipped_files(
-    client: TestClient, setup: Setup
-) -> None:
-    skip_stills = {"match_role": "still", "action": "skip"}
-    set_rules(client, setup, [skip_stills, *setup.template["rules"]])
+def test_e_a_workflow_secures_without_skipped_files(client: TestClient, setup: Setup) -> None:
+    skip_stills = {"match": {"role": "still"}, "skip": True}
+    tags, copies = (step["rows"] for step in setup.workflow["steps"])
+    set_steps(client, setup, [skip_stills, *tags], copies)
     copyd = Copyd(client, setup, register(client, setup)["offload"])
     copyd.accept_and_run()
     copyd.event("job.completed", state="completed", destinations=copyd.destinations("completed"))

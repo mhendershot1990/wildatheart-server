@@ -30,21 +30,20 @@ OTHER_KINDS = (
     "file_types",
 )
 CAMERA_FORMATS = ("red", "sony_xavc", "sony_xocn", "canon", "braw", "arri")
-# What the server did on its own until now.
+# What the server did on its own until now. Sidecars first: they have their clip's format too.
 AUTOMATIC_TAGS = [
-    *({"match": {"card_format": f}, "asset_type": "ocf"} for f in CAMERA_FORMATS),
     {"match": {"role": "sidecar", "asset_type": "ocf"}, "asset_type": "ocf_sidecar"},
+    *({"match": {"card_format": f}, "asset_type": "ocf"} for f in CAMERA_FORMATS),
     {"match": {"role": "card_index"}, "asset_type": "card_extras"},
 ]
-ROLES = {"essence": "video", "system": "other"}
+ROLES = {"essence": "video", "system": "card_index"}
 
 type Body = dict[str, Any]
 
 
 def upgrade() -> None:
     _set_kinds("offload_template", "workflow")
-    paths = _copy_paths()
-    _rewrite("offload_template", lambda body: _to_workflow(body, paths))
+    _templates_to_workflows()
     op.execute("UPDATE config SET kind = 'workflow' WHERE kind = 'offload_template'")
     _set_kinds("workflow")
     _rewrite("path_template", lambda b: {k: v for k, v in b.items() if k != "asset_type"})
@@ -111,52 +110,111 @@ def _rewrite(kind: str, change: Callable[[Body], Body]) -> None:
         )
 
 
-def _copy_paths() -> dict[str, str]:
+def _templates_to_workflows() -> None:
+    rows = op.get_bind().execute(
+        sa.text("SELECT id, project_id, body FROM config WHERE kind = 'offload_template'")
+    )
+    for row_id, project_id, body in rows.fetchall():
+        workflow = _to_workflow(json.loads(body), _copy_paths(project_id))
+        op.execute(
+            sa.text("UPDATE config SET body = :body WHERE id = :id").bindparams(
+                body=json.dumps(workflow), id=row_id
+            )
+        )
+
+
+def _copy_paths(project_id: int | None) -> dict[str, str]:
     """Each tag's path, if it has exactly one: until now the tag chose it."""
-    found: dict[str, set[str]] = {}
-    for _, key, body in _bodies("path_template"):
-        if body["type"] == "copy":
-            found.setdefault(body["asset_type"], set()).add(key)
-    return {tag: next(iter(keys)) for tag, keys in found.items() if len(keys) == 1}
+    rows = op.get_bind().execute(
+        sa.text(
+            "SELECT key, body FROM config WHERE kind = 'path_template' AND archived_at IS NULL"
+            " AND (project_id IS NULL OR project_id = :project) ORDER BY project_id"
+        ).bindparams(project=project_id)
+    )
+    bodies = {key: json.loads(body) for key, body in rows}  # a project's own replace the studio's
+    found: dict[str, list[str]] = {}
+    for key, body in bodies.items():
+        if body["type"] == "copy" and body["folder"].split("/")[0] == "{project_path}":
+            found.setdefault(body["asset_type"], []).append(key)
+    paths = {tag: keys[0] for tag, keys in found.items() if len(keys) == 1}
+    if "ocf" in paths:
+        paths["card_extras"] = paths["ocf"]  # they went with the clips
+    return paths
 
 
 def _to_workflow(old: Body, paths: dict[str, str]) -> Body:
-    """Rules become a tag step and a copy step with the same matches, in the same order."""
-    keep = "together" if old["layout"] == "sort" else "all"
-    tags, copies = [], []
-    for rule in old["rules"]:
-        match = _match(rule)
-        skip = rule["action"] == "skip"
-        tags.append({"match": match, "asset_type": rule["asset_type"], "skip": skip})
-        path = rule["folder"] or paths.get(rule["asset_type"])
-        if rule["action"] == "in_place":
-            copies.append({"match": match, "path_template": None, "in_place": True, "keep": "all"})
-        elif not skip and path:
-            kept = "all" if rule["keep_subfolders"] else keep
-            copies.append({"match": match, "path_template": path, "in_place": False, "keep": kept})
-    if "ocf" in paths:
-        camera = {"asset_type": "ocf"}
-        row = {"match": camera, "path_template": paths["ocf"], "in_place": False, "keep": keep}
-        copies.append(row)
-    steps = [{"type": "tag", "rows": tags}, {"type": "copy", "rows": copies}]
+    """The rules' tags become the tag step; where each tag went becomes the copy step."""
+    # Rules for sidecars, or to copy index files, never did anything.
+    rules = [
+        rule
+        for rule in old["rules"]
+        if rule["match_role"] != "sidecar"
+        and (rule["match_role"] != "system" or rule["action"] == "skip")
+    ]
+    tags = [
+        {
+            "match": _match(rule),
+            "asset_type": rule["asset_type"],
+            "skip": rule["action"] == "skip",
+        }
+        for rule in rules
+    ]
+    copies = _copy_rows(old["layout"], [r for r in rules if r["action"] != "skip"], paths)
     return {
         "label": old["label"],
         "filter": None,
-        "steps": steps,
+        "steps": [{"type": "tag", "rows": tags}, {"type": "copy", "rows": copies}],
         "destinations": old["destinations"],
         "verify_mode": old["verify_mode"],
         "extra_checksums": old["extra_checksums"],
     }
 
 
-def _match(rule: Body) -> Body:
+def _copy_rows(layout: str, rules: list[Body], paths: dict[str, str]) -> list[Body]:
+    """One row per tag; a tag with a rule that did something else also gets a row per rule."""
+    if layout == "as_is":  # it used no path, so the user picks one
+        paths = {}
+        rules = [rule for rule in rules if rule["action"] == "in_place"]
+    keep = "together" if layout == "sort" else "all"
+    usual = {
+        tag: _copy_row({"asset_type": tag}, paths[tag], keep)
+        for tag in dict.fromkeys([*(rule["asset_type"] for rule in rules), "ocf"])
+        if tag in paths
+    }
+    pairs = [(rule, _rule_row(rule, layout, paths, keep)) for rule in rules]
+    special = {
+        rule["asset_type"]
+        for rule, row in pairs
+        if row and {**row, "match": None} != {**usual.get(rule["asset_type"], {}), "match": None}
+    }
+    own = [row for rule, row in pairs if row and rule["asset_type"] in special]
+    return own + list(usual.values())
+
+
+def _rule_row(rule: Body, layout: str, paths: dict[str, str], keep: str) -> Body | None:
+    """The copy row of one rule; None if its tag had no single path."""
+    match = _match(rule, rule["asset_type"])
+    if rule["action"] == "in_place":
+        return _copy_row(match, None, "all")
+    path = rule["folder"] or paths.get(rule["asset_type"])
+    if path is None:
+        return None
+    return _copy_row(match, path, "all" if layout == "sort" and rule["keep_subfolders"] else keep)
+
+
+def _copy_row(match: Body, path: str | None, keep: str) -> Body:
+    full = {"asset_type": None, "path": None, "card_format": None, "role": None, **match}
+    return {"match": full, "path_template": path, "in_place": path is None, "keep": keep}
+
+
+def _match(rule: Body, asset_type: str | None = None) -> Body:
     role = rule["match_role"]
-    match = {
+    return {
+        "asset_type": asset_type,
         "path": rule["match_glob"],
         "card_format": rule["match_card_format"],
         "role": ROLES.get(role, role),
     }
-    return {name: value for name, value in match.items() if value is not None}
 
 
 def _add_automatic_tags() -> None:
@@ -170,14 +228,14 @@ def _add_automatic_tags() -> None:
 
 
 def _change_offloads() -> None:
-    rows = op.get_bind().execute(sa.text("SELECT id, tags, previous_attempt FROM offloads"))
-    for offload_id, tags, previous in rows.fetchall():
+    rows = op.get_bind().execute(sa.text("SELECT id, layout, tags, previous_attempt FROM offloads"))
+    for offload_id, layout, tags, previous in rows.fetchall():
         before = json.loads(previous) if previous else None
         op.execute(
             sa.text(
                 "UPDATE offloads SET tags = :tags, previous_attempt = :previous WHERE id = :id"
             ).bindparams(
-                tags=json.dumps(_new_tags(json.loads(tags))),
+                tags=json.dumps(_new_tags(json.loads(tags), layout)),
                 previous=json.dumps(_new_attempt(before)) if before else None,
                 id=offload_id,
             )
@@ -196,13 +254,16 @@ def _change_offloads() -> None:
         batch.alter_column("copy_rows", server_default=None)
 
 
-def _new_tags(tags: dict[str, Body]) -> dict[str, Body]:
-    return {path: _new_tag(tag) for path, tag in tags.items()}
+def _new_tags(tags: dict[str, Body], layout: str) -> dict[str, Body]:
+    return {path: _new_tag(tag, layout) for path, tag in tags.items()}
 
 
-def _new_tag(tag: Body) -> Body:
+def _new_tag(tag: Body, layout: str) -> Body:
+    """A picked path keeps all folders now, so a sorted one says that it doesn't."""
     renamed = {"path_template" if k == "folder" else k: v for k, v in tag.items()}
     keep = renamed.pop("keep_subfolders", None)
+    if keep is None and layout == "sort" and "path_template" in renamed:
+        keep = False
     if keep is not None:
         renamed["keep"] = "all" if keep else "together"
     return renamed
@@ -212,4 +273,4 @@ def _new_attempt(before: Body) -> Body:
     dropped = {"layout", "as_is_folder", "template_id"}
     kept = {name: value for name, value in before.items() if name not in dropped}
     extra = {"workflow_id": before.get("template_id"), "copy_rows": []}
-    return {**kept, **extra, "tags": _new_tags(before["tags"])}
+    return {**kept, **extra, "tags": _new_tags(before["tags"], before["layout"])}

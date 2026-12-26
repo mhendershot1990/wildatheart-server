@@ -1,4 +1,4 @@
-"""Offload templates: list, add, edit the rules, try them on files, archive (dev-docs/03)."""
+"""Workflows: list, add, edit their steps, try them on files, archive (dev-docs/03 Workflows)."""
 
 from typing import Annotated, Any
 
@@ -7,45 +7,40 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
+from wah_server.admin_ui.match_forms import (
+    CLIP_ROLES,
+    INDEX_ROLE,
+    NOT_COPIED,
+    Row,
+    check_rows,
+    match_choices,
+    read_copy_rows,
+    read_match,
+    read_tag_rows,
+)
 from wah_server.admin_ui.rendering import build, record_version, render, text, values
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import (
-    CardFormat,
-    FileRole,
-    Offload,
-    OffloadLayout,
-    OffloadTemplate,
-    PathTemplate,
-    PathType,
-    PlanAction,
-    Project,
-    ProjectStatus,
-)
+from wah_server.models import Offload, PathType, PlanAction, Project, ProjectStatus, Workflow
+from wah_server.models.config_bodies.workflows import CopyRow, TagRow
 from wah_server.models.enums import ExtraChecksum, VerifyMode
-from wah_server.schemas.offload_templates import TemplateCreate, TemplateUpdate
-from wah_server.services import (
-    asset_types,
-    config_store,
-    offload_templates,
-    path_templates,
-    projects,
-    template_check,
-)
+from wah_server.schemas.workflows import WorkflowCreate, WorkflowUpdate
+from wah_server.services import path_templates, projects, workflow_check, workflows
 from wah_server.services.common import PageRequest, get_by_uuid
 
-router = APIRouter(prefix="/offload-templates")
+router = APIRouter(prefix="/workflows")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
-MATCHES = ("match_glob", "match_card_format", "match_role")
-RULE_FIELDS = (*MATCHES, "action", "asset_type", "folder", "keep_subfolders")
-SPARE_ROWS = 4
 MAX_SHOWN = 500
-MODES = {
-    OffloadLayout.RULES: "Camera card",
-    OffloadLayout.SORT: "Sort into template",
-    OffloadLayout.AS_IS: "Keep folders",
+VERIFY_MODES = {
+    VerifyMode.STANDARD: "Verified: reads every copy back",
+    VerifyMode.PARANOID: "Verified with source: also reads the source again",
+}
+ACTIONS = {
+    PlanAction.COPY: "Copy",
+    PlanAction.SKIP: "Skip",
+    PlanAction.IN_PLACE: "Leave in place",
 }
 
 
@@ -54,171 +49,175 @@ def _list_page(
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         full = {
-            "templates": offload_templates.every_template(db),
+            "workflows": workflows.every_workflow(db),
             "projects": _active_projects(db),
-            "modes": MODES,
             "values": {},
             **(context or {}),
         }
-        return render(request, "offload_templates.html", me, full, status)
+        return render(request, "workflows.html", me, full, status)
 
 
 def _edit_page(
     request: Request, me: UiUser, uuid: str, context: dict[str, Any], status: int = 200
 ) -> HTMLResponse:
     with transaction(write=False) as db:
-        template = get_by_uuid(db, OffloadTemplate, uuid)
+        workflow = get_by_uuid(db, Workflow, uuid)
         full = {
-            "template": template,
-            "values": _saved_values(template),
-            "rules": template.rules_json,
-            "spare_rows": SPARE_ROWS,
-            "max_shown": MAX_SHOWN,
-            **_choices(db, template),
+            "workflow": workflow,
+            **_saved(workflow),
+            **_choices(db, workflow),
             **context,
         }
-        return render(request, "offload_template_edit.html", me, full, status)
+        return render(request, "workflow_edit.html", me, full, status)
 
 
 def _active_projects(db: Session) -> list[Project]:
     return projects.list_projects(db, ProjectStatus.ACTIVE, PageRequest(limit=500))[0]
 
 
-def _choices(db: Session, template: OffloadTemplate) -> dict[str, Any]:
-    folders = path_templates.list_studio_path_templates(db)
-    if template.project is not None:
-        folders += config_store.rows(db, PathTemplate, template.project)
-    offloads = template_check.recent_offloads(db)
-    own = template.project_id
+def _choices(db: Session, workflow: Workflow) -> dict[str, Any]:
+    own = workflow.project_id
+    offloads = workflow_check.recent_offloads(db)
+    choices = match_choices(db)
     return {
-        "modes": MODES,
-        "formats": list(CardFormat),
-        "roles": [r for r in FileRole if r not in {FileRole.SIDECAR, FileRole.SYSTEM}],
-        "actions": list(PlanAction),
-        "asset_types": asset_types.list_asset_types(db),
-        "folders": sorted({p.key for p in folders if p.type is PathType.COPY}),
-        "verify_modes": list(VerifyMode),
+        "choices": choices,
+        "tag_outcomes": {NOT_COPIED: "Skip: don't copy", **choices["tags"]},
+        "copy_outcomes": {NOT_COPIED: "Leave in place", **_copy_paths(db, workflow)},
+        "clip_roles": CLIP_ROLES,
+        "tag_roles": {**CLIP_ROLES, **INDEX_ROLE},
+        "verify_modes": VERIFY_MODES,
         "checksums": list(ExtraChecksum),
+        "actions": ACTIONS,
+        "max_shown": MAX_SHOWN,
         "projects": [p for p in _active_projects(db) if own in {None, p.id}],
         "offloads": [o for o in offloads if own in {None, o.project_id}],
         "tried": {},
     }
 
 
-def _saved_values(template: OffloadTemplate) -> dict[str, Any]:
+def _copy_paths(db: Session, workflow: Workflow) -> dict[str, str]:
+    if workflow.project is None:
+        found = path_templates.list_studio_path_templates(db)
+    else:
+        found = path_templates.effective_path_templates(db, workflow.project.uuid, None)
+    return {p.key: f"{p.label} ({p.key})" for p in found if p.type is PathType.COPY}
+
+
+def _saved(workflow: Workflow) -> dict[str, Any]:
+    """The workflow as the edit form shows it."""
+    rows = {step["type"]: step["rows"] for step in workflow.steps_json}
     return {
-        "label": template.label,
-        "layout": template.layout,
-        "destinations": ", ".join(template.destinations),
-        "verify_mode": template.verify_mode,
-        "extra_checksums": template.extra_checksums,
-        "version": str(template.version),
+        "values": {
+            "label": workflow.label,
+            "destinations": ", ".join(workflow.destinations),
+            "verify_mode": workflow.verify_mode,
+            "extra_checksums": workflow.extra_checksums,
+            "version": str(workflow.version),
+        },
+        "filter_match": workflow.filter_json or {},
+        "tag_rows": rows.get("tag", []),
+        "copy_rows": rows.get("copy", []),
     }
 
 
-def _submitted_values(submitted: FormData) -> dict[str, Any]:
-    named = values(submitted, ["label", "layout", "destinations", "verify_mode", "version"])
-    return {**named, "extra_checksums": submitted.getlist("extra_checksums")}
+def _typed(submitted: FormData) -> dict[str, Any]:
+    """The same, from the submitted form."""
+    named = values(submitted, ["label", "destinations", "verify_mode", "version"])
+    return {
+        "values": {**named, "extra_checksums": submitted.getlist("extra_checksums")},
+        "filter_match": read_match(submitted, "filter"),
+        "tag_rows": read_tag_rows(submitted, "tag"),
+        "copy_rows": read_copy_rows(submitted, "copy"),
+    }
 
 
-def _submitted_rules(submitted: FormData) -> list[dict[str, Any]]:
-    """The rule rows in the order of their numbers; a row that matches nothing is left out."""
-    rows: list[tuple[float, dict[str, Any]]] = []
-    for i in range(int(text(submitted, "rows") or 0)):
-        rule: dict[str, Any] = {
-            name: text(submitted, f"rule-{i}-{name}") or None for name in RULE_FIELDS
-        }
-        rule["keep_subfolders"] = rule["keep_subfolders"] is not None
-        if any(rule[name] for name in MATCHES):
-            rows.append((_number(text(submitted, f"rule-{i}-order")), rule))
-    return [rule for _, rule in sorted(rows, key=lambda row: row[0])]
+def _steps(tag_rows: list[Row], copy_rows: list[Row]) -> list[Row]:
+    return [{"type": "tag", "rows": tag_rows}, {"type": "copy", "rows": copy_rows}]
 
 
-def _number(value: str) -> float:
-    try:
-        return float(value)
-    except ValueError:
-        message = f"A rule's number says '{value}'. Use numbers, e.g. 2, or 1.5 to go between."
-        raise AppError(422, "validation_failed", message) from None
+def _changes(typed: dict[str, Any]) -> WorkflowUpdate:
+    check_rows(TagRow, "Tag", typed["tag_rows"])
+    check_rows(CopyRow, "Copy", typed["copy_rows"])
+    named = typed["values"]
+    fields = {
+        "label": named["label"],
+        "filter": typed["filter_match"] or None,
+        "steps": _steps(typed["tag_rows"], typed["copy_rows"]),
+        "destinations": [d.strip() for d in named["destinations"].split(",") if d.strip()],
+        "verify_mode": named["verify_mode"],
+        "extra_checksums": named["extra_checksums"],
+    }
+    return build(WorkflowUpdate, fields)
 
 
 @router.get("")
-def list_templates(request: Request, me: Manager) -> HTMLResponse:
+def list_workflows(request: Request, me: Manager) -> HTMLResponse:
     return _list_page(request, me)
 
 
 @router.post("")
-def create_template(request: Request, post: ManagerPost) -> HTMLResponse:
-    fields = values(post.form, ["key", "label", "layout"])
+def create_workflow(request: Request, post: ManagerPost) -> HTMLResponse:
+    fields = values(post.form, ["key", "label"])
     project = text(post.form, "project") or None
     try:
-        data = build(TemplateCreate, fields)
+        data = build(WorkflowCreate, {**fields, "steps": _steps([], [])})
         with transaction(write=True) as db:
-            created = offload_templates.create_template(db, post.user.actor, data, project)
-            uuid = created.uuid
+            uuid = workflows.create_workflow(db, post.user.actor, data, project).uuid
     except AppError as error:
         context = {"error": error, "values": {**fields, "project": project}}
         return _list_page(request, post.user, context, error.status)
-    return _edit_page(request, post.user, uuid, {"notice": "Added. Now give it its rules."})
+    return _edit_page(request, post.user, uuid, {"notice": "Added. Now fill in its steps."})
 
 
 @router.get("/{uuid}")
-def edit_template(request: Request, uuid: str, me: Manager) -> HTMLResponse:
+def edit_workflow(request: Request, uuid: str, me: Manager) -> HTMLResponse:
     return _edit_page(request, me, uuid, {})
 
 
 @router.post("/{uuid}")
-def update_template(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
-    submitted = _submitted_values(post.form)
-    typed: dict[str, Any] = {"values": submitted}
+def update_workflow(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
+    typed: dict[str, Any] = {}
     try:
-        typed["rules"] = _submitted_rules(post.form)
-        labels = [d.strip() for d in submitted["destinations"].split(",") if d.strip()]
-        version = record_version(submitted.pop("version"))
-        fields = {**submitted, "destinations": labels, "rules": typed["rules"]}
+        typed = _typed(post.form)
+        version = record_version(typed["values"]["version"])
+        data = _changes(typed)
         with transaction(write=True) as db:
-            data = build(TemplateUpdate, fields)
-            offload_templates.update_template(db, post.user.actor, uuid, data, version)
+            workflows.update_workflow(db, post.user.actor, uuid, data, version)
     except AppError as error:
-        typed["values"] = _submitted_values(post.form)
         return _edit_page(request, post.user, uuid, {"error": error, **typed}, error.status)
     return _edit_page(request, post.user, uuid, {"notice": "Saved."})
 
 
 @router.post("/{uuid}/try")
-def try_template(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
-    tried = {**values(post.form, ["project", "offload"]), "paths": text(post.form, "paths")}
+def try_workflow(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
+    tried = values(post.form, ["project", "offload", "paths"])
     try:
         with transaction(write=False) as db:
-            check = _check(db, get_by_uuid(db, OffloadTemplate, uuid), tried)
+            check = _check(db, get_by_uuid(db, Workflow, uuid), tried)
     except AppError as error:
         context = {"error": error, "tried": tried}
         return _edit_page(request, post.user, uuid, context, error.status)
     return _edit_page(request, post.user, uuid, {"check": check, "tried": tried})
 
 
-def _check(
-    db: Session, template: OffloadTemplate, tried: dict[str, str]
-) -> template_check.TemplateCheck:
+def _check(db: Session, workflow: Workflow, tried: dict[str, str]) -> workflow_check.WorkflowCheck:
     if tried["offload"]:
-        return template_check.check_offload(
-            db, template, get_by_uuid(db, Offload, tried["offload"])
-        )
+        offload = get_by_uuid(db, Offload, tried["offload"])
+        return workflow_check.check_offload(db, workflow, offload)
     paths = {line.strip().strip("/") for line in tried["paths"].splitlines()} - {""}
     if not paths or not tried["project"]:
         message = "Choose a registered offload, or a project and paste some file paths."
         raise AppError(422, "nothing_to_try", message)
-    return template_check.check_pasted(
-        db, template, get_by_uuid(db, Project, tried["project"]), paths
-    )
+    project = get_by_uuid(db, Project, tried["project"])
+    return workflow_check.check_pasted(db, workflow, project, paths)
 
 
 @router.post("/{uuid}/archive")
-def archive_template(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
+def archive_workflow(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
     try:
         version = record_version(text(post.form, "version"))
         with transaction(write=True) as db:
-            offload_templates.archive_template(db, post.user.actor, uuid, version)
+            workflows.archive_workflow(db, post.user.actor, uuid, version)
     except AppError as error:
         return _edit_page(request, post.user, uuid, {"error": error}, error.status)
     return _edit_page(request, post.user, uuid, {"notice": "Archived."})

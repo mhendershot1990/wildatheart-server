@@ -5,8 +5,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.offload_helpers import Setup, make_setup, register
+from tests.offload_helpers import Setup, make_setup, plan_lines, register
 from wah_server.auth.principal import Actor
+from wah_server.db.engine import transaction
+from wah_server.schemas.pipeline import PipelineConfig
+from wah_server.services.pipeline_config.export import export_dict
 from wah_server.services.pipeline_config.importer import run_import
 from wah_server.services.pipeline_config.yaml_io import parse_yaml
 
@@ -14,12 +17,18 @@ H = dict[str, str]
 PLAYBOOK = Path(__file__).parents[1] / "examples" / "pipeline" / "wah-playbook-v1.yaml"
 FIELDS = {"program": "CAP", "publish_date": "2026-03-01", "short_title": "Grace-Notes"}
 EPISODE_ROOT = "02_PODCASTS/CAP/2026/2026-03-01_CAP_Grace-Notes"
-CARD = [("SOUND/T001.WAV", 500), ("A001_C001.braw", 1000)]
 
 
 def _import() -> list[str]:
     config = parse_yaml(PLAYBOOK.read_text(encoding="utf-8"))
     return run_import(Actor.system("test"), config, dry_run=False, archive=False)
+
+
+def test_it_changes_nothing_in_the_automatic_tags_and_round_trips() -> None:
+    assert not [line for line in _import() if "automatic_tags" in line], "same as the seeded list"
+    with transaction(write=False) as db:
+        exported = PipelineConfig.model_validate(export_dict(db))
+    assert run_import(Actor.system("test"), exported, dry_run=True, archive=False) == []
 
 
 @pytest.fixture
@@ -41,8 +50,9 @@ def _new_episode(client: TestClient, setup: Setup) -> dict:
 def _resolve(
     client: TestClient, setup: Setup, project: dict, path_template: str, **variables: object
 ):
+    """Each render's tag has the same key as its path template."""
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
-    body = {"path_template": path_template, "variables": variables}
+    body = {"path_template": path_template, "asset_type": path_template, "variables": variables}
     # Producers may resolve paths; the assistant's header names the workstation.
     station = {"X-WAH-Workstation": setup.assistant["X-WAH-Workstation"]}
     response = client.post(url, json=body, headers={**setup.producer, **station})
@@ -102,12 +112,33 @@ def test_episode_skeleton(client: TestClient, setup: Setup) -> None:
     }
 
 
-def test_a_podcast_day_is_split_by_its_template(client: TestClient, setup: Setup) -> None:
-    listed = client.get("/api/v1/offload-templates", headers=setup.assistant).json()
-    template = next(t["uuid"] for t in listed if t["key"] == "podcast_day")
-    committed = register(client, setup, CARD, template=template)
-    url = f"/api/v1/offloads/{committed['offload']['uuid']}/plan"
-    lines = client.get(url, headers=setup.assistant).json()["lines"]
-    targets = {line["path"]: (line["asset_type"], line["target_folder"]) for line in lines}
-    assert targets["SOUND/T001.WAV"] == ("audio_original", "01_ORIGINALS/AUDIO/03/A001")
-    assert targets["A001_C001.braw"] == ("ocf", "01_ORIGINALS/VIDEO/03/A001")
+def _targets(client: TestClient, setup: Setup, key: str, files: list[tuple[str, int]]) -> dict:
+    """Each file's tag and path when a card or drive is offloaded with one of the workflows."""
+    listed = client.get("/api/v1/workflows", headers=setup.assistant).json()
+    workflow = next(w["uuid"] for w in listed if w["key"] == key)
+    offload = register(client, setup, files, workflow=workflow)["offload"]
+    lines = plan_lines(client, setup, offload["uuid"])
+    return {path: (line["asset_type"], line["target"]) for path, line in lines.items()}
+
+
+def test_a_podcast_day_is_split_by_its_workflow(client: TestClient, setup: Setup) -> None:
+    card = [("SOUND/T001.WAV", 500), ("A001_C001.braw", 1000), ("A001_C001.sidecar", 1)]
+    assert _targets(client, setup, "podcast_day", card) == {
+        "SOUND/T001.WAV": ("audio_original", "01_ORIGINALS/AUDIO/03/A001/SOUND/T001.WAV"),
+        "A001_C001.braw": ("ocf", "01_ORIGINALS/VIDEO/03/A001/A001_C001.braw"),
+        "A001_C001.sidecar": ("ocf_sidecar", "01_ORIGINALS/VIDEO/03/A001/A001_C001.sidecar"),
+    }
+
+
+def test_an_old_project_drive_is_sorted(client: TestClient, setup: Setup) -> None:
+    drive = [
+        ("Old/Footage/CamA/A001_C001.braw", 1000),
+        ("Old/Graphics/Titles/open.psd", 5),
+        ("Old/Documents/Legal/release.pdf", 5),
+    ]
+    targets = _targets(client, setup, "old_project_drive", drive)
+    assert [targets[path] for path, _ in drive] == [
+        ("ocf", "01_ORIGINALS/VIDEO/03/CamA/A001_C001.braw"),
+        ("graphics", "02_OTHER ASSETS/GRAPHICS/Titles/open.psd"),
+        ("documents", "02_OTHER ASSETS/DOCUMENTS/Legal/release.pdf"),
+    ]

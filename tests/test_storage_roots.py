@@ -4,7 +4,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_user
-from tests.offload_helpers import RED_CARD, Setup, copy_rule, make_setup, set_rules, start_body
+from tests.offload_helpers import (
+    RED_CARD,
+    Setup,
+    copy_row,
+    make_setup,
+    set_steps,
+    start_body,
+    tag_row,
+)
 from wah_server.models import Role
 
 H = dict[str, str]
@@ -18,7 +26,6 @@ CACHE = {"key": "cache", "label": "Proxy cache"}
 PROXY = {
     "key": "proxy_cache",
     "label": "Proxy cache",
-    "asset_type": "proxy",
     "type": "render",
     "folder": "Proxies/{project_code}/{roll}",
     "storage_root": "cache",
@@ -113,9 +120,8 @@ def _resolve(
     client: TestClient, headers: H, project: dict, path_template: str, **variables: object
 ):
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
-    return client.post(
-        url, json={"path_template": path_template, "variables": variables}, headers=headers
-    )
+    body = {"path_template": path_template, "asset_type": "proxy", "variables": variables}
+    return client.post(url, json=body, headers=headers)
 
 
 def test_a_template_on_another_root_resolves_there(
@@ -184,14 +190,15 @@ def test_offload_needs_the_project_root_mounted(
     assert started.json()["error"]["code"] == "root_not_mounted"
 
 
-def test_rules_cannot_send_cards_outside_the_project_folder(
+def test_workflows_cannot_send_cards_outside_the_project_folder(
     client: TestClient, setup: Setup
 ) -> None:
     client.post("/api/v1/storage-roots", json=CACHE, headers=setup.producer)
     copied = {**PROXY, "type": "copy"}
     created = client.post("/api/v1/path-templates", json=copied, headers=setup.producer)
     assert created.status_code == 201, created.text
-    set_rules(client, setup, [copy_rule("**/*.wav", "proxy", folder="proxy_cache")])
+    tags = [tag_row("**/*.wav", "proxy"), tag_row("**/*.jpg", "ocf")]
+    set_steps(client, setup, tags, [copy_row("proxy", "proxy_cache"), copy_row("ocf", "ocf")])
     started = client.post(
         "/api/v1/offloads", json=start_body(setup, RED_CARD), headers=setup.assistant
     ).json()

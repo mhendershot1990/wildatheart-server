@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_match_rows.html" import tag_table %}
+{% block title %}Automatic tags{% endblock %}
+{% block content %}
+<h1>Automatic tags</h1>
+<p>This list runs on every offload, with or without a workflow. Files no row matches must be tagged by the user or by a workflow.</p>
+{% include "_match_help.html" %}
+<p class="hint">“Has the tag” is only for sidecars: it means their clip's tag. A sidecar no row matches gets its clip's tag.</p>
+<form method="post" action="/admin/automatic-tags">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ version }}">
+  {{ tag_table(rows, choices, roles, choices.tags) }}
+  <button type="submit">Save</button>
+</form>
+<p class="hint">Offloads already registered keep their tags.</p>
+{% endblock %}

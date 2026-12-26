@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_user
-from tests.offload_helpers import make_setup, register
+from tests.offload_helpers import make_setup, plan_lines, register
 from wah_server.models import Role
 
 H = dict[str, str]
@@ -136,7 +136,6 @@ EPISODES = {
     "key": "episode_master",
     "label": "Episode masters",
     "type": "render",
-    "asset_type": "proxy",
     "folder": "{project_path}/{program.category}/{program}/{publish_date.year}/{short_title}",
     "file_name": "{program}_{episode:03}_{publish_date.month}_v{version:03}.{ext}",
 }
@@ -144,7 +143,7 @@ EPISODES = {
 
 def _resolve(client: TestClient, headers: H, project: dict, **variables: object):
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
-    body = {"path_template": "episode_master", "variables": variables}
+    body = {"path_template": "episode_master", "asset_type": "proxy", "variables": variables}
     return client.post(url, json=body, headers=headers)
 
 
@@ -210,19 +209,16 @@ def test_offloads_fill_session_and_project_fields(client: TestClient, admin_head
         "key": "ocf",
         "label": "Originals",
         "type": "copy",
-        "asset_type": "ocf",
         "folder": "{project_path}/{show.category}/VIDEO/{session}/{camera}",
     }
     assert client.post(f"{base}/path-templates", json=ocf, headers=producer).status_code == 201
 
     committed = register(client, setup)
-    url = f"/api/v1/offloads/{committed['offload']['uuid']}/plan"
-    lines = client.get(url, headers=setup.assistant).json()["lines"]
-    assert lines[0]["target_folder"] == "02_PODCASTS/VIDEO/03/A", "no label: the day number"
+    sound = plan_lines(client, setup, committed["offload"]["uuid"])["SOUND/T001.WAV"]
+    assert sound["target_folder"] == "02_PODCASTS/VIDEO/03/A", "no label: the day number"
 
     day_url = f"/api/v1/shoot-days/{setup.day['uuid']}"
     client.patch(day_url, json={"label": "Interview Ana"}, headers=producer)
     again = register(client, setup, reoffload=True)
-    url = f"/api/v1/offloads/{again['offload']['uuid']}/plan"
-    lines = client.get(url, headers=setup.assistant).json()["lines"]
-    assert lines[0]["target_folder"] == "02_PODCASTS/VIDEO/Interview Ana/A"
+    sound = plan_lines(client, setup, again["offload"]["uuid"])["SOUND/T001.WAV"]
+    assert sound["target_folder"] == "02_PODCASTS/VIDEO/Interview Ana/A"

@@ -15,6 +15,7 @@ from wah_server.services.copy_plan import build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_model import Plan, PlanInputs
+from wah_server.services.plan_requirements import describe_unplaced
 from wah_server.services.plan_summary import ACTIONS
 
 SAMPLE_ROLL = "A001"
@@ -76,7 +77,9 @@ def _check(
     body = cast(WorkflowBody, workflow.data)
     grouping = group_files(paths, load_file_types(db))
     plan = build_plan(db, project, replace(card, workflow=body), grouping)
-    return WorkflowCheck(_files(plan, body), sorted(plan.missing), sorted(plan.unplaced))
+    return WorkflowCheck(
+        _files(plan, body), sorted(plan.missing), [u.asset_type for u in describe_unplaced(plan)]
+    )
 
 
 def _files(plan: Plan, workflow: WorkflowBody) -> list[CheckedFile]:

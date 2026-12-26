@@ -2,17 +2,16 @@
 {% block title %}Path templates{% endblock %}
 {% block content %}
 <h1>Path templates</h1>
-<p class="hint">A path template says where one kind of file goes. Words in braces are <a href="#tokens">tokens</a>, replaced by real values when the path is made: <code>{project_path}/VIDEO/{session}/{roll}</code> gives <code>VIDEO/S01/A001</code> in the project folder. These are the studio's; a project can have its own version of any of them. Examples below use sample values.</p>
+<p class="hint">A path template says where files go. It isn't tied to a tag: the user or a workflow picks it. Words in braces are <a href="#tokens">tokens</a>, replaced by real values when the path is made: <code>{project_path}/VIDEO/{session}/{roll}</code> gives <code>VIDEO/S01/A001</code> in the project folder. These are the studio's; a project can have its own version of any of them. Examples below use sample values.</p>
 <div class="scroll">
 <table>
-  <thead><tr><th>Key</th><th>Label</th><th>Type</th><th>Asset type</th><th>Location</th><th>Path and example</th><th></th></tr></thead>
+  <thead><tr><th>Key</th><th>Label</th><th>Type</th><th>Location</th><th>Path and example</th><th></th></tr></thead>
   <tbody>
   {% for p in path_templates %}
     <tr>
       <td><code>{{ p.key }}</code></td>
       <td>{{ p.label }}</td>
       <td>{{ p.type.value }}</td>
-      <td>{% if p.asset_type_key %}<code>{{ p.asset_type_key }}</code>{% else %}<span class="hint">—</span>{% endif %}</td>
       <td><code>{{ p.storage_root_key }}</code></td>
       <td>
         <code class="small">{{ p.folder }}{% if p.file_name %}/{{ p.file_name }}{% endif %}</code>
@@ -52,13 +51,6 @@
       {% for t in types %}<option value="{{ t.value }}" {% if values.type == t.value %}selected{% endif %}>{% if t.value == "copy" %}Copy: copied files, which keep their own names{% elif t.value == "render" %}Render: files a tool makes{% else %}Folder: a folder only, no files{% endif %}</option>{% endfor %}
     </select>
     <span class="hint">Can't change later. A folder used for both copies and renders needs two path templates, one of each type.</span>
-  </label>
-  <label>Asset type
-    <select name="asset_type">
-      <option value="">None (type folder)</option>
-      {% for t in asset_types %}<option value="{{ t.key }}" {% if values.asset_type == t.key %}selected{% endif %}>{{ t.label }} ({{ t.key }})</option>{% endfor %}
-    </select>
-    <span class="hint">What kind of file goes here. Copy and render need one. Can't change later.</span>
   </label>
 {% set save_label = "Add" %}
 {% include "_path_template_fields.html" %}

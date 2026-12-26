@@ -16,7 +16,6 @@ H = dict[str, str]
 EXPORT = {
     "key": "edit_export",
     "label": "Edit exports",
-    "asset_type": "edit",
     "type": "render",
     "folder": "{project_path}/Editorial/Exports/{timeline}",
     "file_name": "{project_code}_{timeline}_v{version:03}.{ext}",
@@ -49,6 +48,7 @@ def _resolve(client: TestClient, headers: H, project: dict, **body: object) -> d
     url = f"/api/v1/projects/{project['uuid']}/paths/resolve"
     payload = {
         "path_template": "edit_export",
+        "asset_type": "edit",
         "variables": {"timeline": "Cut1", "ext": "mov"},
         **body,
     }
@@ -109,6 +109,14 @@ def test_resolve_errors(client: TestClient, editor: H, project: dict) -> None:
     assert unknown["error"]["code"] == "unknown_path_template"
 
 
+def test_a_held_path_needs_the_files_tag(client: TestClient, editor: H, project: dict) -> None:
+    refused = _resolve(client, editor, project, asset_type=None)
+    assert refused["error"]["code"] == "asset_type_required"
+    unknown = _resolve(client, editor, project, asset_type="nope")
+    assert unknown["error"]["code"] == "unknown_asset_type"
+    assert _resolve(client, editor, project)["version_number"] == 1, "nothing was held"
+
+
 def test_a_template_without_version_reserves_nothing(
     client: TestClient, editor: H, project: dict
 ) -> None:
@@ -117,6 +125,7 @@ def test_a_template_without_version_reserves_nothing(
         editor,
         project,
         path_template="ocf",
+        asset_type=None,
         variables={"day": 3, "camera": "A", "roll": "A001"},
     )
     assert result["relative_path"] == "Footage/D03/A/A001"

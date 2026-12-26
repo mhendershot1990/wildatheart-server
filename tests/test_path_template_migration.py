@@ -67,7 +67,7 @@ JOB = {
 }
 
 
-def _add(table: str, **values: Any) -> int:
+def add_row(table: str, **values: Any) -> int:
     """One old row, with the uuid, timestamps and version its table has; returns its id."""
     with get_engine().begin() as db:
         old = sa.Table(table, sa.MetaData(), autoload_with=db)
@@ -90,15 +90,17 @@ def _body(kind: str, key: str) -> dict[str, Any]:
 def masters_id() -> int:
     """A database from before the change; returns the id of the profile its asset names."""
     command.downgrade(alembic_config(), BEFORE)
-    project = _add("projects", **PROJECT)
-    _add("config", kind="path_profile", key="audio", body=OLD_PROFILE)
-    masters = _add("config", kind="path_profile", key="masters", body=MASTERS)
-    _add("config", kind="render_preset", key="masters", body=PRESET)
-    recipe = _add("config", kind="job_recipe", key="day", body={"label": "D", "steps": [TIMELINE]})
-    cloud = _add("config", kind="resolve_project", key="cloud", project_id=project, body=CLOUD)
+    project = add_row("projects", **PROJECT)
+    add_row("config", kind="path_profile", key="audio", body=OLD_PROFILE)
+    masters = add_row("config", kind="path_profile", key="masters", body=MASTERS)
+    add_row("config", kind="render_preset", key="masters", body=PRESET)
+    recipe = add_row(
+        "config", kind="job_recipe", key="day", body={"label": "D", "steps": [TIMELINE]}
+    )
+    cloud = add_row("config", kind="resolve_project", key="cloud", project_id=project, body=CLOUD)
     render = {"asset_type_id": 2, "name": "Cut_v01", "status": "written", "version_number": 1}
-    _add("assets", project_id=project, path_profile_id=masters, folder="Masters/P1", **render)
-    _add("resolve_jobs", project_id=project, recipe_id=recipe, resolve_project_id=cloud, **JOB)
+    add_row("assets", project_id=project, path_profile_id=masters, folder="Masters/P1", **render)
+    add_row("resolve_jobs", project_id=project, recipe_id=recipe, resolve_project_id=cloud, **JOB)
     return masters
 
 
@@ -155,16 +157,16 @@ def test_versions_keep_counting(
 ) -> None:
     """Next version numbers are looked up by folder, so written files get the new one."""
     command.downgrade(alembic_config(), BEFORE)
-    _add("storage_roots", key="cache", label="Cache")
-    project = _add("projects", **PROJECT)
+    add_row("storage_roots", key="cache", label="Cache")
+    project = add_row("projects", **PROJECT)
     body = {**MASTERS, "folder_template": "M", **moved}
-    profile = _add("config", kind="path_profile", key="masters", body=body)
+    profile = add_row("config", kind="path_profile", key="masters", body=body)
     made = {"project_id": project, "asset_type_id": 2}
     render = {"name": "T_v01", "status": "written", "version_number": 1, "folder": folder}
-    asset = _add("assets", path_profile_id=profile, **made, **render)
+    asset = add_row("assets", path_profile_id=profile, **made, **render)
     file = {"filename": "T.mov", "extension": "mov", "role": "essence", "asset_id": asset}
     places = {"relative_path": f"{folder}/T.mov", "path": "Projects/P1/M/T.mov"}
-    _add("asset_files", storage_root_id=root_id, **made, **file, **places)
+    add_row("asset_files", storage_root_id=root_id, **made, **file, **places)
 
     command.upgrade(alembic_config(), AFTER)
     assert _one("SELECT folder FROM assets") == after

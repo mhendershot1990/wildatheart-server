@@ -18,7 +18,7 @@ from wah_server.services.clip_grouping.common import (
     stem,
     under,
 )
-from wah_server.services.clip_grouping.whole import card_roots, under_root
+from wah_server.services.clip_grouping.whole import PACKAGE, card_roots, under_root
 
 Claimed = tuple[list[ClipGroup], set[str]]  # clips, card system files
 
@@ -117,6 +117,8 @@ def camera_format(clip: ClipGroup) -> CardFormat | None:
     """The camera format it was shot in; None if the server doesn't know it."""
     if clip.rule in {f.value for f in CardFormat if f is not CardFormat.GENERIC}:
         return CardFormat(clip.rule)
+    if clip.rule == PACKAGE:
+        return None  # whatever footage an edit project holds
     return CAMERA_EXTENSIONS.get(ext(clip.members[0][0]))
 
 

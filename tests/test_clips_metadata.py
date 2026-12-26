@@ -149,6 +149,8 @@ def test_listing_offloads_and_files(copyd: Copyd) -> None:
     rest = client.get(f"{url}?limit=4&cursor={first['next_cursor']}", headers=headers).json()
     assert len(first["items"]) == 4 and len(rest["items"]) == 2
     assert rest["next_cursor"] is None
-    assert {f["copy_status"] for f in first["items"] + rest["items"]} == {"secured"}
+    statuses = {f["card_relative_path"]: f["copy_status"] for f in first["items"] + rest["items"]}
+    assert statuses.pop(".DS_Store") == "not_planned"
+    assert set(statuses.values()) == {"secured"}
     missing = client.get(f"{url}?copy_status=missing", headers=headers).json()
     assert missing["items"] == []

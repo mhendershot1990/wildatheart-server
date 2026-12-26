@@ -5,8 +5,8 @@
 #   wah-server pipeline import examples/pipeline/wah-playbook-v1.yaml
 #
 # Everything here is plain data. The server knows nothing about programs, categories or
-# these folder names; it only knows storage roots, project fields, path templates and
-# offload templates. Importing is idempotent (by key) and never deletes anything.
+# these folder names; it only knows storage roots, project fields, tags, path templates
+# and workflows. Importing is idempotent (by key) and never deletes anything.
 #
 # Project folder:   <Category>/<Program>/<Year>/<YYYY-MM-DD>_<PROGRAM>_<Short-Title>
 #                   on the production NAS (the `primary` root).
@@ -28,6 +28,8 @@ storage_roots:
     label: Archive share
     description: Finished projects. Not written by any path template yet.
 
+# The tags a file can have. A tag says what a file is, not where it goes: the user picks a
+# path for it, or a workflow that does.
 asset_types:
   - key: ocf
     label: Original camera files
@@ -116,19 +118,16 @@ path_templates:
   - key: ocf
     label: Original video
     type: copy
-    asset_type: ocf
     folder: "{project_path}/01_ORIGINALS/VIDEO/{session}/{roll}"
     create_on_project_start: true
   - key: audio_original
     label: Original audio
     type: copy
-    asset_type: audio_original
     folder: "{project_path}/01_ORIGINALS/AUDIO/{session}/{roll}"
     create_on_project_start: true
   - key: program_feed
     label: Program feed
     type: copy
-    asset_type: program_feed
     folder: "{project_path}/01_ORIGINALS/VIDEO/{session}/PROGRAM FEED"
 
   # 02_OTHER ASSETS
@@ -140,13 +139,11 @@ path_templates:
   - key: documents
     label: Documents
     type: copy
-    asset_type: documents
     folder: "{project_path}/02_OTHER ASSETS/DOCUMENTS"
     create_on_project_start: true
   - key: graphics
     label: Graphics
     type: copy
-    asset_type: graphics
     folder: "{project_path}/02_OTHER ASSETS/GRAPHICS"
     create_on_project_start: true
   - key: other_video
@@ -159,28 +156,24 @@ path_templates:
   - key: archived_project
     label: Archived project file
     type: render
-    asset_type: archived_project
     folder: "{project_path}/03_DELIVERABLES/ARCHIVED PROJECT FILE"
     file_name: "{program}_{short_title}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: final
     label: Final
     type: render
-    asset_type: final
     folder: "{project_path}/03_DELIVERABLES/FINAL"
     file_name: "{program}_{short_title}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: subtitles
     label: Subtitles
     type: render
-    asset_type: subtitles
     folder: "{project_path}/03_DELIVERABLES/FINAL/SUBTITLES/{lang}"
     file_name: "{program}_{short_title}_{lang}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: review
     label: Review
     type: render
-    asset_type: review
     folder: "{project_path}/03_DELIVERABLES/REVIEW"
     file_name: "{program}_{short_title}_REVIEW_v{version:02}.{ext}"
     create_on_project_start: true
@@ -189,34 +182,50 @@ path_templates:
   - key: proxy
     label: Proxies
     type: render
-    asset_type: proxy
     folder: "PROXIES/{project_path}/{session}/{roll}"
     storage_root: lucid
     create_on_project_start: true
 
-# One per kind of offload; the user picks one at the start. Rules are checked in order and
-# the first match wins. Camera clips and their sidecars need no rule.
-offload_templates:
+# Optional: saved choices for one kind of offload. Without one, the user tags the files and
+# picks their paths by hand; with one, everything can still be changed for that offload.
+# In each step the first matching row wins. What has no tag or path is listed for the user.
+workflows:
   - key: podcast_day
     label: Podcast day
-    layout: rules
-    rules:
-      - match_glob: "**/*.wav"
-        action: copy
-        asset_type: audio_original
+    steps:
+      - type: tag
+        rows:
+          - match: {path: "**/*.wav"}
+            asset_type: audio_original
+      - type: copy
+        rows:
+          - match: {asset_type: ocf}
+            path_template: ocf
+            keep: all
+          - match: {asset_type: audio_original}
+            path_template: audio_original
+            keep: all
   - key: old_project_drive
     label: Old project drive
-    layout: sort
-    # What no rule matches is listed for the user to tag or skip.
-    rules:
-      - match_glob: "**/Graphics/**"
-        action: copy
-        asset_type: graphics
-        keep_subfolders: true
-      - match_glob: "**/Documents/**"
-        action: copy
-        asset_type: documents
-        keep_subfolders: true
+    steps:
+      - type: tag
+        rows:
+          - match: {path: "**/Graphics/**"}
+            asset_type: graphics
+          - match: {path: "**/Documents/**"}
+            asset_type: documents
+      - type: copy
+        rows:
+          - match: {asset_type: ocf}
+            path_template: ocf
+            keep: together
+          # The folders below Graphics and Documents are kept.
+          - match: {asset_type: graphics, path: "**/Graphics/**"}
+            path_template: graphics
+            keep: all
+          - match: {asset_type: documents, path: "**/Documents/**"}
+            path_template: documents
+            keep: all
 
 # Resolve jobs (dev-docs/10): DaVinci Resolve does the rendering; these only say which
 # preset, what the output is and where it goes. Upload the exported preset file on the
@@ -253,6 +262,18 @@ job_recipes:
 
 settings:
   project_folder: project_root
+  # Tags given on every offload, with or without a workflow. The first match wins, and the
+  # user's own tag or a workflow's goes first. A camera that records plain .mov isn't here:
+  # tag those files by hand, or add a row.
+  automatic_tags:
+    - {match: {role: sidecar, asset_type: ocf}, asset_type: ocf_sidecar}
+    - {match: {card_format: red}, asset_type: ocf}
+    - {match: {card_format: sony_xavc}, asset_type: ocf}
+    - {match: {card_format: sony_xocn}, asset_type: ocf}
+    - {match: {card_format: canon}, asset_type: ocf}
+    - {match: {card_format: braw}, asset_type: ocf}
+    - {match: {card_format: arri}, asset_type: ocf}
+    - {match: {role: card_index}, asset_type: card_extras}
   # A suggestion, left off so codes stay typed freely: uncomment to have New project suggest
   # codes like CAP-2026-001 (the next number per program and year; the code stays editable).
   # project_code_template: "{program}-{year}-{seq:03}"

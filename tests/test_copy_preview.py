@@ -7,7 +7,6 @@ from tests.conftest import login, make_user
 from tests.offload_helpers import (
     RED_CARD,
     Setup,
-    add_path_template,
     commit,
     make_setup,
     override_ocf,
@@ -19,7 +18,6 @@ from wah_server.models import Role
 
 H = dict[str, str]
 LINES = [{"path": p, "size": s} for p, s in RED_CARD]
-TAGS = {"SOUND": {"asset_type": "ocf"}, "DCIM": {"asset_type": "ocf"}}
 
 
 @pytest.fixture
@@ -28,7 +26,10 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
 
 
 def _preview(client: TestClient, setup: Setup, **body: object) -> dict:
+    """With the setup's workflow, unless it is an offload's own."""
     url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
+    if "offload" not in body:
+        body["workflow"] = setup.workflow["uuid"]
     response = client.post(url, json=body, headers=setup.assistant)
     assert response.status_code == 200, response.text
     return response.json()
@@ -59,7 +60,7 @@ def test_session_and_camera_are_listed_with_their_choices(client: TestClient, se
         "paths": [],
     }
     folders = {(f["action"], f["target_folder"]) for f in preview["folders"]}
-    assert folders == {("copy", None)}, "the folder can't be filled yet"
+    assert folders == {("copy", None), ("skip", None)}, "the folder can't be filled yet"
 
 
 def test_project_fields_are_listed(client: TestClient, setup: Setup) -> None:
@@ -82,7 +83,6 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
         client,
         setup,
         lines=LINES,
-        template=setup.template["uuid"],
         roll_name="A001",
         camera_uuid=setup.camera["uuid"],
         shoot_day_uuid=setup.day["uuid"],
@@ -91,7 +91,7 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
     assert preview["ready"] is True
     assert preview["missing_variables"] == []
     assert (preview["card_format"], preview["clip_count"], preview["file_count"]) == ("red", 3, 6)
-    assert preview["files_by_plan_state"] == {"planned": 5, "not_planned": 1}
+    assert preview["files_by_plan_state"] == {"planned": 4, "not_planned": 2}
     by_type = {(f["asset_type"], f["source"]): f for f in preview["folders"]}
     assert by_type["ocf", "automatic"] == {
         "action": "copy",
@@ -103,27 +103,6 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
         "bytes": 2000,
     }
     assert by_type["ocf_sidecar", "automatic"]["file_count"] == 1
-
-
-def test_two_ocf_folders_ask_which(client: TestClient, setup: Setup) -> None:
-    add_path_template(client, setup, "bcam", "{project_path}/BCam/{roll}", asset_type="ocf")
-    preview = _preview(client, setup, lines=LINES, roll_name="A001")
-    assert preview["ready"] is False
-    [needed] = preview["folders_needed"]
-    assert (needed["asset_type"], sorted(needed["path_templates"])) == ("ocf", ["bcam", "ocf"])
-
-
-def test_as_is_needs_tags_but_no_values(client: TestClient, setup: Setup) -> None:
-    override_ocf(client, setup, "{project_path}/01_ORIGINALS/{camera}/{session}/{roll}")
-    preview = _preview(client, setup, lines=LINES, layout="as_is", as_is_folder="Drives/One")
-    assert (preview["ready"], preview["untagged"]) == (False, ["DCIM", "SOUND"])
-    preview = _preview(
-        client, setup, lines=LINES, layout="as_is", as_is_folder="Drives/One", tags=TAGS
-    )
-    assert preview["ready"] is True
-    assert preview["missing_variables"] == []
-    targets = {f["target_folder"] for f in preview["folders"] if f["action"] == "copy"}
-    assert targets == {"Drives/One"}
 
 
 def test_preview_of_a_registering_offload(client: TestClient, setup: Setup) -> None:
@@ -158,11 +137,12 @@ def commit_after_patch(client: TestClient, setup: Setup, uuid: str) -> int:
 
 
 def test_preview_reports_conflicts(client: TestClient, setup: Setup) -> None:
-    register(client, setup, layout="as_is", roll_name="ONE", volume_uuid="V1", tags=TAGS)
-    preview = _preview(client, setup, lines=LINES, layout="as_is", roll_name="TWO", tags=TAGS)
+    override_ocf(client, setup, "{project_path}/Drives")
+    register(client, setup, roll_name="ONE", volume_uuid="V1")
+    preview = _preview(client, setup, lines=LINES, roll_name="TWO")
     assert preview["ready"] is False
-    assert "SOUND/T001.WAV" in preview["conflicts"]
-    reoffload = _preview(client, setup, lines=LINES, layout="as_is", roll_name="ONE", tags=TAGS)
+    assert "Drives/SOUND/T001.WAV" in preview["conflicts"]
+    reoffload = _preview(client, setup, lines=LINES, roll_name="ONE")
     assert reoffload["conflicts"] == [], "a roll's own files are replaced, not a conflict"
 
 

@@ -1,0 +1,60 @@
+{# The match → tag and match → path tables. Rows are plain data, saved or just typed. #}
+{% macro choice(name, label, options, chosen, blank) %}
+<select name="{{ name }}" aria-label="{{ label }}">
+  <option value="">{{ blank }}</option>
+  {% for value, title in options.items() %}<option value="{{ value }}"{% if chosen == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+  {% if chosen and chosen not in options %}<option value="{{ chosen }}" selected>{{ chosen }} (can't be used here)</option>{% endif %}
+</select>
+{% endmacro %}
+
+{% macro match_head() %}<th>Path on the source</th><th>Camera format</th><th>Role</th><th>Has the tag</th>{% endmacro %}
+
+{% macro match_cells(prefix, match, choices, roles) %}
+<td><input name="{{ prefix }}-match-path" value="{{ match.path or '' }}" aria-label="path on the source"></td>
+<td>{{ choice(prefix ~ "-match-card_format", "camera format", choices.formats, match.card_format, "any") }}</td>
+<td>{{ choice(prefix ~ "-match-role", "role", roles, match.role, "any") }}</td>
+<td>{{ choice(prefix ~ "-match-asset_type", "has the tag", choices.tags, match.asset_type, "any") }}</td>
+{% endmacro %}
+
+{% macro number_cell(prefix, i) %}<td><input type="number" step="any" name="{{ prefix }}-order" value="{{ i + 1 }}" aria-label="number"></td>{% endmacro %}
+
+{% macro tag_table(rows, choices, roles, outcomes) %}
+<div class="scroll">
+<table>
+  <thead><tr><th>#</th>{{ match_head() }}<th>→ Tag</th></tr></thead>
+  <tbody>
+  {% for i in range(rows | length + choices.spare_rows) %}
+  {% set row = rows[i] or {"match": {}} %}
+  {% set prefix = "tag-" ~ i %}
+  <tr>
+    {{ number_cell(prefix, i) }}
+    {{ match_cells(prefix, row.match, choices, roles) }}
+    <td>{{ choice(prefix ~ "-tag", "tag to give", outcomes, choices.not_copied if row.skip else row.asset_type, "Choose") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro copy_table(rows, choices, roles, outcomes) %}
+<div class="scroll">
+<table>
+  <thead><tr><th>#</th>{{ match_head() }}<th>→ Path</th><th>Folders</th></tr></thead>
+  <tbody>
+  {% for i in range(rows | length + choices.spare_rows) %}
+  {% set row = rows[i] or {"match": {}} %}
+  {% set prefix = "copy-" ~ i %}
+  <tr>
+    {{ number_cell(prefix, i) }}
+    {{ match_cells(prefix, row.match, choices, roles) }}
+    <td>{{ choice(prefix ~ "-to", "path", outcomes, choices.not_copied if row.in_place else row.path_template, "Choose") }}</td>
+    <td><select name="{{ prefix }}-keep" aria-label="folders to keep">
+      {% for value, title in choices.keep.items() %}<option value="{{ value }}"{% if row.keep == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+    </select></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}

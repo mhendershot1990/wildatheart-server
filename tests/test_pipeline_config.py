@@ -35,18 +35,28 @@ SMALL = {
             "key": "graphics",
             "label": "Graphics",
             "type": "copy",
-            "asset_type": "graphics",
             "folder": "{project_path}/{program.category}/GRAPHICS",
         }
     ],
-    "offload_templates": [
+    "workflows": [
         {
             "key": "old_drive",
             "label": "Old drive",
-            "layout": "sort",
-            "rules": [{"match_role": "still", "action": "copy", "asset_type": "graphics"}],
+            "steps": [
+                {
+                    "type": "tag",
+                    "rows": [{"match": {"role": "still"}, "asset_type": "graphics"}],
+                },
+                {
+                    "type": "copy",
+                    "rows": [{"match": {"asset_type": "graphics"}, "path_template": "graphics"}],
+                },
+            ],
         }
     ],
+    "settings": {
+        "automatic_tags": [{"match": {"card_format": "red"}, "asset_type": "ocf"}],
+    },
 }
 
 
@@ -73,7 +83,8 @@ def test_import_is_idempotent_and_dry_run_changes_nothing() -> None:
     planned = _import(SMALL, dry_run=True)
     assert "create asset_type graphics" in planned
     assert "create project_field_option program.CAP" in planned
-    assert "create offload_template old_drive" in planned
+    assert "create workflow old_drive" in planned
+    assert "update app_setting automatic_tags: 1 rows" in planned
     assert _exported() == before, "a dry run rolls back"
     assert _import(SMALL) == planned, "the dry run reported exactly what happened"
     assert _import(SMALL) == []
@@ -91,11 +102,11 @@ def test_updates_restores_and_archive_missing() -> None:
         "update path_template graphics: folder '{project_path}/{program.category}/GRAPHICS' → "
         "'{project_path}/GFX'",
     ]
-    lean = {**changed, "asset_types": [], "offload_templates": []}
+    lean = {**changed, "asset_types": [], "workflows": []}
     assert _import(lean) == [], "leaving things out archives nothing by default"
     archived = _import(lean, archive=True)
     assert "archive asset_type graphics" in archived
-    assert "archive offload_template old_drive" in archived
+    assert "archive workflow old_drive" in archived
     assert "archive path_template ocf" in archived
     kept = {"asset_type ocf", "storage_root primary", "path_template project_root"}
     assert not {f"archive {name}" for name in kept} & set(archived)

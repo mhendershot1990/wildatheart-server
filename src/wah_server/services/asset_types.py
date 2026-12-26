@@ -9,6 +9,7 @@ from wah_server.errors import AppError
 from wah_server.models import AssetType
 from wah_server.schemas.assets import AssetTypeCreate, AssetTypeUpdate
 from wah_server.services import audit
+from wah_server.services.app_settings import AUTOMATIC_TAGS, get_setting
 from wah_server.services.common import ensure_version, get_by_uuid
 
 AUDITED_FIELDS = ["key", "label", "description", "is_system", "archived_at"]
@@ -69,12 +70,23 @@ def archive_asset_type(
         return asset_type
     ensure_version(asset_type, expected_version)
     _ensure_editable(asset_type)
+    _ensure_not_automatic(db, asset_type)
     before = audit.snapshot(asset_type, AUDITED_FIELDS)
     asset_type.archived_at = utcnow()
     db.flush()
     change = audit.diff(before, audit.snapshot(asset_type, AUDITED_FIELDS))
     audit.record(db, actor, "asset_type.archive", asset_type, change)
     return asset_type
+
+
+def _ensure_not_automatic(db: Session, asset_type: AssetType) -> None:
+    rows = get_setting(db, AUTOMATIC_TAGS) or []
+    if any(row["asset_type"] == asset_type.key for row in rows):
+        raise AppError(
+            409,
+            "asset_type_in_use",
+            f"The automatic tags still give '{asset_type.key}'. Change that list first.",
+        )
 
 
 def _ensure_editable(asset_type: AssetType) -> None:

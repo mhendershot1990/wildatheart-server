@@ -99,7 +99,6 @@ def test_add_a_folder_made_with_every_project(admin: TestClient) -> None:
         "key": "docs",
         "label": "Documents",
         "type": "folder",
-        "asset_type": "",
         "folder": "{project_path}/02_OTHER ASSETS/DOCUMENTS",
         "storage_root": "primary",
         "create_on_project_start": "1",
