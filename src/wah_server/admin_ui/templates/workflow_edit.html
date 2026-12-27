@@ -12,7 +12,7 @@
   <input type="hidden" name="version" value="{{ values.version }}">
   <div class="grid">
     <label>Label <input name="label" value="{{ values.label }}" required></label>
-    <label>Destinations selected at the start <input name="destinations" value="{{ values.destinations }}" placeholder="NAS, SHUTTLE_01"></label>
+    <label>Destinations selected at the start <input name="destinations" value="{{ values.destinations }}" placeholder="Locations, SHUTTLE_01"></label>
     <label>Verification
       <select name="verify_mode">
         {% for mode, title in verify_modes.items() %}<option value="{{ mode }}"{% if values.verify_mode == mode %} selected{% endif %}>{{ title }}</option>{% endfor %}

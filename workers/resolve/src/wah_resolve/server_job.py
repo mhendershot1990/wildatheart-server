@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import posixpath
+from collections.abc import Sequence
 from typing import Any
 
 from wah_resolve.spec import Job, Json, SpecError, parse_job
@@ -64,7 +65,7 @@ def project_ref(ref: Json) -> Json:
     }
 
 
-def clip_path(files: list[str | None]) -> str:
+def clip_path(files: Sequence[str | None]) -> str:
     """One file's absolute path; an image sequence (many files in one folder) is its folder,
     which Resolve imports as one clip."""
     if not files:

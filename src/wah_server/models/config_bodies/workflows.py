@@ -121,7 +121,10 @@ def resolve_part(steps: Sequence[Step]) -> list[ResolveStep]:
 Steps = Annotated[list[Step], Field(max_length=20), AfterValidator(_in_order)]
 Destinations = Annotated[
     list[Label],
-    Field(max_length=8, description="Labels the launcher selects at the start, e.g. NAS."),
+    Field(
+        max_length=8,
+        description="What the launcher selects at the start: `Locations`, or a drive by its name.",
+    ),
 ]
 
 
