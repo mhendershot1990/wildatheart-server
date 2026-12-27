@@ -39,7 +39,7 @@ def start_offload(db: Session, principal: Principal, data: OffloadStart) -> Offl
     _apply_request(offload, data)
     db.flush()
     _assign(db, offload, data)
-    jobs = add_requested(db, offload, data.jobs)
+    jobs = add_requested(db, principal, offload, data.jobs)
     recompute_offload(offload)
     after = {
         "roll": offload.name,

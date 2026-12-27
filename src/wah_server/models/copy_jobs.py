@@ -11,6 +11,7 @@ from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
 from wah_server.db.types import str_enum
 from wah_server.models.config_kinds import PathTemplate, Workflow
 from wah_server.models.enums import DestinationState, OffloadStatus, VerifyMode
+from wah_server.models.resolve_enums import ResolvePart
 
 if TYPE_CHECKING:
     from wah_server.models.offloads import Offload
@@ -41,6 +42,11 @@ class CopyJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     status: Mapped[OffloadStatus] = mapped_column(
         str_enum(OffloadStatus), default=OffloadStatus.REGISTERING, index=True
     )
+    # A Full workflow's Resolve part: how to send it, for whom, and how far it is. Null: none.
+    resolve_options: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    resolve_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    resolve_part: Mapped[ResolvePart | None] = mapped_column(str_enum(ResolvePart), index=True)
+    resolve_error: Mapped[str | None] = mapped_column(String(1000))
     planned_file_count: Mapped[int] = mapped_column(default=0)
     planned_bytes: Mapped[int] = mapped_column(default=0)
     copyd_job_id: Mapped[str | None] = mapped_column(String(64))

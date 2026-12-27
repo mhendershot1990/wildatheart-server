@@ -24,7 +24,7 @@ from wah_server.models.config_bodies.resolve_steps import (
     ResolveStep,
     SyncAudioStep,
 )
-from wah_server.schemas.resolve_jobs import JobSend
+from wah_server.schemas.resolve_jobs import JobSend, JobSetup
 from wah_server.services import audit
 from wah_server.services.common import get_by_uuid
 from wah_server.services.path_templates import effective_path_template
@@ -61,7 +61,7 @@ def send_jobs(
         earlier = _earlier_jobs(db, principal, request_key, request_hash)
         if earlier:
             return earlier, False
-    plan = _plan(db, principal, data)
+    plan = plan_send(db, principal, data)
     jobs = _day_jobs(db, plan, _picked(db, plan, data))
     for position, job in enumerate(jobs, start=next_position(db)):
         job.queue_position = position
@@ -75,7 +75,8 @@ def send_jobs(
     return jobs, True
 
 
-def _plan(db: Session, principal: Principal, data: JobSend) -> Plan:
+def plan_send(db: Session, principal: Principal, data: JobSetup) -> Plan:
+    """What the jobs will share; refuses a send that can't work whatever the clips are."""
     project = get_by_uuid(db, Project, data.project)
     ensure_active(project)
     workflow = resolve_workflow(db, project, data.workflow) if data.workflow else None

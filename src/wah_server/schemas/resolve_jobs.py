@@ -20,6 +20,7 @@ from wah_server.models.resolve_enums import (
 from wah_server.schemas.users import Strict
 
 UUID = r"^[0-9a-f-]{36}$"
+MAX_CLIPS = 5000
 
 
 class TargetIn(Strict):
@@ -32,18 +33,9 @@ class TargetIn(Strict):
     )
 
 
-class JobSend(Strict):
-    """Clips and/or whole rolls, and what to do with them; one job is created per shoot day."""
+class SendOptions(Strict):
+    """Where Resolve jobs run, in which Resolve project and with which audio."""
 
-    project: str = Field(pattern=UUID)
-    workflow: str | None = Field(default=None, pattern=UUID, description="Null: by hand.")
-    steps: StepsByHand | None = Field(
-        default=None,
-        description="Steps picked by hand, or changed for this run; they replace the workflow's. "
-        "`open_project` and `import` are added if left out.",
-    )
-    clips: list[str] = Field(default_factory=list, max_length=5000)
-    rolls: list[str] = Field(default_factory=list, max_length=200)
     target: TargetIn = Field(default_factory=TargetIn)
     resolve_project: str | None = Field(
         default=None, pattern=KEY, description="Resolve project key; default the main one."
@@ -56,6 +48,25 @@ class JobSend(Strict):
         max_length=100,
         description="With `primary`: a recorder's camera label (else its roll name).",
     )
+
+
+class JobSetup(SendOptions):
+    """Everything about a send but its clips."""
+
+    project: str = Field(pattern=UUID)
+    workflow: str | None = Field(default=None, pattern=UUID, description="Null: by hand.")
+    steps: StepsByHand | None = Field(
+        default=None,
+        description="Steps picked by hand, or changed for this run; they replace the workflow's. "
+        "`open_project` and `import` are added if left out.",
+    )
+
+
+class JobSend(JobSetup):
+    """Clips and/or whole rolls, and what to do with them; one job is created per shoot day."""
+
+    clips: list[str] = Field(default_factory=list, max_length=MAX_CLIPS)
+    rolls: list[str] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="after")
     def _something_to_send(self) -> JobSend:
@@ -152,6 +163,17 @@ class JobDetail(JobOut):
         description="The project folder on the calling workstation; null if not mounted."
     )
     items: list[JobItemOut]
+
+
+class WaitingOut(BaseModel):
+    """The Resolve part of a Full workflow, until its own copy is verified."""
+
+    copy_job_uuid: str
+    offload_uuid: str
+    roll: str
+    project_uuid: str
+    project_code: str
+    workflow_label: str
 
 
 class SendResult(BaseModel):

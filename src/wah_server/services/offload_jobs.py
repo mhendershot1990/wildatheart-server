@@ -21,7 +21,7 @@ def add_jobs(db: Session, principal: Principal, uuid: str, data: JobsAdded) -> C
     ensure_active(offload.project)
     source = waiting_files(db, offload)
     apply_choices(offload, data)
-    jobs = add_requested(db, offload, data.jobs)
+    jobs = add_requested(db, principal, offload, data.jobs)
     done = register_plan(db, principal, offload, jobs, source)
     after = {
         "copy_jobs": [job.label for job in jobs],
