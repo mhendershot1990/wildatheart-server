@@ -27,6 +27,7 @@ from wah_server.schemas.resolve_jobs import (
     WaitingOut,
 )
 from wah_server.services import audit, event_feed
+from wah_server.services.common import get_by_uuid
 from wah_server.services.job_files import in_job
 from wah_server.services.resolve_send import plan_send, send_jobs
 
@@ -67,6 +68,20 @@ def send_part(db: Session, job: CopyJob) -> None:
         change = audit.Change(after={"error": job.resolve_error})
         audit.record(db, SENDER, "copy_job.resolve_not_sent", job, change)
     event_feed.offload_changed(job.offload)
+
+
+def change_part(db: Session, principal: Principal, uuid: str, *, send: bool) -> CopyJob:
+    """Send a refused part again, now for the caller, or drop a part that wasn't sent."""
+    job = get_by_uuid(db, CopyJob, uuid)
+    if not job.is_current or job.resolve_part not in {ResolvePart.WAITING, ResolvePart.NOT_SENT}:
+        raise AppError(409, "no_resolve_part", "Nothing of this copy still has to go to Resolve.")
+    job.resolve_part = ResolvePart.WAITING if send else None
+    job.resolve_user_id = principal.actor.user_id
+    job.resolve_error = None
+    change = audit.Change(after={"send": send})
+    audit.record(db, principal.actor, "copy_job.resolve", job, change)
+    event_feed.offload_changed(job.offload)
+    return job
 
 
 def list_waiting(db: Session) -> list[WaitingOut]:
