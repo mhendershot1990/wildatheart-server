@@ -176,6 +176,10 @@ class WaitingOut(BaseModel):
     workflow_label: str
 
 
+class PartChange(Strict):
+    send: bool = Field(description="Send it (again) once the copy is verified, or drop it.")
+
+
 class SendResult(BaseModel):
     jobs: list[JobOut] = Field(description="One job per shoot day.")
 

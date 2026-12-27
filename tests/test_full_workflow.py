@@ -106,6 +106,12 @@ def test_a_refused_send_leaves_the_copy_good(client: TestClient, setup: Setup) -
     [job] = copyd.state()["jobs"]
     assert (job["status"], job["resolve_part"]) == ("completed", "not_sent")
     assert "archived" in job["resolve_error"]
+    part = f"/api/v1/copy-jobs/{job['uuid']}/resolve"
+    again = client.post(part, json={"send": True}, headers=setup.assistant).json()
+    assert (again["resolve_part"], again["resolve_error"]) == ("waiting", None)
+    dropped = client.post(part, json={"send": False}, headers=setup.assistant).json()
+    assert dropped["resolve_part"] is None
+    assert client.post(part, json={"send": True}, headers=setup.assistant).status_code == 409
 
 
 def test_canceling_the_copy_drops_the_resolve_part(client: TestClient, setup: Setup) -> None:
