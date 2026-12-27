@@ -9,8 +9,15 @@ from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.models import ResolveJob, ResolveJobStatus
 from wah_server.schemas.common import Page
-from wah_server.schemas.resolve_jobs import JobDetail, JobMove, JobOut, JobSend, SendResult
-from wah_server.services import resolve_jobs, resolve_queue, resolve_send
+from wah_server.schemas.resolve_jobs import (
+    JobDetail,
+    JobMove,
+    JobOut,
+    JobSend,
+    SendResult,
+    WaitingOut,
+)
+from wah_server.services import copy_job_resolve, resolve_jobs, resolve_queue, resolve_send
 from wah_server.services.common import PageRequest, get_by_uuid
 from wah_server.services.resolve_job_view import job_detail, job_out
 from wah_server.services.resolve_jobs import JobFilters
@@ -53,6 +60,13 @@ def list_queue(_: Reader, workstation: str | None = None) -> list[JobOut]:
     """Unfinished jobs in the order they run; with `workstation`, those it may run."""
     with transaction(write=False) as db:
         return [job_out(db, job) for job in resolve_queue.list_queue(db, workstation)]
+
+
+@router.get("/resolve-jobs/waiting", response_model=list[WaitingOut])
+def list_waiting(_: Reader) -> list[WaitingOut]:
+    """Full workflows whose Resolve part waits for its own copy to be verified."""
+    with transaction(write=False) as db:
+        return copy_job_resolve.list_waiting(db)
 
 
 @router.get("/resolve-jobs/{uuid}", response_model=JobDetail)

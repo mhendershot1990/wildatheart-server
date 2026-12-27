@@ -56,6 +56,14 @@ class WorkerKind(StrEnum):
     HEADED = "headed"
 
 
+class ResolvePart(StrEnum):
+    """The Resolve part of a Full workflow's copy job."""
+
+    WAITING = "waiting"  # for the copy to be verified
+    SENT = "sent"
+    NOT_SENT = "not_sent"  # refused when its turn came; `resolve_error` says why
+
+
 class ResolveJobStatus(StrEnum):
     """dev-docs/02 Resolve job lifecycle."""
 

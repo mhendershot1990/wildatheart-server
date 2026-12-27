@@ -16,9 +16,11 @@ from wah_server.models import (
     Offload,
     OffloadStatus,
     PlanState,
+    ResolvePart,
     Severity,
 )
 from wah_server.services.assets import expire_reservations
+from wah_server.services.copy_job_resolve import send_part
 from wah_server.services.copy_job_status import transition
 from wah_server.services.issues import IssueSpec, raise_issue
 from wah_server.services.job_files import in_job
@@ -29,7 +31,8 @@ NOT_STARTED_AFTER = timedelta(minutes=2)
 METADATA_AFTER = timedelta(minutes=30)
 MIN_STALL = timedelta(minutes=10)
 ASSUMED_BYTES_PER_SECOND = 100_000_000
-FINISHED = {OffloadStatus.COMPLETED, OffloadStatus.COMPLETED_WITH_WARNINGS, OffloadStatus.FAILED}
+COPIED = {OffloadStatus.COMPLETED, OffloadStatus.COMPLETED_WITH_WARNINGS}
+FINISHED = COPIED | {OffloadStatus.FAILED}
 
 BUSY = {
     OffloadStatus.COPYING,
@@ -41,7 +44,7 @@ BUSY = {
 
 def run_watchdog(db: Session, now: datetime | None = None) -> dict[str, int]:
     """One pass: not started, stalled, missing clip metadata, stale path reservations,
-    expired Resolve job leases."""
+    expired Resolve job leases, and the Resolve part of copies that are done."""
     now = now or utcnow()
     return {
         "not_started": _not_started(db, now),
@@ -49,6 +52,7 @@ def run_watchdog(db: Session, now: datetime | None = None) -> dict[str, int]:
         "metadata_failed": _metadata_missing(db, now),
         "reservations_expired": expire_reservations(db),
         "resolve_leases_expired": sweep_leases(db, now),
+        "resolve_parts_done": _send_parts(db, now),
     }
 
 
@@ -120,6 +124,19 @@ def _metadata_missing(db: Session, now: datetime) -> int:
             raise_issue(db, job, IssueSpec(IssueKind.METADATA_FAILED, Severity.WARNING, message))
             count += 1
     return count
+
+
+def _send_parts(db: Session, now: datetime) -> int:
+    """Send what waited for its copy, once the clips' timecode is in or is overdue."""
+    waiting = [j for j in _current_jobs(db, COPIED) if j.resolve_part is ResolvePart.WAITING]
+    ready = [
+        job
+        for job in waiting
+        if (job.last_event_at or now) < now - METADATA_AFTER or not _has_pending_clips(db, job)
+    ]
+    for job in ready:
+        send_part(db, job)
+    return len(ready)
 
 
 def _has_pending_clips(db: Session, job: CopyJob) -> bool:

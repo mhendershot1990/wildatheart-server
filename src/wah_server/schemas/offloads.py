@@ -15,8 +15,10 @@ from wah_server.models.enums import (
     PlanState,
     VerifyMode,
 )
+from wah_server.models.resolve_enums import ResolvePart
 from wah_server.schemas.common import NotNull
 from wah_server.schemas.projects import RelativePath
+from wah_server.schemas.resolve_jobs import SendOptions
 from wah_server.schemas.rolls import ROLL_NAME
 from wah_server.schemas.tags import FileTag, Tags
 from wah_server.schemas.users import Strict
@@ -87,6 +89,11 @@ class CopyJobRequest(Strict):
     )
     extra_checksums: list[ExtraChecksum] | None = Field(
         default=None, description="Made as well as xxh64. Default: the workflow's."
+    )
+    resolve: SendOptions | None = Field(
+        default=None,
+        description="A Full workflow: send its clips to Resolve once this copy is verified. "
+        "Null: only copy.",
     )
 
 
@@ -206,6 +213,8 @@ class CopyJobOut(BaseModel):
     planned_bytes: int
     copyd_job_id: str | None
     to_locations: bool
+    resolve_part: ResolvePart | None = Field(description="Null: nothing goes to Resolve.")
+    resolve_error: str | None = Field(description="Why the Resolve part wasn't sent.")
     started_at: dt.datetime | None
     completed_at: dt.datetime | None
     destinations: list[DestinationOut] = Field(description="The locations are added at the commit.")

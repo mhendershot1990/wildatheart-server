@@ -70,6 +70,7 @@ def stop(db: Session, offload: Offload, jobs: list[CopyJob]) -> bool:
     db.flush()
     withdrawn = offload.status is OffloadStatus.CANCELED and withdraw(db, offload)
     for job in stopped:
+        job.resolve_part = None
         auto_clear(db, job, ENDED)
         if not withdrawn:
             _release_files(db, job)

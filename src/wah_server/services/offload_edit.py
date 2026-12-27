@@ -52,7 +52,7 @@ def update_offload(db: Session, principal: Principal, uuid: str, data: OffloadUp
         rolls.update_roll(db, principal.actor, offload.uuid, RollUpdate(**roll_changes), None)
     if data.jobs is not None:
         drop_jobs(db, offload)
-        add_requested(db, offload, data.jobs)
+        add_requested(db, principal, offload, data.jobs)
     apply_choices(offload, data)
     ensure_usable(db, offload.project, read_tags(offload), read_copy_rows(offload))
     db.flush()

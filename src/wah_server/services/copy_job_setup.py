@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from wah_server.auth.principal import Principal
 from wah_server.errors import AppError
 from wah_server.models import (
     CopyJob,
@@ -14,18 +15,23 @@ from wah_server.models import (
 )
 from wah_server.models.enums import ExtraChecksum
 from wah_server.schemas.offloads import CopyJobRequest, DestinationRequest
+from wah_server.services.copy_job_resolve import ask_resolve
 from wah_server.services.path_templates import effective_path_template, ensure_offloadable
 from wah_server.services.plan_model import Plan, PlannedFile
 from wah_server.services.workflows import offload_workflow
 from wah_server.services.workstation_mounts import require_mount
 
 
-def add_requested(db: Session, offload: Offload, requests: list[CopyJobRequest]) -> list[CopyJob]:
+def add_requested(
+    db: Session, principal: Principal, offload: Offload, requests: list[CopyJobRequest]
+) -> list[CopyJob]:
     """One new copy job per request, in the current attempt."""
     jobs: list[CopyJob] = []
     for request in requests:
         jobs.append(_job(db, offload, request))
         db.add(jobs[-1])
+        if request.resolve is not None:
+            ask_resolve(db, principal, jobs[-1], request.resolve)
     db.flush()
     return jobs
 
