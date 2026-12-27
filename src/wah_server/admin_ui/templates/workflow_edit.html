@@ -6,7 +6,7 @@
 <p><a href="/admin/workflows">← Workflows</a></p>
 <h1>{{ workflow.label }}</h1>
 <p class="hint">Key <code>{{ workflow.key }}</code> · {{ kinds[workflow.kind] }} · for {{ workflow.project.code if workflow.project else "every project" }}{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
-<p class="hint">Optional: everything here can also be chosen by hand each time. The kind follows from the steps: Tag and Copy make it Ingest, Resolve steps make it Resolve, both make it Full. For now the Resolve steps of a Full workflow are started separately, once the clips are copied.</p>
+<p class="hint">Optional: everything here can also be chosen by hand each time. The kind follows from the steps: Tag and Copy make it Ingest, Resolve steps make it Resolve, both make it Full. The Resolve steps of a Full workflow start by themselves once its own copy is verified.</p>
 <form method="post" action="/admin/workflows/{{ workflow.uuid }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
