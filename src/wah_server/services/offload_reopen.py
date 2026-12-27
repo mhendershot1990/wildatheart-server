@@ -21,6 +21,7 @@ from wah_server.services.attempt_undo import put_files_back
 from wah_server.services.copy_job_setup import drop_jobs
 from wah_server.services.copy_job_status import SETTLED, recompute_offload
 from wah_server.services.issues import auto_clear
+from wah_server.services.job_files import forget_planned
 from wah_server.services.staged_manifest import discard_manifest
 
 S = OffloadStatus
@@ -63,6 +64,7 @@ def reopen(db: Session, offload: Offload, station: Workstation, *, confirmed: bo
         for job in offload.jobs:
             if job.status not in SETTLED:
                 job.status = S.CANCELED
+                forget_planned(db, job)
         offload.attempt += 1
         offload.committed_at = None
         auto_clear(db, offload, CLEARED)
@@ -80,6 +82,7 @@ def withdraw(db: Session, offload: Offload) -> bool:
     auto_clear(db, offload, CLEARED)
     put_files_back(db, offload, kept["attempt"])
     for job in jobs:
+        forget_planned(db, job)
         job.attempt = WITHDRAWN
         job.status = S.CANCELED
     for name in KEPT:

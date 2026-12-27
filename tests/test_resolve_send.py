@@ -122,7 +122,7 @@ def test_timecode_flags(studio: Studio) -> None:
     }
     item = next(i for i in detail["items"] if i["clip_name"] == "A001C001")
     assert item["bin"] == "01_ORIGINALS/A001"
-    assert item["files"] == ["01_ORIGINALS/A001/A001C001.mov"]
+    assert item["files"] == ["/Volumes/WAH/Projects/CAP-1/01_ORIGINALS/A001/A001C001.mov"]
     assert detail["project_folder"] == "/Volumes/WAH/Projects/CAP-1"
     assert detail["resolve_project"]["project_name"] == "CAP-1_Grace"
 

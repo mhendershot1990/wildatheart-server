@@ -25,17 +25,17 @@ from wah_server.schemas.tags import FileTag
 from wah_server.services import audit
 from wah_server.services.clip_grouping import group_files
 from wah_server.services.copy_job_plan import page_count
-from wah_server.services.copy_job_setup import give_files
+from wah_server.services.copy_job_setup import add_locations, give_files
 from wah_server.services.copy_job_status import transition
 from wah_server.services.copy_plan import build_plan
 from wah_server.services.file_status import recompute_assets
 from wah_server.services.file_types import load_file_types
 from wah_server.services.media_writer import write_plan
 from wah_server.services.offload_status import recompute_card
+from wah_server.services.plan_conflicts import refuse_conflicts
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_model import PlanInputs
 from wah_server.services.plan_requirements import refuse_incomplete
-from wah_server.services.plan_summary import refuse_conflicts
 from wah_server.services.plan_tags import ensure_known_paths, ensure_usable, stored
 from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import (
@@ -93,8 +93,9 @@ def register_plan(
         grouping = grouping.only(source.waiting)
     plan = build_plan(db, offload.project, inputs, grouping)
     refuse_incomplete(db, offload.project, plan)
-    refuse_conflicts(db, offload.project_id, offload.id, plan)
+    refuse_conflicts(db, offload.project, offload.id, plan)
     takes = give_files(jobs, plan, {path: line.size_bytes for path, line in manifest.items()})
+    add_locations(db, offload, jobs, plan)
     by_state = write_plan(db, offload, plan, manifest, takes)
     # A file nobody took this time is as safe as its earlier copies made it.
     restore_verified(db, offload, AssetFile.copy_status == CopyStatus.WAITING, secured_only=True)
@@ -125,7 +126,13 @@ def offload_inputs(offload: Offload, jobs: list[CopyJob], user: str) -> PlanInpu
         copy_rows=read_copy_rows(offload),
         excluded=frozenset(offload.excluded_paths),
         tags=read_tags(offload),
+        drive_paths={job.workflow_uuid: _drive_paths(job) for job in jobs},
     )
+
+
+def _drive_paths(job: CopyJob) -> tuple[str, ...]:
+    picked = [d.path_template_key for d in job.destinations if d.path_template_key]
+    return tuple(dict.fromkeys(picked))
 
 
 def apply_choices(offload: Offload, data: OffloadUpdate | JobsAdded) -> None:

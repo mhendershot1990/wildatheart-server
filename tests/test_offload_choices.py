@@ -59,8 +59,7 @@ def test_a_drive_keeps_its_shape_in_the_project_folder(client: TestClient, setup
     offload = register(client, setup, DRIVE, **BY_HAND, volume_name="Drive One!")["offload"]
     assert (offload["jobs"][0]["label"], offload["roll_name"]) == ("By hand", "Drive_One")
     plan = plan_lines(client, setup, offload["uuid"])
-    clip = plan["Interviews/Ana/clip01.mov"]
-    assert (clip["target"], clip["target_folder"]) == ("Interviews/Ana/clip01.mov", "")
+    assert plan["Interviews/Ana/clip01.mov"]["target"] == "Interviews/Ana/clip01.mov"
     assert plan[".DS_Store"]["action"] == "skip", "two drives' .DS_Store would collide"
 
 
@@ -88,7 +87,7 @@ def test_another_rolls_files_are_never_overwritten(client: TestClient, setup: Se
     assert clash.status_code == 409
     error = clash.json()["error"]
     assert error["code"] == "plan_target_conflict"
-    assert "Broll/clip02.mp4" in error["details"]["paths"]
+    assert "NAS/Projects/WAH-7/Broll/clip02.mp4" in error["details"]["paths"]
     url = f"/api/v1/offloads/{offload['uuid']}"
     elsewhere = {"copy_rows": [copy_row("ocf", "archive")]}
     assert client.patch(url, json=elsewhere, headers=setup.assistant).status_code == 200
@@ -129,7 +128,7 @@ def test_patch_fills_values_before_commit(client: TestClient, setup: Setup) -> N
     committed = commit(client, setup, offload["uuid"], RED_CARD)
     assert committed.status_code == 200, committed.text
     plan = plan_lines(client, setup, offload["uuid"])
-    assert plan["SOUND/T001.WAV"]["target_folder"] == "01_ORIGINALS/VIDEO/03/B007"
+    assert plan["SOUND/T001.WAV"]["target"] == "01_ORIGINALS/VIDEO/03/B007/SOUND/T001.WAV"
     late = client.patch(url, json={"roll_name": "B008"}, headers=setup.assistant)
     assert late.json()["error"]["code"] == "offload_already_committed"
 
@@ -148,7 +147,7 @@ def test_patch_choices_and_roll_rules(client: TestClient, setup: Setup) -> None:
     }
     patched = client.patch(url, json=body, headers=setup.assistant).json()
     assert ([j["workflow"] for j in patched["jobs"]], patched["exclude"]) == ([None], ["Docs"])
-    assert patched["copy_rows"][0]["path_template"] == "whole"
+    assert patched["copy_rows"][0]["path_templates"] == ["whole"]
     assert commit(client, setup, offload["uuid"], DRIVE).status_code == 200
 
     reoffload = start_and_upload(client, setup, RED_CARD, reoffload=True)

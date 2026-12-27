@@ -1,15 +1,19 @@
 """Serving a copy job's plan, for the launcher to hand to wah-copyd (dev-docs/03 §3)."""
 
 import math
+from collections import defaultdict
+from itertools import batched
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import AssetFile, CopyJob, Offload, PlanAction, PlanState
+from wah_server.models import AssetFile, CopyJob, Offload, PlanAction
 from wah_server.schemas.offloads import PAGE_LINES, PlanLine, PlanPage
 from wah_server.services.common import get_by_uuid
-from wah_server.services.plan_summary import ACTIONS
+from wah_server.services.copy_destinations import newest_tries
+
+CHUNK = 500  # SQLite caps the number of bound parameters
 
 
 def plan_page(db: Session, uuid: str, page: int) -> PlanPage:
@@ -25,7 +29,9 @@ def plan_page(db: Session, uuid: str, page: int) -> PlanPage:
         .offset((page - 1) * PAGE_LINES)
         .limit(PAGE_LINES)
     )
-    lines = [_plan_line(job, media) for media in rows]
+    files = list(rows)
+    targets = _targets(db, job, [media.id for media in files])
+    lines = [_plan_line(job, media, targets.get(media.id, {})) for media in files]
     return PlanPage(page=page, pages=page_count(db, job.offload), lines=lines)
 
 
@@ -39,24 +45,31 @@ def _listed(offload: Offload) -> ColumnElement[bool]:
     return (AssetFile.offload_id == offload.id) & (AssetFile.attempt == offload.attempt)
 
 
-def _plan_line(job: CopyJob, media: AssetFile) -> PlanLine:
-    path = media.card_relative_path or ""
-    if media.copy_job_id != job.id:
-        return PlanLine(
-            path=path,
-            clip=None,
-            action=PlanAction.SKIP,
-            asset_type=media.asset_type_key,
-            target_folder=None,
-            target=None,
-        )
-    target = media.relative_path
-    keeps_path = target is not None and f"/{target}".endswith(f"/{path}")
+def _targets(db: Session, job: CopyJob, file_ids: list[int]) -> dict[int, dict[str, str]]:
+    """Where each card file goes: its path under each destination root."""
+    targets: dict[int, dict[str, str]] = defaultdict(dict)
+    for destination in newest_tries(job):
+        root = destination.absolute_destination_path
+        for chunk in batched(file_ids, CHUNK, strict=False):
+            rows = db.execute(
+                select(AssetFile.source_file_id, AssetFile.path).where(
+                    AssetFile.offload_destination_id == destination.id,
+                    AssetFile.source_file_id.in_(chunk),
+                )
+            )
+            for file_id, path in rows:
+                targets[file_id or 0][root] = destination.target_of(path or "")
+    return targets
+
+
+def _plan_line(job: CopyJob, media: AssetFile, targets: dict[str, str]) -> PlanLine:
+    action = PlanAction.COPY if targets else PlanAction.SKIP
+    if media.copy_job_id == job.id:
+        action = PlanAction.IN_PLACE
     return PlanLine(
-        path=path,
+        path=media.card_relative_path or "",
         clip=None,
-        action=ACTIONS[media.plan_state or PlanState.NOT_PLANNED],
+        action=action,
         asset_type=media.asset_type_key,
-        target_folder=target[: -len(path) - 1] if target is not None and keeps_path else None,
-        target=target,
+        targets=targets,
     )

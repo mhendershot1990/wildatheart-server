@@ -24,7 +24,8 @@ from wah_server.models import (
 )
 from wah_server.services.attempt_undo import REMEMBERED
 from wah_server.services.card_assets import apply_decision, assets_by_name, put_clip, put_loose
-from wah_server.services.plan_model import TAKEN, Plan, PlannedFile
+from wah_server.services.plan_model import Plan, PlannedFile
+from wah_server.services.planned_copies import add_planned_copies
 from wah_server.services.staged_manifest import ManifestLine
 from wah_server.services.verified_copies import follow_sources, forget_copies, update_files
 
@@ -80,6 +81,7 @@ def write_plan(
         loose.asset_type = plan.loose[0].asset_type
         rows += [_file_row(offload, manifest[f.path], f, loose.id, takes) for f in plan.loose]
     _upsert_files(db, offload, rows)
+    add_planned_copies(db, offload, plan, takes)
     return Counter(row["plan_state"] for row in rows)
 
 
@@ -92,20 +94,19 @@ def _file_row(
 ) -> dict[str, Any]:
     name = line.path.rsplit("/", 1)[-1]
     decision = file.decision
+    in_place = decision.state is PlanState.IN_PLACE
     return {
         "project_id": offload.project_id,
         "offload_id": offload.id,
         "attempt": offload.attempt,
         "asset_id": asset_id,
         "card_relative_path": line.path,
-        "relative_path": file.target,
         "filename": name,
         "extension": name.rsplit(".", 1)[-1].lower() if "." in name else "",
         "role": file.role,
         "asset_type_id": file.asset_type.id if file.asset_type else None,
         "plan_state": decision.state,
-        "copy_job_id": takes[decision.workflow].id if decision.state in TAKEN else None,
-        "path_template_id": decision.path_template.id if decision.path_template else None,
+        "copy_job_id": takes[decision.takes[0].workflow].id if in_place else None,
         "size_bytes": line.size_bytes,
         "source_mtime": line.mtime,
         "copy_status": COPY_STATUS[decision.state],
@@ -122,8 +123,6 @@ def _upsert_files(db: Session, offload: Offload, rows: list[dict[str, Any]]) -> 
     ]
     if reused:
         forget_copies(db, [r["_id"] for r in reused if r.pop("_changed")])
-        # Clear the old places first: two files may be swapping theirs.
-        update_files(db, [{"_id": r["_id"], "relative_path": None} for r in reused])
         update_files(db, reused)
         follow_sources(db, offload)
     for batch in _batches(fresh):

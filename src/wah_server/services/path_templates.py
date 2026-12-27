@@ -17,7 +17,6 @@ from wah_server.services.project_variables import allowed_names
 from wah_server.services.storage_roots import get_active_root
 from wah_server.templates import check_known, template_fields
 
-IN_PROJECT = "{project_path}"  # a folder starting with this is in the project folder
 AUDITED_FIELDS = [
     "project_uuid",
     "key",
@@ -46,21 +45,16 @@ def effective_path_templates(
     return [p for _, p in sorted(by_key.items()) if kind in {None, p.type}]
 
 
-def ensure_offloadable(path_template: PathTemplate, project: Project) -> None:
-    """422 unless it copies into the project folder: for now an offload uses one location."""
-    if (
-        path_template.type is PathType.COPY
-        and path_template.storage_root_key == project.storage_root_key
-        and path_template.folder.split("/")[0] == IN_PROJECT
-    ):
-        return
-    raise AppError(
-        422,
-        "path_not_offloadable",
-        f"Files can't be copied through path template '{path_template.key}': it needs type "
-        "copy, the project's location and a folder starting with {project_path}.",
-        {"path_template": path_template.key},
-    )
+def ensure_offloadable(path_template: PathTemplate) -> None:
+    """422 unless its type is `copy`."""
+    if path_template.type is not PathType.COPY:
+        raise AppError(
+            422,
+            "path_not_offloadable",
+            f"Files can't be copied through path template '{path_template.key}': its type is "
+            f"{path_template.type}, not copy.",
+            {"path_template": path_template.key},
+        )
 
 
 def effective_path_template(db: Session, project: Project, key: str) -> PathTemplate:

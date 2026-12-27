@@ -209,10 +209,10 @@ workflows:
       - type: copy
         rows:
           - match: {asset_type: ocf}
-            path_template: ocf
+            path_templates: [ocf]
             keep: all
           - match: {asset_type: audio_original}
-            path_template: audio_original
+            path_templates: [audio_original]
             keep: all
   - key: old_project_drive
     label: Old project drive
@@ -226,14 +226,14 @@ workflows:
       - type: copy
         rows:
           - match: {asset_type: ocf}
-            path_template: ocf
+            path_templates: [ocf]
             keep: together
           # The folders below Graphics and Documents are kept.
           - match: {asset_type: graphics, path: "**/Graphics/**"}
-            path_template: graphics
+            path_templates: [graphics]
             keep: all
           - match: {asset_type: documents, path: "**/Documents/**"}
-            path_template: documents
+            path_templates: [documents]
             keep: all
 
   # For clips already offloaded: select the day's cards, sound too, and run it in Resolve.

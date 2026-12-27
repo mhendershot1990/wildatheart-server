@@ -32,8 +32,8 @@ def to_spec(detail: Json, presets: dict[str, Json] | None = None) -> Job:
             "session": detail["session"],
             "date": detail.get("day_date") or dt.date.today().isoformat(),
             "resolve_project": project_ref(detail["resolve_project"]),
-            "clips": [_video(root, i) for i in items if i["role"] == "video"],
-            "audio_clips": [_audio(root, i, sync) for i in items if i["role"] == "audio"],
+            "clips": [_video(i) for i in items if i["role"] == "video"],
+            "audio_clips": [_audio(i, sync) for i in items if i["role"] == "audio"],
             "audio_sources": detail.get("audio_sources") or "all",
             "primary_recorder": detail.get("primary_recorder"),
             "steps": [worker_step(s, names, detail["items"]) for s in detail["steps"]],
@@ -64,12 +64,14 @@ def project_ref(ref: Json) -> Json:
     }
 
 
-def clip_path(root: str, files: list[str]) -> str:
+def clip_path(files: list[str | None]) -> str:
     """One file's absolute path; an image sequence (many files in one folder) is its folder,
     which Resolve imports as one clip."""
     if not files:
         raise SpecError("a job item has no essence files")
-    paths = [posixpath.join(root, f) for f in files]
+    paths = [path for path in files if path]
+    if len(paths) < len(files):
+        raise SpecError("this workstation doesn't mount the location of a clip's files")
     if len(paths) == 1:
         return paths[0]
     folders = {posixpath.dirname(p) for p in paths}
@@ -78,10 +80,10 @@ def clip_path(root: str, files: list[str]) -> str:
     return folders.pop()
 
 
-def _common(root: str, item: Json) -> Json:
+def _common(item: Json) -> Json:
     return {
         "id": item["uuid"],
-        "path": clip_path(root, item["files"]),
+        "path": clip_path(item["files"]),
         "folder": item["bin"],
         "timecode": item.get("start_tc"),
         "fps": item.get("fps"),
@@ -89,16 +91,16 @@ def _common(root: str, item: Json) -> Json:
     }
 
 
-def _video(root: str, item: Json) -> Json:
+def _video(item: Json) -> Json:
     camera = item.get("camera") or item["roll"]
-    return {**_common(root, item), "camera": camera, "roll": item["roll"]}
+    return {**_common(item), "camera": camera, "roll": item["roll"]}
 
 
-def _audio(root: str, item: Json, sync: int | None) -> Json:
+def _audio(item: Json, sync: int | None) -> Json:
     """Without a sync step, all audio goes on the timeline."""
     recorder = item.get("recorder") or item.get("camera") or item["roll"]
     used = sync is None or sync in item["steps"]
-    return {**_common(root, item), "recorder": recorder, "sync": used}
+    return {**_common(item), "recorder": recorder, "sync": used}
 
 
 def worker_step(step: Json, names: Json, items: list[Json]) -> Json:

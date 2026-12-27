@@ -6,6 +6,8 @@ sets it, so a camera set on `Footage/CamB` doesn't undo the asset type set on `F
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
+from typing import cast
 
 from sqlalchemy.orm import Session
 
@@ -32,6 +34,10 @@ class Covering:
         value = self.details.get(name)
         return value if isinstance(value, str) else None
 
+    def many(self, name: str) -> list[str]:
+        value = self.details.get(name)
+        return cast(list[str], value) if isinstance(value, list) else []
+
 
 UNTAGGED = Covering({})
 
@@ -52,7 +58,7 @@ class TagLookup:
         ordered = sorted(found, key=lambda p: (len(p), p))
         for path in ordered:
             details |= self.tags[path]
-            if {"path_template", "keep"} & self.tags[path].keys():
+            if {"path_templates", "keep"} & self.tags[path].keys():
                 keep_from = path
         return Covering(details, ordered[-1], keep_from)
 
@@ -85,6 +91,9 @@ def ensure_usable(
         DAYS.in_project(db, project, uuid)
     for uuid in {t.camera_uuid for t in tags.values()}:
         CAMERAS.in_project(db, project, uuid)
-    picked = {t.path_template for t in tags.values()} | {r.path_template for r in copy_rows}
-    for key in sorted(filter(None, picked)):
-        ensure_offloadable(effective_path_template(db, project, key), project)
+    picked = [
+        *(t.path_templates or [] for t in tags.values()),
+        *(r.path_templates for r in copy_rows),
+    ]
+    for key in sorted(set(chain.from_iterable(picked))):
+        ensure_offloadable(effective_path_template(db, project, key))

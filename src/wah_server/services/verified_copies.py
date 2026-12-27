@@ -4,34 +4,29 @@ A copy is a row of its own in asset_files that points at its card file. A new at
 makes one look lost: a file it didn't get to is as safe as its earlier copies made it.
 """
 
-from collections import defaultdict
-from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import ColumnElement, bindparam, delete, func, select, update
+from sqlalchemy import ColumnElement, String, bindparam, cast, delete, func, select, update
 from sqlalchemy.orm import Session, aliased
 
-from wah_server.models import AssetFile, CopyStatus, Offload, OffloadDestination, PlanState
+from wah_server.models import AssetFile, CopyStatus, Offload, PlanState
 
 CHUNK = 500  # SQLite caps the number of bound parameters
 BATCH = 1000
 
 
-@dataclass
-class _Safe:
-    places: set[str] = field(default_factory=set)
-    target: str = ""
+def _drive_or_location(copy: type[AssetFile]) -> ColumnElement[str]:
+    """What the copy is on. A shuttle drive is the first part of its path: `shuttle:<volume>`."""
+    drive = func.substr(copy.path, 1, func.instr(copy.path + "/", "/") - 1)
+    return func.coalesce(cast(copy.storage_root_id, String), drive)
 
 
 def copy_counts(db: Session, file_ids: list[int]) -> dict[int, int]:
-    """Distinct places holding a copy that matches the source, per card file. The same folder
-    under two labels is one place."""
+    """How many locations and drives hold a copy that matches the source, per card file. Two
+    copies on the same one count once: they can be lost together."""
     source = aliased(AssetFile)
     stmt = (
-        select(
-            AssetFile.source_file_id, func.count(func.distinct(OffloadDestination.destination_path))
-        )
-        .join(OffloadDestination, AssetFile.offload_destination_id == OffloadDestination.id)
+        select(AssetFile.source_file_id, func.count(_drive_or_location(AssetFile).distinct()))
         .join(source, AssetFile.source_file_id == source.id)
         .where(AssetFile.checksum == source.checksum)
         .group_by(AssetFile.source_file_id)
@@ -47,27 +42,21 @@ def copy_counts(db: Session, file_ids: list[int]) -> dict[int, int]:
 def restore_verified(
     db: Session, offload: Offload, which: ColumnElement[bool], *, secured_only: bool = False
 ) -> None:
-    """Give these card files back the verified copies (and place) they already had."""
+    """Give these card files back the verified copies they already had."""
     needed = offload.project.required_copies
     safe = _already_safe(db, offload, which)
-    if secured_only:
-        safe = {file_id: found for file_id, found in safe.items() if len(found.places) >= needed}
-    if not safe:
-        return
-    places = free_places(db, offload.project_id, {i: found.target for i, found in safe.items()})
     rows = [
         {
             "_id": file_id,
-            "relative_path": places.get(file_id),
             "plan_state": PlanState.PLANNED,
-            "copy_status": CopyStatus.SECURED if len(found.places) >= needed else CopyStatus.COPIED,
+            "copy_status": CopyStatus.SECURED if count >= needed else CopyStatus.COPIED,
         }
-        for file_id, found in safe.items()
+        for file_id, count in safe.items()
+        if count >= needed or not secured_only
     ]
-    # Clear the paths first: two files may be swapping places.
-    update_files(db, [{"_id": row["_id"], "relative_path": None} for row in rows])
-    update_files(db, rows)
-    db.expire_all()
+    if rows:
+        update_files(db, rows)
+        db.expire_all()
 
 
 def forget_copies(db: Session, file_ids: list[int]) -> None:
@@ -89,41 +78,16 @@ def follow_sources(db: Session, offload: Offload) -> None:
     )
 
 
-def _already_safe(db: Session, offload: Offload, which: ColumnElement[bool]) -> dict[int, _Safe]:
+def _already_safe(db: Session, offload: Offload, which: ColumnElement[bool]) -> dict[int, int]:
+    """How many locations and drives hold a good copy, for those of these files that have one."""
     copy = aliased(AssetFile)
     rows = db.execute(
-        select(AssetFile.id, copy.path, OffloadDestination)
+        select(AssetFile.id, func.count(_drive_or_location(copy).distinct()))
         .join(copy, copy.source_file_id == AssetFile.id)
-        .join(OffloadDestination, copy.offload_destination_id == OffloadDestination.id)
-        .where(
-            AssetFile.offload_id == offload.id,
-            which,
-            copy.checksum == AssetFile.checksum,
-        )
-        .order_by(copy.id)
+        .where(AssetFile.offload_id == offload.id, which, copy.checksum == AssetFile.checksum)
+        .group_by(AssetFile.id)
     )
-    safe: dict[int, _Safe] = defaultdict(_Safe)
-    for file_id, path, destination in rows:
-        safe[file_id].places.add(destination.destination_path)
-        safe[file_id].target = (path or "").removeprefix(f"{destination.destination_path}/")
-    return safe
-
-
-def free_places(db: Session, project_id: int, wanted: dict[int, str]) -> dict[int, str]:
-    """Where each file goes back to, unless another file has been given its place since."""
-    owner = {target: file_id for file_id, target in wanted.items()}
-    targets = list(owner)
-    for start in range(0, len(targets), CHUNK):
-        rows = db.execute(
-            select(AssetFile.id, AssetFile.relative_path).where(
-                AssetFile.project_id == project_id,
-                AssetFile.relative_path.in_(targets[start : start + CHUNK]),
-            )
-        )
-        for file_id, path in rows:
-            if path and file_id not in wanted:
-                del owner[path]
-    return {file_id: target for target, file_id in owner.items()}
+    return {file_id: count for file_id, count in rows}
 
 
 def update_files(db: Session, rows: list[dict[str, Any]]) -> None:

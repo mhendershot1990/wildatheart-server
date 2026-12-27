@@ -60,15 +60,14 @@ class FolderResolver:
         self.values = {**project_values(db, project), "date": today()}
         if user is not None:
             self.values["user"] = user
-        self.project = project
         self.cache: dict[tuple[object, ...], str | set[str]] = {}
         self.missing: dict[str, Missing] = {}
 
     def resolve(self, path_template: PathTemplate, shot: ShotWith, where: str | None) -> str | None:
-        """The folder in the project folder, or None if a value is missing (noted for `where`)."""
+        """The folder on its location, or None if a value is missing (noted for `where`)."""
         key = (path_template.id, *shot.key)
         if key not in self.cache:
-            ensure_offloadable(path_template, self.project)
+            ensure_offloadable(path_template)
             self.cache[key] = self._fill(path_template, {**self.values, **shot.values()})
         found = self.cache[key]
         if isinstance(found, str):
@@ -90,7 +89,6 @@ class FolderResolver:
             return missing
         try:
             check_used(values, used)
-            whole = normalize_relative_path(fill(path_template.folder, values))
-            return self.project.relative(path_template.storage_root_key, whole)
+            return normalize_relative_path(fill(path_template.folder, values))
         except UnsafePathError as error:
             raise AppError(422, "invalid_template", str(error)) from error

@@ -8,13 +8,14 @@ from wah_server.models import (
     Offload,
     OffloadDestination,
     PlanState,
+    StorageRoot,
     VerifyMode,
     Workflow,
-    Workstation,
 )
 from wah_server.models.enums import ExtraChecksum
 from wah_server.schemas.offloads import CopyJobRequest, DestinationRequest
-from wah_server.services.plan_model import TAKEN, Plan, PlannedFile
+from wah_server.services.path_templates import effective_path_template, ensure_offloadable
+from wah_server.services.plan_model import Plan, PlannedFile
 from wah_server.services.workflows import offload_workflow
 from wah_server.services.workstation_mounts import require_mount
 
@@ -42,8 +43,8 @@ def give_files(jobs: list[CopyJob], plan: Plan, sizes: dict[str, int]) -> dict[s
     by_workflow = {job.workflow_uuid: job for job in jobs}
     taken: dict[str | None, list[PlannedFile]] = {}
     for file in plan.files():
-        if file.decision.state in TAKEN:
-            taken.setdefault(file.decision.workflow, []).append(file)
+        for take in file.decision.takes:
+            taken.setdefault(take.workflow, []).append(file)
     empty = [job.label for uuid, job in by_workflow.items() if uuid not in taken]
     if empty:
         raise AppError(
@@ -76,7 +77,8 @@ def _job(db: Session, offload: Offload, request: CopyJobRequest) -> CopyJob:
         workflow=workflow,
         verify_mode=request.verify_mode or mode,
         extra_checksums=_checksums(workflow, request),
-        destinations=_destinations(db, offload, request.destinations),
+        to_locations=any(d.kind == "locations" for d in request.destinations),
+        destinations=[_drive(db, offload, d) for d in request.destinations if d.kind == "shuttle"],
     )
 
 
@@ -86,33 +88,41 @@ def _checksums(workflow: Workflow | None, request: CopyJobRequest) -> list[Extra
     return list(workflow.extra_checksums) if workflow else []
 
 
-def _destinations(
-    db: Session, offload: Offload, requests: list[DestinationRequest]
-) -> list[OffloadDestination]:
-    nas_mount = ""
-    if any(r.kind == "nas" for r in requests):
-        station = db.get_one(Workstation, offload.workstation_id)
-        nas_mount = require_mount(db, station.id, offload.project.storage_root)
-    return [_destination(offload, nas_mount, request) for request in requests]
-
-
-def _destination(
-    offload: Offload, nas_mount: str, request: DestinationRequest
-) -> OffloadDestination:
-    """NAS: the project folder on its storage root. Shuttle: `<volume>/<project code>`."""
-    project = offload.project
-    storage_root_id = None
-    if request.kind == "nas":
-        storage_root_id = project.storage_root_id
-        relative = project.root_path
-        absolute = f"{nas_mount.rstrip('/')}/{project.root_path}"
-    else:
-        volume = (request.volume_path or "").rstrip("/")
-        relative = f"shuttle:{volume.rsplit('/', 1)[-1]}/{project.code}"
-        absolute = f"{volume}/{project.code}"
+def _drive(db: Session, offload: Offload, request: DestinationRequest) -> OffloadDestination:
+    """A shuttle drive; everything on it starts at its top."""
+    volume = (request.volume_path or "").rstrip("/")
+    own = None
+    if request.path_template is not None:
+        own = effective_path_template(db, offload.project, request.path_template)
+        ensure_offloadable(own)
     return OffloadDestination(
-        storage_root_id=storage_root_id,
-        label=request.label,
-        destination_path=relative,
-        absolute_destination_path=absolute,
+        label=request.label or "",
+        destination_path=f"shuttle:{volume.rsplit('/', 1)[-1]}",
+        absolute_destination_path=volume,
+        path_template=own,
+    )
+
+
+def add_locations(db: Session, offload: Offload, jobs: list[CopyJob], plan: Plan) -> None:
+    """Give each job that copies to locations a destination for every one its files go to."""
+    used: dict[str | None, dict[int, StorageRoot]] = {}
+    for take in (take for file in plan.files() for take in file.decision.takes):
+        roots = [place.path_template.storage_root for place in take.places]
+        used.setdefault(take.workflow, {}).update({root.id: root for root in roots})
+    for job in (job for job in jobs if job.to_locations):
+        for root in used.get(job.workflow_uuid, {}).values():
+            job.destinations.append(_location(db, offload, job, root))
+    db.flush()
+
+
+def _location(db: Session, offload: Offload, job: CopyJob, root: StorageRoot) -> OffloadDestination:
+    """The whole location, as the offload's workstation sees it."""
+    if offload.workstation_id is None:
+        raise AppError(422, "workstation_required", "Send X-WAH-Workstation with offloads.")
+    taken = {destination.label for destination in job.destinations}
+    return OffloadDestination(
+        storage_root_id=root.id,
+        label=f"{root.label} ({root.key})" if root.label in taken else root.label,
+        destination_path="",
+        absolute_destination_path=require_mount(db, offload.workstation_id, root).rstrip("/"),
     )

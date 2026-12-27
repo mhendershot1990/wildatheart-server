@@ -60,9 +60,9 @@ def _edit(client: TestClient, setup: Setup, clip_name: str) -> None:
 def _members() -> dict[str, list[str]]:
     with transaction(write=False) as db:
         rows = db.execute(
-            select(Asset.name, AssetFile.card_relative_path).join(
-                AssetFile, AssetFile.asset_id == Asset.id
-            )
+            select(Asset.name, AssetFile.card_relative_path)
+            .join(AssetFile, AssetFile.asset_id == Asset.id)
+            .where(AssetFile.source_file_id.is_(None))
         ).all()
     members: dict[str, list[str]] = {}
     for name, path in rows:

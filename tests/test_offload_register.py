@@ -38,20 +38,23 @@ def test_a_camera_card_is_copied_whole(client: TestClient, setup: Setup) -> None
     assert committed["files_by_plan_state"] == {"planned": 5, "not_planned": 1}  # .DS_Store
     assert offload["status"] == "pending"
     assert offload["planned_file_count"] == 5
-    nas, shuttle = offload["jobs"][0]["destinations"]
-    assert nas["absolute_destination_path"] == "/Volumes/WAH-RAID/Projects/WAH-7"
-    assert shuttle["absolute_destination_path"] == "/Volumes/SHUTTLE1/WAH-7"
-    assert shuttle["destination_path"] == "shuttle:SHUTTLE1/WAH-7"
+    shuttle, nas = offload["jobs"][0]["destinations"]
+    assert (nas["label"], nas["absolute_destination_path"]) == ("NAS", "/Volumes/WAH-RAID")
+    assert shuttle["absolute_destination_path"] == "/Volumes/SHUTTLE1"
 
     plan = plan_lines(client, setup, offload["uuid"])
     r3d = plan["A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D"]
+    target = "Footage/D03/A/A001/A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D"
     assert r3d == {
         "path": "A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D",
         "clip": None,
         "action": "copy",
         "asset_type": "ocf",
-        "target_folder": "Footage/D03/A/A001",
-        "target": "Footage/D03/A/A001/A001_C001_0101XX.RDC/A001_C001_0101XX_001.R3D",
+        "targets": {
+            "/Volumes/WAH-RAID": f"Projects/WAH-7/{target}",
+            "/Volumes/SHUTTLE1": f"NAS/Projects/WAH-7/{target}",
+        },
+        "target": target,
     }
     roll = client.get(f"/api/v1/rolls/{offload['roll_uuid']}", headers=setup.producer).json()
     assert roll["card_format"] == "red"
@@ -70,7 +73,6 @@ def test_a_workflow_distributes_whole_clips(client: TestClient, setup: Setup) ->
     committed = register(client, setup)
     assert committed["files_by_plan_state"] == {"planned": 1, "not_planned": 5}
     plan = plan_lines(client, setup, committed["offload"]["uuid"])
-    assert plan["SOUND/T001.WAV"]["target_folder"] == "Audio/Podcast/D03"
     assert plan["SOUND/T001.WAV"]["target"] == "Audio/Podcast/D03/SOUND/T001.WAV"
     assert plan["DCIM/IMG_0001.JPG"]["target"] is None
     assert plan["SOUND/T001.WAV"]["asset_type"] == "podcast_audio"
@@ -82,7 +84,6 @@ def test_a_workflow_distributes_whole_clips(client: TestClient, setup: Setup) ->
             select(AssetFile).where(AssetFile.card_relative_path == "DCIM/IMG_0001.JPG")
         )
         assert jpg is not None and jpg.copy_status == "not_planned"
-        assert jpg.relative_path is None
 
 
 def test_manifest_pages_are_idempotent_and_checked(client: TestClient, setup: Setup) -> None:
@@ -133,7 +134,7 @@ def test_the_folder_can_name_who_offloads(client: TestClient, setup: Setup) -> N
     override_ocf(client, setup, "{project_path}/{user}/{roll}")
     offload = register(client, setup)["offload"]
     plan = plan_lines(client, setup, offload["uuid"])
-    assert plan["SOUND/T001.WAV"]["target_folder"] == "ash/A001"
+    assert plan["SOUND/T001.WAV"]["target"] == "ash/A001/SOUND/T001.WAV"
 
 
 def test_missing_camera_blocks_a_plan_that_needs_it(client: TestClient, setup: Setup) -> None:

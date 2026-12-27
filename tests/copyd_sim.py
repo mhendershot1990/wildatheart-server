@@ -91,20 +91,26 @@ class Copyd:
         planned = [p for p, line in plan.items() if line["action"] == "copy" and p not in skip]
         lines = [header]
         for path in [*planned, *extra]:
-            target = plan.get(path, {}).get("target") or f"Footage/{path}"
+            targets = plan.get(path, {}).get("targets", {})
             size = (size_of or {}).get(path, self._size(path))
-            lines.append(self._file_line(path, target, size, failed_labels))
+            lines.append(self._file_line(path, targets, size, failed_labels))
         lines.append({"summary": {"files": len(lines) - 1}})
         return lines
 
-    def _file_line(self, path: str, target: str, size: int, failed: tuple[str, ...]) -> dict:
+    def _file_line(
+        self, path: str, targets: dict[str, str], size: int, failed: tuple[str, ...]
+    ) -> dict:
         verified = {"state": "verified", "xxh64": digest(path)}
         if self.copy_job["copyd_options"]["verifyMode"] == "none":
             verified = {"state": "written"}
-        dests = {
-            self.ids[label]: {"state": "failed"} if label in failed else verified
-            for label in self.ids
-        }
+        dests = {}
+        for d in self.copy_job["destinations"]:
+            root = d["absolute_destination_path"]
+            if targets and root not in targets:
+                continue
+            result = {"state": "failed"} if d["label"] in failed else verified
+            target = targets.get(root, f"Footage/{path}")
+            dests[self.ids[d["label"]]] = {**result, "target": target}
         return {
             "path": path,
             "size": size,
@@ -112,7 +118,6 @@ class Copyd:
             "attempt": 0,
             "source": {"xxh64": digest(path)},
             "destinations": dests,
-            "target": target,
         }
 
     def upload_log(self, lines: list[dict], per_page: int = 3) -> list[str]:

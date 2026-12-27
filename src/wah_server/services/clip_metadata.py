@@ -24,6 +24,7 @@ from wah_server.schemas.clips import ClipUpdate, MetadataPage, MetadataResult
 from wah_server.services import audit, event_feed
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
+from wah_server.services.job_files import in_job
 from wah_server.services.upload_streams import PageRef, record_page, stream_for
 
 SCHEMA = "wah-metadata/1"
@@ -157,7 +158,7 @@ def _apply_frames(clip: Asset, sequence: object) -> None:
 def _finish(db: Session, job: CopyJob) -> None:
     """Clips with no record failed; one warning per copy job if anything couldn't be read."""
     planned = select(AssetFile.asset_id).where(
-        AssetFile.copy_job_id == job.id, AssetFile.plan_state != PlanState.NOT_PLANNED
+        in_job(job), AssetFile.plan_state != PlanState.NOT_PLANNED
     )
     clips = db.scalars(select(Asset).where(Asset.id.in_(planned), is_clip())).all()
     for clip in clips:

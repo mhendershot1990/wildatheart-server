@@ -1,49 +1,85 @@
 """Which folder an asset goes to, and how much of its source path it keeps (dev-docs/03)."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session
 
+from wah_server.errors import AppError
 from wah_server.models import Camera, KeepFolders, PathTemplate, Project, ProjectDay
 from wah_server.models.config_bodies.workflows import CopyRow
 from wah_server.services.path_templates import effective_path_template
 from wah_server.services.pick_lists import CAMERAS, DAYS
 from wah_server.services.plan_folders import FolderResolver, ShotWith
-from wah_server.services.plan_model import Decision, PlanInputs
+from wah_server.services.plan_model import Place, PlanInputs, Take
 from wah_server.services.plan_rows import kept_from
 from wah_server.services.plan_tags import Covering
+from wah_server.services.plan_takers import Taker
 from wah_server.services.roll_names import sanitize
+
+
+@dataclass(frozen=True)
+class OnSource:
+    """Where an asset is on the source."""
+
+    cover: Covering
+    box: str  # the folder that holds all of it
+    path: str  # its first file
 
 
 class Places:
     """Fills the folder of each picked path."""
 
-    def __init__(self, db: Session, project: Project, user: str | None) -> None:
+    def __init__(self, db: Session, project: Project, inputs: PlanInputs) -> None:
         self.db = db
         self.project = project
-        self.folders = FolderResolver(db, project, user)
+        self.drive_paths = inputs.drive_paths
+        self.folders = FolderResolver(db, project, inputs.user)
         self.path_templates: dict[str, PathTemplate] = {}
 
-    def placed(self, decision: Decision, cover: Covering, box: str, path: str) -> Decision:
-        """A tagged file's decision with its folder: the user's pick, else its copy row's."""
-        row, tag = decision.copy_row, decision.asset_type.key if decision.asset_type else ""
-        key = cover.text("path_template") or (row.path_template if row else None)
-        if key is None:
-            return decision
-        path_template = self._path_template(key)
-        shot = replace(decision.shot, asset_type=tag)
+    def take(self, taker: Taker, shot: ShotWith, asset: OnSource) -> Take:
+        """What the taker's job does with a tagged asset: it goes to the paths the user picked,
+        else to its copy row's."""
+        row = taker.copy_row
+        keys = asset.cover.many("path_templates") or (row.path_templates if row else [])
+        take = Take(taker.workflow, row)
+        if not keys or taker.asset_type is None:
+            return take
+        shot = replace(shot, asset_type=taker.asset_type)
+        places = [self._place(key, row, shot, asset) for key in keys]
+        _refuse_same_location(places)
+        drives = self.drive_paths.get(taker.workflow, ())
+        on_drives = [self._place(key, row, shot, asset) for key in drives]
         return replace(
-            decision,
-            path_template=path_template,
-            folder=self.folders.resolve(path_template, shot, cover.entry or box or None),
-            dropped=_dropped(cover, row, box, path),
+            take,
+            places=tuple(places),
+            drive_places=tuple(replace(place, on_drive=True) for place in on_drives),
         )
+
+    def _place(self, key: str, row: CopyRow | None, shot: ShotWith, asset: OnSource) -> Place:
+        path_template = self._path_template(key)
+        where = asset.cover.entry or asset.box or None
+        folder = self.folders.resolve(path_template, shot, where)
+        return Place(path_template, folder, _dropped(asset.cover, row, asset.box, asset.path))
 
     def _path_template(self, key: str) -> PathTemplate:
         if key not in self.path_templates:
             self.path_templates[key] = effective_path_template(self.db, self.project, key)
         return self.path_templates[key]
+
+
+def _refuse_same_location(places: Sequence[Place]) -> None:
+    """A job writes a file to a location once; wah-copyd can't do it twice."""
+    roots = [place.path_template.storage_root_key for place in places]
+    if len(set(roots)) < len(roots):
+        keys = [place.path_template.key for place in places]
+        raise AppError(
+            422,
+            "same_location_twice",
+            f"The paths {', '.join(keys)} are on the same location. One copy job writes a file to "
+            "a location once: use another workflow for the second path.",
+            {"path_templates": keys},
+        )
 
 
 @dataclass(frozen=True)
@@ -83,7 +119,7 @@ def kept_folders(cover: Covering, row: CopyRow | None) -> KeepFolders:
     picked = cover.text("keep")
     if picked is not None:
         return KeepFolders(picked)
-    if cover.text("path_template") or row is None:
+    if cover.many("path_templates") or row is None:
         return KeepFolders.ALL
     return row.keep
 

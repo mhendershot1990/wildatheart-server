@@ -195,7 +195,7 @@ def test_per_timeline_render_reports_its_output_on_the_step(
 
 def test_image_sequence_imports_once_then_is_reused(server: FakeServer, tmp_path: Path) -> None:
     folder = f"{ROOT}/01_ORIGINALS/VIDEO/03/A/A001/C003C002"
-    frames = [f"01_ORIGINALS/VIDEO/03/A/A001/C003C002/C003C002.{n:08}.exr" for n in range(3)]
+    frames = [f"{folder}/C003C002.{n:08}.exr" for n in range(3)]
     fake = build_fake(resolve_state())
     fake.rec.world.sequences[folder] = f"{folder}/C003C002.[00000000-00000002].exr"
     fake.rec.world.frames[folder] = 3

@@ -162,8 +162,9 @@ def is_clip() -> ColumnElement[bool]:
 class AssetFile(IdMixin, TimestampMixin, Base):
     """One file in one place: on the card, at a destination, or where a tool wrote it.
 
-    The card row holds the plan and the source checksum; each verified copy is a row of its
-    own that points back to it. A skipped file is just its card row.
+    The card row holds the source checksum and how safe the file is. Each copy is a row of its
+    own that points back to it, made when the copy is planned. A skipped file is just its card
+    row.
     """
 
     __tablename__ = "asset_files"
@@ -172,14 +173,15 @@ class AssetFile(IdMixin, TimestampMixin, Base):
         UniqueConstraint(
             "source_file_id", "offload_destination_id", name="uq_asset_files_source_destination"
         ),
-        # Two files may never be meant for the same place in a project.
+        # Two tool files may never be meant for the same place in a project.
         Index(
             "uq_asset_files_project_path",
             "project_id",
             "relative_path",
             unique=True,
-            sqlite_where=text("relative_path IS NOT NULL"),
+            sqlite_where=text("relative_path IS NOT NULL AND offload_id IS NULL"),
         ),
+        Index("ix_asset_files_place", "storage_root_id", "path"),
         Index("ix_asset_files_offload_status", "offload_id", "copy_status"),
     )
 
@@ -191,7 +193,7 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     filename: Mapped[str] = mapped_column(String(300))
     extension: Mapped[str] = mapped_column(String(32))
     role: Mapped[FileRole] = mapped_column(str_enum(FileRole))
-    # Where the file goes in the project folder (null: skipped, a copy, or written elsewhere).
+    # A tool's file in the project folder: its path there.
     relative_path: Mapped[str | None] = mapped_column(String(1000))
     size_bytes: Mapped[int | None]
     checksum_algo: Mapped[str | None] = mapped_column(String(16))
@@ -204,11 +206,13 @@ class AssetFile(IdMixin, TimestampMixin, Base):
     source_mtime: Mapped[str | None] = mapped_column(String(40))
     extra_checksums: Mapped[dict[str, str] | None] = mapped_column(JSON)
     plan_state: Mapped[PlanState | None] = mapped_column(str_enum(PlanState))
+    # A copy's own: expected, then copied.
     copy_status: Mapped[CopyStatus | None] = mapped_column(str_enum(CopyStatus))
+    # A planned copy: the path template that gave its place.
     path_template_id: Mapped[int | None] = mapped_column(
         ForeignKey("config.id", ondelete="RESTRICT")
     )
-    # The copy job that takes it (null: skipped, or waiting for one).
+    # The copy job that takes it in place. What a job copies is in its destinations' rows.
     copy_job_id: Mapped[int | None] = mapped_column(
         ForeignKey("copy_jobs.id", ondelete="SET NULL"), index=True
     )
@@ -221,7 +225,7 @@ class AssetFile(IdMixin, TimestampMixin, Base):
         ForeignKey("asset_files.id", ondelete="CASCADE")
     )
     offload_destination_id: Mapped[int | None] = mapped_column(
-        ForeignKey("offload_destinations.id", ondelete="RESTRICT")
+        ForeignKey("offload_destinations.id", ondelete="RESTRICT"), index=True
     )
     storage_root_id: Mapped[int | None] = mapped_column(
         ForeignKey("storage_roots.id", ondelete="RESTRICT")

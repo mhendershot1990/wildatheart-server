@@ -21,6 +21,7 @@ from wah_server.models import (
 from wah_server.services.assets import expire_reservations
 from wah_server.services.copy_job_status import transition
 from wah_server.services.issues import IssueSpec, raise_issue
+from wah_server.services.job_files import in_job
 from wah_server.services.offload_status import recompute_card
 from wah_server.services.resolve_sweeper import sweep_leases
 
@@ -123,7 +124,7 @@ def _metadata_missing(db: Session, now: datetime) -> int:
 
 def _has_pending_clips(db: Session, job: CopyJob) -> bool:
     planned_clips = select(AssetFile.asset_id).where(
-        AssetFile.copy_job_id == job.id, AssetFile.plan_state == PlanState.PLANNED
+        in_job(job), AssetFile.plan_state == PlanState.PLANNED
     )
     pending = select(Asset.id).where(
         Asset.id.in_(planned_clips), Asset.metadata_status == MetadataStatus.PENDING

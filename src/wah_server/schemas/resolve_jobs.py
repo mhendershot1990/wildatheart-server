@@ -77,9 +77,15 @@ class JobItemOut(BaseModel):
     start_tc: str | None
     fps: str | None
     duration_frames: int | None
-    bin: str = Field(description="Bin path: the clip's folder under the project folder.")
+    bin: str = Field(
+        description="Bin path: the clip's folder under the project folder, or "
+        "`<location>/<folder>` if it is stored elsewhere."
+    )
     steps: list[int] = Field(description="The sync and render steps that use it.")
-    files: list[str] = Field(description="Essence files, relative to the project folder.")
+    files: list[str | None] = Field(
+        description="Essence files on the calling workstation; null if their location isn't "
+        "mounted there."
+    )
     status: JobItemStatus
     progress: float | None
     flags: list[str]

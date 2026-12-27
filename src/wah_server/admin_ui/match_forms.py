@@ -65,12 +65,12 @@ def read_tag_rows(form: FormData, prefix: str) -> list[Row]:
 
 
 def read_copy_rows(form: FormData, prefix: str) -> list[Row]:
-    """The rows of a match → path table, or leave in place."""
+    """The rows of a match → paths table, or leave in place."""
     return [
         {
             "match": match,
             "keep": text(form, f"{name}-keep"),
-            **_outcome(text(form, f"{name}-to"), "path_template", "in_place"),
+            **_places([str(chosen) for chosen in form.getlist(f"{name}-to")]),
         }
         for name, match in _filled_rows(form, prefix)
     ]
@@ -96,6 +96,14 @@ def _outcome(chosen: str, field: str, instead: str) -> Row:
     if chosen == NOT_COPIED:
         return {instead: True}
     return {field: chosen} if chosen else {}
+
+
+def _places(chosen: list[str]) -> Row:
+    """Each path is on another location; leaving in place leaves out any path."""
+    if NOT_COPIED in chosen:
+        return {"in_place": True}
+    picked = [key for key in chosen if key]
+    return {"path_templates": picked} if picked else {}
 
 
 def _filled_rows(form: FormData, prefix: str) -> list[tuple[str, Row]]:

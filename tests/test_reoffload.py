@@ -25,7 +25,7 @@ from wah_server.db.types import utcnow
 from wah_server.models import Asset, AssetFile, Offload
 
 H = dict[str, str]
-NAS = [{"label": "NAS", "kind": "nas"}]
+NAS = [{"kind": "locations"}]
 NEW_CLIP = ("SOUND/T002.WAV", 700)
 
 

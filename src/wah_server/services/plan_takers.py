@@ -2,7 +2,8 @@
 
 A workflow takes it when its filter fits and one of its rows matches. What no workflow takes
 is the user's own job's, if they placed it by hand. Several takers are a clash that the user
-settles; the order of the workflows never does.
+settles, by picking one, or several that copy it to different places; the order of the
+workflows never does.
 """
 
 from collections.abc import Mapping, Sequence
@@ -53,10 +54,10 @@ class Takers:
             if self._fits(uuid, before)
             and (taker := self._taker(uuid, before, untaken, rows.get(uuid)))
         ]
-        if picked := cover.text("workflow"):
-            takers = [taker for taker in takers if taker.workflow == picked]
+        if picked := cover.many("workflows"):
+            takers = [taker for taker in takers if taker.workflow in picked]
         by_hand = first_row(self.copy_rows, before)
-        if not takers and (by_hand or cover.text("path_template")):
+        if not takers and (by_hand or cover.many("path_templates")):
             takers = [Taker(None, before.asset_type, untaken.source, copy_row=by_hand)]
         skip = next((row for row in rows.values() if row.skip), None)
         return Wanted(takers, untaken, skip)

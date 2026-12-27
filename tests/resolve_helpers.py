@@ -149,7 +149,10 @@ def add_clip(spec: ClipSpec) -> str:
         )
         db.add(clip)
         db.flush()
-        db.add(_essence(spec, clip))
+        on_card = _essence(spec, clip)
+        db.add(on_card)
+        db.flush()
+        db.add(_on_nas(spec, on_card))
         db.flush()
         return clip.uuid
 
@@ -163,7 +166,6 @@ def _essence(spec: ClipSpec, clip: Asset) -> AssetFile:
         attempt=1,
         asset_id=clip.id,
         card_relative_path=card_path,
-        relative_path=f"01_ORIGINALS/{spec.roll}/{card_path}",
         filename=card_path,
         extension=card_path.rpartition(".")[2],
         role=FileRole.AUDIO if audio else FileRole.ESSENCE,
@@ -171,4 +173,22 @@ def _essence(spec: ClipSpec, clip: Asset) -> AssetFile:
         plan_state=PlanState.PLANNED,
         size_bytes=1000,
         copy_status=spec.copy_status,
+    )
+
+
+def _on_nas(spec: ClipSpec, on_card: AssetFile) -> AssetFile:
+    """Its copy in the project folder; only planned while nothing was copied."""
+    is_there = spec.copy_status in {CopyStatus.COPIED, CopyStatus.SECURED}
+    return AssetFile(
+        project_id=on_card.project_id,
+        offload_id=on_card.offload_id,
+        asset_id=on_card.asset_id,
+        source_file_id=on_card.id,
+        filename=on_card.filename,
+        extension=on_card.extension,
+        role=on_card.role,
+        asset_type=on_card.asset_type,
+        storage_root_id=1,
+        path=f"Projects/CAP-1/01_ORIGINALS/{spec.roll}/{on_card.card_relative_path}",
+        copy_status=CopyStatus.COPIED if is_there else CopyStatus.EXPECTED,
     )

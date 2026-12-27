@@ -163,7 +163,7 @@ def test_a_card_being_offloaded_again_keeps_its_finished_attempt() -> None:
                 " WHERE card_relative_path = 'old.mov') WHERE id = 1"
             )
         )
-    command.upgrade(alembic_config(), AFTER)
+    command.upgrade(alembic_config(), "head")
     with transaction(write=False) as session:
         first, second = session.scalars(select(CopyJob).order_by(CopyJob.id))
         assert (first.status, first.copyd_job_id, first.planned_bytes) == ("completed", "JOB-1", 10)

@@ -49,7 +49,7 @@ SMALL = {
                 },
                 {
                     "type": "copy",
-                    "rows": [{"match": {"asset_type": "graphics"}, "path_template": "graphics"}],
+                    "rows": [{"match": {"asset_type": "graphics"}, "path_templates": ["graphics"]}],
                 },
             ],
         }

@@ -215,10 +215,10 @@ def test_offloads_fill_session_and_project_fields(client: TestClient, admin_head
 
     committed = register(client, setup)
     sound = plan_lines(client, setup, committed["offload"]["uuid"])["SOUND/T001.WAV"]
-    assert sound["target_folder"] == "02_PODCASTS/VIDEO/03/A", "no label: the day number"
+    assert sound["target"] == "02_PODCASTS/VIDEO/03/A/SOUND/T001.WAV", "no label: the day number"
 
     day_url = f"/api/v1/shoot-days/{setup.day['uuid']}"
     client.patch(day_url, json={"label": "Interview Ana"}, headers=producer)
     again = register(client, setup, reoffload=True)
     sound = plan_lines(client, setup, again["offload"]["uuid"])["SOUND/T001.WAV"]
-    assert sound["target_folder"] == "02_PODCASTS/VIDEO/Interview Ana/A"
+    assert sound["target"] == "02_PODCASTS/VIDEO/Interview Ana/A/SOUND/T001.WAV"

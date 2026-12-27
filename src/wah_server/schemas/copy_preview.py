@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from wah_server.models.config_bodies.workflows import CopyRows
+from wah_server.models.config_bodies.workflows import CopyRows, PathTemplateKeys
 from wah_server.models.enums import PlanAction, PlanSource, PlanState
 from wah_server.schemas.offloads import MAX_EXCLUDED, ManifestEntry
 from wah_server.schemas.projects import RelativePath
@@ -16,6 +16,15 @@ PREVIEW_LINES = 20_000
 Source = Literal["roll", "camera", "shoot_day", "lang", "project_field", "other"]
 
 
+class PreviewJob(Strict):
+    """A copy job as far as the plan needs it."""
+
+    workflow: str | None = Field(default=None, description="Null: the files placed by hand.")
+    drive_paths: PathTemplateKeys = Field(
+        default_factory=list, description="The path templates picked for its shuttle drives."
+    )
+
+
 class PlanPreviewRequest(Strict):
     """Either `lines` (a card's manifest, up to 20,000 files) or an `offload` whose manifest
     pages are uploaded; a registered one is previewed for the files no job has taken yet.
@@ -23,8 +32,10 @@ class PlanPreviewRequest(Strict):
 
     offload: str | None = None
     lines: list[ManifestEntry] | None = Field(default=None, max_length=PREVIEW_LINES)
-    workflows: list[str] | None = Field(
-        default=None, max_length=20, description="Replaces the offload's."
+    jobs: list[PreviewJob] | None = Field(
+        default=None,
+        max_length=20,
+        description="Replaces the offload's. Files placed by hand are planned either way.",
     )
     copy_rows: CopyRows | None = Field(default=None, description="Replaces the offload's.")
     roll_name: str | None = Field(default=None, pattern=ROLL_NAME)
@@ -61,7 +72,7 @@ class PlanTag(BaseModel):
     """What one tagged path covers (a longer tagged path inside it counts its own files)."""
 
     path: str
-    target_folders: list[str]
+    target_folders: list[str]  # `<location>/<folder>`
     file_count: int
     bytes: int
 
@@ -82,7 +93,8 @@ class Waiting(BaseModel):
 
 
 class Clash(BaseModel):
-    """Files several workflows want: set `workflow` on their tags to pick one."""
+    """Files several workflows want: set `workflows` on their tags to pick one, or several if
+    they copy to different places."""
 
     workflows: list[str]
     paths: list[str]
@@ -96,12 +108,17 @@ class Unplaced(BaseModel):
 
 
 class PlanFolder(BaseModel):
+    """Files that go to one folder. A file with several places counts in each."""
+
     action: PlanAction
     asset_type: str | None  # null: untagged
     path_template: str | None
     workflow: str | None  # null: by hand, or no job
     source: PlanSource | None  # what gave the asset type; null: untagged
-    target_folder: str | None  # null: not copied, or a value it needs is missing
+    location: str | None  # its label; null: not copied, or `on_drive`
+    on_drive: bool  # on the shuttle drives that have this path template
+    # From the top of the location or drive; null: not copied, or a value it needs is missing.
+    target_folder: str | None
     file_count: int
     bytes: int
 
@@ -121,5 +138,7 @@ class PlanPreview(BaseModel):
     clashes: list[Clash]
     unplaced: list[Unplaced]
     missing_variables: list[MissingVariable]
-    conflicts: list[str]  # targets another file of the plan or project has too (max 20)
+    conflicts: list[str]  # `<location>/<path>` that another file has too (max 20)
+    # Locations the calling workstation doesn't mount: a job that copies to them can't start.
+    unmounted: list[str]
     ready: bool  # some job has files, and only `waiting` is not empty

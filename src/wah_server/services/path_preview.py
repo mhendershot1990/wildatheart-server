@@ -13,7 +13,6 @@ from wah_server.errors import AppError
 from wah_server.models import PathType
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.services import storage_roots
-from wah_server.services.path_templates import IN_PROJECT
 from wah_server.services.path_tokens import field_samples, tool_tokens
 from wah_server.services.project_root import project_folder_template
 from wah_server.services.project_variables import allowed_names
@@ -68,7 +67,7 @@ def preview_path_template(draft: TemplateDraft, samples: Samples) -> Preview:
     _check_folder(draft, result)
     _check_file_name(draft, result)
     if draft.type == PathType.COPY:
-        _check_copies(draft, result)
+        _check_copies(result)
     return result
 
 
@@ -109,12 +108,8 @@ def _check_file_name(draft: TemplateDraft, out: Preview) -> None:
         )
 
 
-def _check_copies(draft: TemplateDraft, out: Preview) -> None:
+def _check_copies(out: Preview) -> None:
     """What would stop an offload that copies here."""
-    if draft.folder.split("/")[0] != IN_PROJECT:
-        out.warnings.append(
-            f"Offloads only copy into the project folder for now: start with {IN_PROJECT}/."
-        )
     unknown = sorted(out.used.keys() & tool_tokens())
     if unknown:
         listed = ", ".join(f"{{{n}}}" for n in unknown)

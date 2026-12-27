@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from wah_server.models.config_bodies.base import PATH_TEMPLATE_KEY
 from wah_server.models.config_bodies.workflows import CopyRow, CopyRows
 from wah_server.models.enums import (
     DestinationState,
@@ -26,17 +27,41 @@ AbsolutePath = Annotated[str, Field(min_length=1, max_length=1000, pattern=r"^/"
 
 
 class DestinationRequest(Strict):
-    label: str = Field(min_length=1, max_length=100)
-    kind: Literal["nas", "shuttle"]
+    """`locations`: each file goes to the locations of its paths. `shuttle`: a drive that gets
+    every file, in one folder per location or as its own path template says."""
+
+    kind: Literal["locations", "shuttle"]
+    label: str | None = Field(default=None, min_length=1, max_length=100)
+    path_template: str | None = Field(
+        default=None,
+        pattern=PATH_TEMPLATE_KEY,
+        description="Shuttle drives: a path template of type `copy`, from the top of the drive.",
+    )
     volume_path: AbsolutePath | None = Field(
         default=None, description="Shuttle drives: the mounted volume on this workstation."
     )
 
     @model_validator(mode="after")
-    def _shuttle_needs_a_volume(self) -> DestinationRequest:
-        if self.kind == "shuttle" and self.volume_path is None:
-            raise ValueError("a shuttle destination needs volume_path")
+    def _only_a_shuttle_has_details(self) -> DestinationRequest:
+        details = (self.label, self.volume_path)
+        if self.kind == "shuttle" and None in details:
+            raise ValueError("a shuttle destination needs label and volume_path")
+        if self.kind == "locations" and any((*details, self.path_template)):
+            raise ValueError("only a shuttle destination has details")
         return self
+
+
+def _each_once(destinations: list[DestinationRequest]) -> list[DestinationRequest]:
+    labels = {d.label for d in destinations}
+    volumes = {(d.volume_path or "").rstrip("/") for d in destinations}
+    if min(len(labels), len(volumes)) < len(destinations):
+        raise ValueError("a destination can be picked once")
+    return destinations
+
+
+DestinationRequests = Annotated[
+    list[DestinationRequest], Field(min_length=1, max_length=8), AfterValidator(_each_once)
+]
 
 
 Excluded = Annotated[
@@ -56,7 +81,7 @@ class CopyJobRequest(Strict):
     workflow: str | None = Field(
         default=None, description="A saved workflow. Null: the files placed by hand."
     )
-    destinations: list[DestinationRequest] = Field(min_length=1, max_length=8)
+    destinations: DestinationRequests
     verify_mode: VerifyMode | None = Field(
         default=None, description="Default: the workflow's, else verified_with_source."
     )
@@ -149,6 +174,9 @@ class DestinationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     label: str
+    path_template: str | None = Field(
+        validation_alias="path_template_key", description="A shuttle drive's own, if picked."
+    )
     destination_path: str
     absolute_destination_path: str
     attempt: int
@@ -177,9 +205,10 @@ class CopyJobOut(BaseModel):
     planned_file_count: int
     planned_bytes: int
     copyd_job_id: str | None
+    to_locations: bool
     started_at: dt.datetime | None
     completed_at: dt.datetime | None
-    destinations: list[DestinationOut]
+    destinations: list[DestinationOut] = Field(description="The locations are added at the commit.")
 
 
 class OffloadOut(BaseModel):
@@ -219,8 +248,9 @@ class PlanLine(BaseModel):
     clip: str | None
     action: PlanAction
     asset_type: str | None  # null only for skipped files
-    target_folder: str | None  # null if the source's folders aren't all kept below it
-    target: str | None  # the file's path under each destination root
+    # Destination root (absolute_destination_path) → the file's path under it. One it doesn't
+    # go to is left out.
+    targets: dict[str, str]
 
 
 class PlanPage(BaseModel):

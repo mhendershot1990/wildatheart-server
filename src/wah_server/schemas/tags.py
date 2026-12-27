@@ -4,7 +4,8 @@ from typing import Annotated
 
 from pydantic import Field, model_validator
 
-from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY
+from wah_server.models.config_bodies.base import KEY
+from wah_server.models.config_bodies.workflows import PathTemplateKeys
 from wah_server.models.enums import KeepFolders
 from wah_server.schemas.projects import RelativePath
 from wah_server.schemas.rolls import ROLL_NAME
@@ -23,10 +24,8 @@ class FileTag(Strict):
     )
     shoot_day_uuid: str | None = None
     camera_uuid: str | None = None
-    path_template: str | None = Field(
-        default=None,
-        pattern=PATH_TEMPLATE_KEY,
-        description="Path template of type `copy` to copy into. Beats every copy row.",
+    path_templates: PathTemplateKeys | None = Field(
+        default=None, min_length=1, description="Where to copy it. Beats every copy row."
     )
     keep: KeepFolders | None = Field(
         default=None,
@@ -35,9 +34,12 @@ class FileTag(Strict):
     )
     roll: str | None = Field(default=None, pattern=ROLL_NAME)
     lang: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$")
-
-    workflow: str | None = Field(
-        default=None, description="Which of the picked workflows takes it, when several want it."
+    workflows: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=20,
+        description="Which of the picked workflows take it, when several want it. Several can "
+        "if they give it the same tag and copy it to different places.",
     )
 
     @model_validator(mode="after")

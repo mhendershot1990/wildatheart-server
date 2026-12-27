@@ -15,7 +15,6 @@ from wah_server.db.engine import transaction
 from wah_server.db.migrate import alembic_config
 from wah_server.models import KeepFolders, PathTemplate, Project, Workflow
 from wah_server.schemas.pipeline import PipelineConfig
-from wah_server.schemas.tags import FileTag
 from wah_server.services.automatic_tags import load_automatic_tags
 from wah_server.services.pipeline_config.export import export_dict
 from wah_server.services.pipeline_config.importer import run_import
@@ -36,6 +35,7 @@ def _rule(action: str, asset_type: str | None = None, **more: Any) -> dict[str, 
     return {**rule, "keep_subfolders": False, **more}
 
 
+PRIMARY = "Primary storage/Projects/P1/"
 CARD_RULES = [
     _rule("copy", "documents", match_role="sidecar"),  # never matched anything
     _rule("skip", match_role="system"),
@@ -166,7 +166,11 @@ def test_a_workflow_does_what_its_template_did(
         files = check_pasted(db, workflow, project, expected).files
         saved = (workflow.destinations, workflow.verify_mode, workflow.extra_checksums)
     done = {
-        f.path: (f.asset_type, f.target or ("no path" if f.action == "copy" else f.action))
+        f.path: (
+            f.asset_type,
+            " ".join(f.targets).removeprefix(PRIMARY)
+            or ("no path" if f.action == "copy" else f.action),
+        )
         for f in files
     }
     assert done == expected
@@ -195,13 +199,12 @@ def test_offloads_keep_their_picks(template_ids: dict[str, int]) -> None:
         workflow_id, *saved = db.execute(query).one()
     copy_rows, picked, before = (json.loads(value) for value in saved)
     assert (workflow_id, copy_rows) == (template_ids["sort"], [])
-    tags = {path: FileTag.model_validate(tag) for path, tag in picked.items()}
-    assert [(t.path_template, t.keep) for t in tags.values()] == [
+    assert [(tag.get("path_template"), tag["keep"]) for tag in picked.values()] == [
         ("logos", KeepFolders.TOGETHER),
         (None, KeepFolders.ALL),
         ("audio", KeepFolders.TOGETHER),
     ]
-    assert tags["Old/Mix"].roll == "MIX"
+    assert picked["Old/Mix"]["roll"] == "MIX"
     assert before == {
         "status": "completed",
         "attempt": 1,

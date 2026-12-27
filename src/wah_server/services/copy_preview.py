@@ -23,12 +23,12 @@ from wah_server.services.file_types import load_file_types
 from wah_server.services.offload_commit import offload_inputs
 from wah_server.services.offload_jobs import waiting_files
 from wah_server.services.pick_lists import CAMERAS, DAYS
+from wah_server.services.plan_conflicts import conflicting_targets
 from wah_server.services.plan_exclusions import ensure_known
 from wah_server.services.plan_model import Plan, PlanInputs
 from wah_server.services.plan_requirements import describe_missing, describe_unplaced
 from wah_server.services.plan_summary import (
     clash_summary,
-    conflicting_targets,
     folder_summary,
     job_summary,
     tag_summary,
@@ -39,6 +39,7 @@ from wah_server.services.plan_tags import ensure_known_paths, ensure_usable
 from wah_server.services.project_variables import username
 from wah_server.services.staged_manifest import ManifestLine, SourceFiles, read_manifest
 from wah_server.services.workflows import offload_workflow
+from wah_server.services.workstation_mounts import mount_path
 
 
 def preview_plan(
@@ -72,12 +73,13 @@ def preview_plan(
         clashes=clash_summary(plan),
         unplaced=describe_unplaced(plan),
         missing_variables=describe_missing(db, project, plan.missing),
-        conflicts=conflicting_targets(db, project.id, offload_id, plan),
+        conflicts=conflicting_targets(db, project, offload_id, plan),
+        unmounted=_unmounted(db, principal, plan),
         ready=False,
     )
     only_skips = source.waiting is not None and not preview.waiting
     preview.ready = _is_ready(preview, only_skips=only_skips)
-    if jobs and data.workflows is None:
+    if jobs and data.jobs is None:
         preview.ready &= _has_hand_job_if_needed(preview, jobs)
     return preview
 
@@ -90,6 +92,15 @@ def _checked(
     ensure_known_paths(inputs.tags, sizes)
     ensure_usable(db, project, inputs.tags, inputs.copy_rows)
     return inputs
+
+
+def _unmounted(db: Session, principal: Principal, plan: Plan) -> list[str]:
+    station_id = principal.actor.workstation_id
+    if station_id is None:
+        return []
+    takes = (take for file in plan.files() for take in file.decision.takes)
+    roots = {place.path_template.storage_root for take in takes for place in take.places}
+    return sorted(root.label for root in roots if mount_path(db, station_id, root) is None)
 
 
 def _totals(plan: Plan, sizes: dict[str, int]) -> dict[str, Any]:
@@ -139,9 +150,11 @@ def _inputs(
     """The offload's own values (if any), with whatever the request proposes instead."""
     sent = data.model_fields_set
     changes: dict[str, object] = {}
-    if data.workflows is not None:
-        picked = [offload_workflow(db, project, uuid) for uuid in data.workflows]
+    if data.jobs is not None:
+        named = [job.workflow for job in data.jobs if job.workflow]
+        picked = [offload_workflow(db, project, uuid) for uuid in named]
         changes["workflows"] = {w.uuid: w.data for w in picked}
+        changes["drive_paths"] = {job.workflow: tuple(job.drive_paths) for job in data.jobs}
     if "roll_name" in sent:
         changes["roll_name"] = data.roll_name
     if "camera_uuid" in sent:

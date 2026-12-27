@@ -14,7 +14,8 @@ from wah_server.services.clip_grouping import group_files
 from wah_server.services.copy_plan import build_plan
 from wah_server.services.file_types import load_file_types
 from wah_server.services.pick_lists import CAMERAS, DAYS
-from wah_server.services.plan_model import Plan, PlanInputs
+from wah_server.services.plan_conflicts import targets_of
+from wah_server.services.plan_model import Plan, PlanInputs, PlannedFile
 from wah_server.services.plan_requirements import describe_unplaced
 from wah_server.services.plan_summary import ACTIONS
 
@@ -29,7 +30,7 @@ class CheckedFile:
     asset_type: str | None
     tag_row: int | None  # its number in the workflow's tag step, from 1
     copy_row: int | None  # the same in its copy step
-    target: str | None
+    targets: list[str]  # `<location>/<path>`
 
 
 @dataclass(frozen=True)
@@ -89,12 +90,16 @@ def _files(plan: Plan, workflow: WorkflowBody) -> list[CheckedFile]:
             action=ACTIONS[file.decision.state],
             asset_type=file.asset_type.key if file.asset_type else None,
             tag_row=_number(workflow.tag_rows, file.decision.tag_row),
-            copy_row=_number(workflow.copy_rows, file.decision.copy_row),
-            target=file.target,
+            copy_row=_number(workflow.copy_rows, _copy_row(file)),
+            targets=[shown for _, shown in targets_of(file)],
         )
         for file in plan.files()
     ]
     return sorted(checked, key=lambda file: file.path)
+
+
+def _copy_row(file: PlannedFile) -> CopyRow | None:
+    return next((take.copy_row for take in file.decision.takes), None)
 
 
 def _number(rows: Sequence[TagRow | CopyRow], row: TagRow | CopyRow | None) -> int | None:
