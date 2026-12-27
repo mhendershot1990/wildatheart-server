@@ -140,7 +140,7 @@ uv run wah-resolve-worker                          # run jobs until stopped
 ```
 
 1. `POST /resolve-jobs/claim` with `worker_kind: headless`, `cloud_ready` and the Resolve version. 204: wait `--poll-seconds` (10). Resolve unreachable: don't claim. The server only hands out jobs for this workstation (or any render node), and no cloud project's job without `cloud_ready`.
-2. The JobDetail becomes the job spec (`server_job.py`): paths are the project folder on this workstation plus each item's files; an image sequence (many files in one folder) is imported as its folder. Item uuids are the clip ids.
+2. The JobDetail becomes the job spec (`server_job.py`): each item's files are full paths on this workstation; an image sequence (many files in one folder) is imported as its folder. Item uuids are the clip ids.
 3. Each step: `POST …/steps/{i}` running, run it, `PATCH …/items/{uuid}` for every item it touched (flags, failure, progress), then the step completed or failed. A failed step ends the job.
 4. Before a render step the preset is loaded (its XML downloaded from `GET /render-presets/{uuid}/file` and imported when the server's sha256 differs from the last import here), its format gives the extension, and `POST …/outputs` gives each clip's path (reserved as a project asset). After rendering, each item reports its output written (size, `linked_in_resolve`), so the server registers the asset and its `proxies` row.
 5. `POST …/complete` (with `error` if a step failed); items that didn't fail are marked completed.

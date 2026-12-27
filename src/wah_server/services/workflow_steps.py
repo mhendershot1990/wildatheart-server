@@ -24,7 +24,7 @@ def ensure_known(db: Session, filter_: Match | None, steps: Sequence[Step]) -> N
     for key in sorted({render.preset for render in renders}):
         get_active_preset(db, key)
     copies = [row for step in steps if isinstance(step, CopyStep) for row in step.rows]
-    _ensure_paths(db, {row.path_template for row in copies}, PathType.COPY)
+    _ensure_paths(db, {key for row in copies for key in row.path_templates}, PathType.COPY)
     _ensure_paths(db, {render.path_template for render in renders}, PathType.RENDER)
 
 
@@ -36,9 +36,9 @@ def _matches(steps: Sequence[Step]) -> Iterable[Match | None]:
             yield step.match
 
 
-def _ensure_paths(db: Session, keys: Iterable[str | None], wanted: PathType) -> None:
+def _ensure_paths(db: Session, keys: Iterable[str], wanted: PathType) -> None:
     """One key has one type everywhere, so any row with it will do."""
-    for key in sorted(filter(None, keys)):
+    for key in sorted(keys):
         found = db.scalar(select(PathTemplate).where(PathTemplate.key == key).limit(1))
         if found is None:
             raise AppError(

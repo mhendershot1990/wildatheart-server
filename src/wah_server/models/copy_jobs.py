@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin
 from wah_server.db.types import str_enum
-from wah_server.models.config_kinds import Workflow
+from wah_server.models.config_kinds import PathTemplate, Workflow
 from wah_server.models.enums import DestinationState, OffloadStatus, VerifyMode
 
 if TYPE_CHECKING:
@@ -36,6 +36,8 @@ class CopyJob(IdMixin, PublicIdMixin, TimestampMixin, Base):
     workflow_id: Mapped[int | None] = mapped_column(ForeignKey("config.id", ondelete="RESTRICT"))
     verify_mode: Mapped[VerifyMode] = mapped_column(str_enum(VerifyMode))
     extra_checksums: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Copies each file to the locations of its paths. The commit adds those destinations.
+    to_locations: Mapped[bool]
     status: Mapped[OffloadStatus] = mapped_column(
         str_enum(OffloadStatus), default=OffloadStatus.REGISTERING, index=True
     )
@@ -91,8 +93,13 @@ class OffloadDestination(IdMixin, TimestampMixin, Base):
     storage_root_id: Mapped[int | None] = mapped_column(
         ForeignKey("storage_roots.id", ondelete="RESTRICT")
     )
+    # Where on the location ("": its top), or `shuttle:<volume>`; and where the workstation sees it.
     destination_path: Mapped[str] = mapped_column(String(500))
     absolute_destination_path: Mapped[str] = mapped_column(String(1000))
+    # Picked for this shuttle drive. Null: the drive gets one folder per location.
+    path_template_id: Mapped[int | None] = mapped_column(
+        ForeignKey("config.id", ondelete="RESTRICT")
+    )
     # wah-copyd's own ids. A retry reuses them.
     copyd_job_id: Mapped[str | None] = mapped_column(String(64))
     copyd_destination_id: Mapped[str | None] = mapped_column(String(64))
@@ -101,3 +108,16 @@ class OffloadDestination(IdMixin, TimestampMixin, Base):
     transfer_log_received_at: Mapped[datetime | None]
 
     job: Mapped[CopyJob] = relationship(back_populates="destinations")
+    path_template: Mapped[PathTemplate | None] = relationship()
+
+    @property
+    def path_template_key(self) -> str | None:
+        return self.path_template.key if self.path_template else None
+
+    def path_of(self, target: str) -> str:
+        """The whole path of a file, as its copy's row has it."""
+        return f"{self.destination_path}/{target}" if self.destination_path else target
+
+    def target_of(self, path: str) -> str:
+        """A copy's path below this destination."""
+        return path.removeprefix(f"{self.destination_path}/") if self.destination_path else path

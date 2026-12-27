@@ -32,7 +32,7 @@
       <td>{{ f.tag_row or "—" }}</td>
       <td>{{ f.copy_row or "—" }}</td>
       <td>{{ actions[f.action] }}</td>
-      <td>{% if f.target %}{{ f.target }}{% elif f.action != "copy" or not f.asset_type %}—{% elif f.copy_row %}<strong>needs a value</strong>{% else %}<strong>needs a path</strong>{% endif %}</td>
+      <td>{% if f.targets %}{{ f.targets | join(", ") }}{% elif f.action != "copy" or not f.asset_type %}—{% elif f.copy_row %}<strong>needs a value</strong>{% else %}<strong>needs a path</strong>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

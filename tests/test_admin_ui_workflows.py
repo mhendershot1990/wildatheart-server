@@ -56,9 +56,9 @@ def test_add_edit_and_archive_a_workflow(client: TestClient, setup: Setup) -> No
     after = _saved(client, setup, "podcast")
     tags, copies = (step["rows"] for step in after["steps"])
     assert [r["skip"] for r in tags] == [True, False], "by number, no blank row"
-    assert [(r["path_template"], r["keep"], r["in_place"]) for r in copies] == [
-        ("ocf", "together", False),
-        (None, "all", True),
+    assert [(r["path_templates"], r["keep"], r["in_place"]) for r in copies] == [
+        (["ocf"], "together", False),
+        ([], "all", True),
     ]
     assert (after["filter"]["path"], after["destinations"]) == ("Card/**", ["NAS", "Shuttle 1"])
 

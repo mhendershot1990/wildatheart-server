@@ -66,11 +66,13 @@ def test_cloud_project_reference() -> None:
 
 
 def test_image_sequence_is_its_folder() -> None:
-    frames = [f"A/C001/C001.{n:07}.exr" for n in range(3)]
-    assert clip_path("/root", frames) == "/root/A/C001"
-    assert clip_path("/root", ["A/one.mov"]) == "/root/A/one.mov"
+    frames = [f"/root/A/C001/C001.{n:07}.exr" for n in range(3)]
+    assert clip_path(frames) == "/root/A/C001"
+    assert clip_path(["/root/A/one.mov"]) == "/root/A/one.mov"
     with pytest.raises(SpecError):
-        clip_path("/root", ["A/x.exr", "B/y.exr"])
+        clip_path(["/root/A/x.exr", "/root/B/y.exr"])
+    with pytest.raises(SpecError, match="doesn't mount"):
+        clip_path([None])
 
 
 def test_missing_mount_is_a_spec_error() -> None:

@@ -6,8 +6,7 @@ from sqlalchemy import select
 
 from tests.resolve_helpers import ClipSpec, Studio, add_clip, add_roll, make_studio
 from wah_server.db.engine import transaction
-from wah_server.db.types import utcnow
-from wah_server.models import AssetFile, CopyJob, Offload, OffloadDestination, VerifyMode
+from wah_server.models import AssetFile
 
 H = dict[str, str]
 JOBS = "/api/v1/resolve-jobs"
@@ -37,41 +36,17 @@ def render_proxy(studio: Studio, clip: str) -> None:
     assert patched.status_code == 200, patched.text
 
 
-def verify_copy(label: str) -> None:
+def verify_copy() -> None:
     with transaction(write=True) as db:
-        media = db.scalars(select(AssetFile).where(AssetFile.card_relative_path.is_not(None))).one()
+        media, copy = db.scalars(select(AssetFile).order_by(AssetFile.id).limit(2))
         media.checksum_algo, media.checksum = "xxh64", "abc"
-        destination = OffloadDestination(
-            label=label, destination_path="x", absolute_destination_path="/x"
-        )
-        offload = db.scalars(select(Offload)).one()
-        verified = VerifyMode.VERIFIED
-        db.add(
-            CopyJob(offload=offload, attempt=1, verify_mode=verified, destinations=[destination])
-        )
-        db.flush()
-        db.add(
-            AssetFile(
-                asset_id=media.asset_id,
-                project_id=media.project_id,
-                offload_id=media.offload_id,
-                asset_type_id=media.asset_type_id,
-                role=media.role,
-                filename=media.filename,
-                extension=media.extension,
-                source_file_id=media.id,
-                offload_destination_id=destination.id,
-                path="x",
-                checksum="abc",
-                verified_at=utcnow(),
-            )
-        )
+        copy.checksum_algo, copy.checksum = "xxh64", "abc"
 
 
 def test_files_and_proxies_resolve_on_the_calling_workstation(studio: Studio) -> None:
     clip = add_clip(ClipSpec("A001", "A001C001"))
     render_proxy(studio, clip)
-    verify_copy("NAS")
+    verify_copy()
     root = studio.project["root_path"]
 
     detail = studio.client.get(f"/api/v1/clips/{clip}", headers=studio.editor).json()

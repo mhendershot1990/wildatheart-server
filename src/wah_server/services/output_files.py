@@ -19,6 +19,7 @@ from wah_server.models import (
     StorageRoot,
 )
 from wah_server.services import audit
+from wah_server.services.file_places import holds_its_place
 
 
 @dataclass(frozen=True)
@@ -110,13 +111,11 @@ def output_at(db: Session, project: Project, root: StorageRoot, path: str) -> As
 
 
 def _ensure_path_free(db: Session, new: NewOutput) -> None:
-    taken = output_at(db, new.project, new.storage_root, new.root_relative_path) is not None
-    if not taken and new.in_project:  # an offload may plan a file there
-        planned = select(AssetFile.id).where(
-            AssetFile.project_id == new.project.id, AssetFile.relative_path == new.relative_path
-        )
-        taken = db.scalar(planned) is not None
-    if taken:
-        raise AppError(
-            409, "asset_path_taken", f"{new.relative_path} is already registered in this project."
-        )
+    """A tool made a file there, or an offload has or will have a copy there."""
+    taken = select(AssetFile.id).where(
+        AssetFile.storage_root_id == new.storage_root.id,
+        AssetFile.path == new.root_relative_path,
+        holds_its_place(),
+    )
+    if db.scalar(taken.limit(1)) is not None:
+        raise AppError(409, "asset_path_taken", f"{new.relative_path} is already registered.")

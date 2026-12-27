@@ -25,7 +25,8 @@ from tests.offload_helpers import (
 H = dict[str, str]
 CLIP, LOGO, NOTES = "Footage/A001_0001.braw", "Graphics/logo.png", "Docs/notes.pdf"
 DRIVE = [(CLIP, 100), (LOGO, 5), (NOTES, 1)]
-NOTES_BY_HAND = {"Docs": {"asset_type": "documents", "path_template": "docs"}}
+NAS = "/Volumes/WAH-RAID"
+NOTES_BY_HAND = {"Docs": {"asset_type": "documents", "path_templates": ["docs"]}}
 
 
 @pytest.fixture
@@ -68,6 +69,10 @@ def _preview(client: TestClient, setup: Setup, **body: object) -> dict:
     return response.json()
 
 
+def _jobs(workflows: list[str]) -> list[dict]:
+    return [{"workflow": uuid} for uuid in workflows]
+
+
 def _add_jobs(client: TestClient, setup: Setup, offload: dict, **body: object) -> Response:
     url = f"/api/v1/offloads/{offload['uuid']}/copy-jobs"
     return client.post(url, json=body, headers=setup.assistant)
@@ -77,13 +82,17 @@ def _job_plan(client: TestClient, setup: Setup, job: dict) -> dict[str, str]:
     """The files one job copies, and where to."""
     page = client.get(f"/api/v1/copy-jobs/{job['uuid']}/plan", headers=setup.assistant).json()
     assert len(page["lines"]) == len(DRIVE), "it lists the other jobs' files as skipped"
-    return {line["path"]: line["target"] for line in page["lines"] if line["action"] == "copy"}
+    return {
+        line["path"]: line["targets"][NAS].removeprefix("Projects/WAH-7/")
+        for line in page["lines"]
+        if line["action"] == "copy"
+    }
 
 
 def test_each_workflow_takes_its_own_files_and_the_rest_waits(
     client: TestClient, setup: Setup, footage: dict, graphics: dict
 ) -> None:
-    preview = _preview(client, setup, workflows=[footage["uuid"], graphics["uuid"]])
+    preview = _preview(client, setup, jobs=_jobs([footage["uuid"], graphics["uuid"]]))
     assert preview["jobs"] == [
         {"workflow": footage["uuid"], "file_count": 1, "bytes": 100},
         {"workflow": graphics["uuid"], "file_count": 1, "bytes": 5},
@@ -106,14 +115,14 @@ def test_a_clash_is_settled_by_the_user_and_never_by_the_order(
     client: TestClient, setup: Setup, footage: dict, everything: dict, winner: int
 ) -> None:
     both = [footage, everything]
-    tag = {"Footage": {"workflow": both[winner]["uuid"]}}
+    tag = {"Footage": {"workflows": [both[winner]["uuid"]]}}
     for picked in (both, both[::-1]):
         uuids = [workflow["uuid"] for workflow in picked]
-        preview = _preview(client, setup, workflows=uuids)
+        preview = _preview(client, setup, jobs=_jobs(uuids))
         [clash] = preview["clashes"]
         assert (preview["ready"], clash["paths"]) == (False, ["Footage"])
         assert sorted(clash["workflows"]) == sorted(uuids)
-        settled = _preview(client, setup, workflows=uuids, tags=tag)
+        settled = _preview(client, setup, jobs=_jobs(uuids), tags=tag)
         taken = {job["workflow"]: job["file_count"] for job in settled["jobs"]}
         assert taken == {w["uuid"]: int(w is both[winner]) for w in both}
         assert settled["clashes"] == []
@@ -129,7 +138,7 @@ def test_a_clash_is_refused_until_the_tag_names_a_workflow(
     assert (refused.status_code, refused.json()["error"]["code"]) == (422, "workflow_clash")
     [clash] = refused.json()["error"]["details"]["clashes"]
     assert clash["paths"] == ["Footage"]
-    tags = {"Footage": {"workflow": footage["uuid"]}, CLIP: {"workflow": everything["uuid"]}}
+    tags = {"Footage": {"workflows": [footage["uuid"]]}, CLIP: {"workflows": [everything["uuid"]]}}
     url = f"/api/v1/offloads/{offload['uuid']}"
     client.patch(url, json={"tags": tags}, headers=setup.assistant)
     assert commit(client, setup, offload["uuid"], card).status_code == 200
@@ -141,7 +150,7 @@ def test_a_clash_is_refused_until_the_tag_names_a_workflow(
 def test_a_path_picked_by_hand_stays_in_the_workflows_job(
     client: TestClient, setup: Setup, footage: dict
 ) -> None:
-    tags = {"Footage": {"path_template": "docs"}}
+    tags = {"Footage": {"path_templates": ["docs"]}}
     offload = register(client, setup, DRIVE, jobs=[job_body(footage)], tags=tags)["offload"]
     [job] = offload["jobs"]
     assert _job_plan(client, setup, job) == {CLIP: "DOCS/A001_0001.braw"}
@@ -165,7 +174,7 @@ def test_a_job_that_takes_nothing_is_refused(
     client: TestClient, setup: Setup, footage: dict, graphics: dict
 ) -> None:
     picked = [footage["uuid"], graphics["uuid"]]
-    assert _preview(client, setup, workflows=picked, exclude=["Graphics"])["ready"] is False
+    assert _preview(client, setup, jobs=_jobs(picked), exclude=["Graphics"])["ready"] is False
     jobs = [job_body(footage), job_body(graphics)]
     offload = start_and_upload(client, setup, DRIVE, jobs=jobs, exclude=["Graphics"])
     refused = commit(client, setup, offload["uuid"], DRIVE).json()["error"]
@@ -176,12 +185,12 @@ def test_jobs_added_later_take_only_waiting_files(
     client: TestClient, setup: Setup, footage: dict, graphics: dict
 ) -> None:
     offload = register(client, setup, DRIVE, jobs=[job_body(footage)])["offload"]
-    preview = _preview(client, setup, offload=offload["uuid"], workflows=[graphics["uuid"]])
+    preview = _preview(client, setup, offload=offload["uuid"], jobs=_jobs([graphics["uuid"]]))
     assert (preview["ready"], preview["file_count"]) == (True, 2), "not the footage"
     assert preview["waiting"] == [{"asset_type": None, "paths": ["Docs"]}]
 
     # Tags on files that have a job already change nothing.
-    tags = {**NOTES_BY_HAND, "Footage": {"path_template": "docs"}}
+    tags = {**NOTES_BY_HAND, "Footage": {"path_templates": ["docs"]}}
     jobs = [job_body(graphics), job_body(None)]
     added = _add_jobs(client, setup, offload, jobs=jobs, tags=tags)
     assert added.status_code == 200, added.text
@@ -201,7 +210,7 @@ def test_what_waits_can_be_skipped_without_a_job(
 ) -> None:
     offload = register(client, setup, DRIVE, jobs=[job_body(footage)])["offload"]
     rest = ["Docs", "Graphics"]
-    assert _preview(client, setup, offload=offload["uuid"], workflows=[], exclude=rest)["ready"]
+    assert _preview(client, setup, offload=offload["uuid"], jobs=_jobs([]), exclude=rest)["ready"]
     skipped = _add_jobs(client, setup, offload, jobs=[], exclude=rest)
     assert skipped.status_code == 200, skipped.text
     done = skipped.json()["offload"]
@@ -234,7 +243,7 @@ def test_a_half_copied_card_can_be_finished(
     _finish(client, setup, first, "JOB-1", lost=(paths[1],))
     second = register(client, setup, card, jobs=[job_body(graphics)], reoffload=True)["offload"]
     assert _finish(client, setup, second, "JOB-2")["status"] != "secured"
-    preview = _preview(client, setup, offload=second["uuid"], workflows=[footage["uuid"]])
+    preview = _preview(client, setup, offload=second["uuid"], jobs=_jobs([footage["uuid"]]))
     assert preview["ready"], "the lost file still waits, and footage takes it"
     added = _add_jobs(client, setup, second, jobs=[job_body(footage)])
     assert added.status_code == 200, added.text

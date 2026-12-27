@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from wah_server.models import Asset, AssetFile, CopyStatus, FileRole, Offload, PlanState
-from wah_server.services.verified_copies import free_places, update_files
+from wah_server.services.verified_copies import update_files
 
 # What a new attempt's plan overwrites; kept in asset_files.before_attempt.
 REMEMBERED = (
@@ -14,8 +14,6 @@ REMEMBERED = (
     "plan_state",
     "copy_status",
     "copy_job_id",
-    "relative_path",
-    "path_template_id",
     "asset_type_id",
 )
 
@@ -46,11 +44,7 @@ def put_files_back(db: Session, offload: Offload, attempt: int) -> None:
     ]
     if not rows:
         return
-    # Clear the paths first: two files may be swapping places.
-    update_files(db, [{"_id": row["_id"], "relative_path": None} for row in rows])
-    wanted = {row["_id"]: row["relative_path"] for row in rows if row["relative_path"]}
-    places = free_places(db, offload.project_id, wanted)
-    update_files(db, [{**row, "relative_path": places.get(row["_id"])} for row in rows])
+    update_files(db, rows)
     _retag_assets(db, offload)
     db.expire_all()
 

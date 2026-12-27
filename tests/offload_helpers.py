@@ -4,9 +4,11 @@ from dataclasses import dataclass
 
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from sqlalchemy import select
 
 from tests.conftest import login, make_user
-from wah_server.models import Role
+from wah_server.db.engine import transaction
+from wah_server.models import Role, StorageRoot
 
 H = dict[str, str]
 DROP = object()  # pass a key as DROP to leave it out of the start body
@@ -33,6 +35,8 @@ class Setup:
 def make_setup(client: TestClient, admin_headers: H) -> Setup:
     make_user("pat", Role.PRODUCER)
     make_user("ash", Role.ASSISTANT)
+    with transaction(write=True) as db:
+        db.scalars(select(StorageRoot).where(StorageRoot.key == "primary")).one().label = "NAS"
     producer = login(client, "pat")
     station = {
         "hostname": "dit",
@@ -58,9 +62,9 @@ def tag_row(path: str, asset_type: str | None = None) -> dict:
     return {"match": {"path": path}, "asset_type": asset_type, "skip": asset_type is None}
 
 
-def copy_row(asset_type: str, path_template: str | None = None, **more: object) -> dict:
+def copy_row(asset_type: str, *path_templates: str, **more: object) -> dict:
     """A copy step's row by tag; without a path template it leaves the files in place."""
-    place = {"path_template": path_template} if path_template else {"in_place": True}
+    place = {"path_templates": path_templates} if path_templates else {"in_place": True}
     return {"match": {"asset_type": asset_type}, **place, **more}
 
 
@@ -86,7 +90,7 @@ def set_steps(client: TestClient, setup: Setup, tags: list[dict], copies: list[d
 
 
 DESTINATIONS = [
-    {"label": "NAS", "kind": "nas"},
+    {"kind": "locations"},
     {"label": "Shuttle 1", "kind": "shuttle", "volume_path": "/Volumes/SHUTTLE1"},
 ]
 
@@ -149,14 +153,17 @@ def register(
 
 
 def plan_lines(client: TestClient, setup: Setup, uuid: str) -> dict[str, dict]:
-    """Every file's line in the plan of the copy job that takes it, or a skip line."""
+    """Every file's line in the plan of the copy job that takes it, or a skip line; `target` is
+    its path in the project folder."""
+    folder = f"Projects/{setup.project['code']}/"
     offload = client.get(f"/api/v1/offloads/{uuid}", headers=setup.assistant).json()
     found: dict[str, dict] = {}
     for job in offload["jobs"]:
         page = client.get(f"/api/v1/copy-jobs/{job['uuid']}/plan", headers=setup.assistant).json()
         for line in page["lines"]:
             if line["path"] not in found or line["action"] != "skip":
-                found[line["path"]] = line
+                on_nas = line["targets"].get("/Volumes/WAH-RAID")
+                found[line["path"]] = {**line, "target": on_nas and on_nas.removeprefix(folder)}
     return found
 
 

@@ -5,13 +5,8 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_user
 from tests.offload_helpers import (
-    RED_CARD,
     Setup,
-    copy_row,
     make_setup,
-    set_steps,
-    start_body,
-    tag_row,
 )
 from wah_server.models import Role
 
@@ -175,37 +170,3 @@ def test_reserved_assets_remember_their_root(client: TestClient, producer: H) ->
 @pytest.fixture
 def setup(client: TestClient, admin_headers: H) -> Setup:
     return make_setup(client, admin_headers)
-
-
-def test_offload_needs_the_project_root_mounted(
-    client: TestClient, admin_headers: H, setup: Setup
-) -> None:
-    station = setup.assistant["X-WAH-Workstation"]
-    url = f"/api/v1/admin/workstations/{station}/mounts/primary"
-    assert client.delete(url, headers=admin_headers).status_code == 204
-    started = client.post(
-        "/api/v1/offloads", json=start_body(setup, RED_CARD), headers=setup.assistant
-    )
-    assert started.status_code == 409
-    assert started.json()["error"]["code"] == "root_not_mounted"
-
-
-def test_workflows_cannot_send_cards_outside_the_project_folder(
-    client: TestClient, setup: Setup
-) -> None:
-    client.post("/api/v1/storage-roots", json=CACHE, headers=setup.producer)
-    copied = {**PROXY, "type": "copy"}
-    created = client.post("/api/v1/path-templates", json=copied, headers=setup.producer)
-    assert created.status_code == 201, created.text
-    tags = [tag_row("**/*.wav", "proxy"), tag_row("**/*.jpg", "ocf")]
-    set_steps(client, setup, tags, [copy_row("proxy", "proxy_cache"), copy_row("ocf", "ocf")])
-    started = client.post(
-        "/api/v1/offloads", json=start_body(setup, RED_CARD), headers=setup.assistant
-    ).json()
-    lines = [{"path": path, "size": size} for path, size in RED_CARD]
-    base = f"/api/v1/offloads/{started['uuid']}"
-    client.post(f"{base}/manifest", json={"page": 1, "lines": lines}, headers=setup.assistant)
-    totals = {"pages": 1, "file_count": len(RED_CARD), "bytes": sum(s for _, s in RED_CARD)}
-    committed = client.post(f"{base}/manifest/commit", json=totals, headers=setup.assistant)
-    assert committed.status_code == 422
-    assert committed.json()["error"]["code"] == "path_not_offloadable"

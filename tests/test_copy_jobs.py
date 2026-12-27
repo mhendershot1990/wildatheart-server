@@ -27,7 +27,7 @@ H = dict[str, str]
 RED = [path for path, _ in RED_CARD[:3]]
 WAV = "SOUND/T001.WAV"
 JPG = "DCIM/IMG_0001.JPG"
-BY_HAND = {"DCIM": {"asset_type": "ocf", "path_template": "ocf"}}
+BY_HAND = {"DCIM": {"asset_type": "ocf", "path_templates": ["ocf"]}}
 
 
 @pytest.fixture
@@ -323,12 +323,12 @@ def test_a_card_cannot_start_over_while_one_of_its_jobs_copies(
     assert refused.status_code == 409, "the second job is still writing"
 
 
-def test_one_place_under_two_names_is_one_copy(client: TestClient, setup: Setup) -> None:
-    for label in ("NAS", "Server"):
-        body = job_body(setup.workflow, destinations=[{"label": label, "kind": "nas"}])
-        [copyd] = register_jobs(client, setup, [body], reoffload=label == "Server")
+def test_two_copies_on_one_location_count_once(client: TestClient, setup: Setup) -> None:
+    for again in (False, True):
+        body = job_body(setup.workflow, destinations=[{"kind": "locations"}])
+        [copyd] = register_jobs(client, setup, [body], reoffload=again)
         finish(copyd)
-    assert card(copyd)[0] == "registered", "both copies are the same files on the NAS"
+    assert card(copyd)[0] == "registered", "both copies are on the NAS"
 
 
 def test_metadata_of_two_jobs_can_arrive_mixed(three: list[Copyd]) -> None:

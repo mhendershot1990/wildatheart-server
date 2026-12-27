@@ -38,6 +38,16 @@ def mount_path(db: Session, workstation_id: int, root: StorageRoot) -> str | Non
     return db.get_one(Workstation, workstation_id).mounts.get(root.key)
 
 
+def absolute_path(
+    db: Session, workstation_id: int | None, root: StorageRoot | None, path: str | None
+) -> str | None:
+    """A path on a root as the workstation sees it, or None if it doesn't mount it."""
+    if workstation_id is None or root is None or path is None:
+        return None
+    mount = mount_path(db, workstation_id, root)
+    return None if mount is None else f"{mount.rstrip('/')}/{path}"
+
+
 def require_mount(db: Session, workstation_id: int, root: StorageRoot) -> str:
     """The mount path, or 409 root_not_mounted naming the root and workstation."""
     path = mount_path(db, workstation_id, root)

@@ -54,7 +54,6 @@ def test_preview_explains_mistakes(client: TestClient) -> None:
 
 def test_preview_warns_what_would_stop_a_copy(client: TestClient) -> None:
     result = _preview(type="copy", folder="Stills/{clip}", file_name="")
-    assert any("start with {project_path}/" in w for w in result.warnings)
     assert any("Copied files have no {clip}" in w for w in result.warnings)
     assert result.problems == []
 

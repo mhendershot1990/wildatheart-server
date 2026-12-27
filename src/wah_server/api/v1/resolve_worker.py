@@ -67,7 +67,8 @@ def report_step(uuid: str, index: int, body: StepReport, principal: Worker) -> L
 @router.patch("/resolve-jobs/{uuid}/items/{item}", response_model=JobItemOut)
 def report_item(uuid: str, item: str, body: ItemReport, principal: Worker) -> JobItemOut:
     with transaction(write=True) as db:
-        return item_out(db, resolve_worker.report_item(db, principal, uuid, item, body))
+        reported = resolve_worker.report_item(db, principal, uuid, item, body)
+        return item_out(db, reported, principal.actor.workstation_id)
 
 
 @router.post("/resolve-jobs/{uuid}/outputs", response_model=OutputOut, status_code=201)

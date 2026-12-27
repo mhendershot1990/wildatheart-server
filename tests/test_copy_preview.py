@@ -29,7 +29,7 @@ def _preview(client: TestClient, setup: Setup, **body: object) -> dict:
     """With the setup's workflow, unless it is an offload's own."""
     url = f"/api/v1/projects/{setup.project['uuid']}/copy-plan/preview"
     if "offload" not in body:
-        body["workflows"] = [setup.workflow["uuid"]]
+        body["jobs"] = [{"workflow": setup.workflow["uuid"]}]
     response = client.post(url, json=body, headers=setup.assistant)
     assert response.status_code == 200, response.text
     return response.json()
@@ -97,9 +97,11 @@ def test_all_values_given_means_ready(client: TestClient, setup: Setup) -> None:
         "action": "copy",
         "asset_type": "ocf",
         "path_template": "ocf",
+        "location": "NAS",
+        "on_drive": False,
         "workflow": setup.workflow["uuid"],
         "source": "automatic",
-        "target_folder": "01_ORIGINALS/A/03/A001",
+        "target_folder": "Projects/WAH-7/01_ORIGINALS/A/03/A001",
         "file_count": 2,
         "bytes": 2000,
     }
@@ -142,7 +144,7 @@ def test_preview_reports_conflicts(client: TestClient, setup: Setup) -> None:
     register(client, setup, roll_name="ONE", volume_uuid="V1")
     preview = _preview(client, setup, lines=LINES, roll_name="TWO")
     assert preview["ready"] is False
-    assert "Drives/SOUND/T001.WAV" in preview["conflicts"]
+    assert "NAS/Projects/WAH-7/Drives/SOUND/T001.WAV" in preview["conflicts"]
     reoffload = _preview(client, setup, lines=LINES, roll_name="ONE")
     assert reoffload["conflicts"] == [], "a roll's own files are replaced, not a conflict"
 

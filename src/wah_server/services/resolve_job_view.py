@@ -20,7 +20,7 @@ from wah_server.services.project_variables import project_values
 from wah_server.services.resolve_clips import ClipInfo, describe
 from wah_server.services.resolve_projects import resolve_project_name
 from wah_server.services.skeleton import fixed_part
-from wah_server.services.workstation_mounts import mount_path
+from wah_server.services.workstation_mounts import absolute_path, mount_path
 
 
 def job_out(db: Session, job: ResolveJob) -> JobOut:
@@ -67,16 +67,18 @@ def job_detail(db: Session, job: ResolveJob, workstation_id: int | None) -> JobD
         **job_out(db, job).model_dump(),
         resolve_project=project_ref(db, job.resolve_project, workstation_id),
         project_folder=project_folder(db, job.project, workstation_id),
-        items=[_item_out(item, infos[item.asset_id]) for item in job.items],
+        items=[_item_out(db, item, infos[item.asset_id], workstation_id) for item in job.items],
     )
 
 
-def item_out(db: Session, item: ResolveJobItem) -> JobItemOut:
+def item_out(db: Session, item: ResolveJobItem, workstation_id: int | None) -> JobItemOut:
     """One job item with its clip's bin and essence files."""
-    return _item_out(item, describe(db, [item.asset])[0])
+    return _item_out(db, item, describe(db, [item.asset])[0], workstation_id)
 
 
-def _item_out(item: ResolveJobItem, info: ClipInfo) -> JobItemOut:
+def _item_out(
+    db: Session, item: ResolveJobItem, info: ClipInfo, workstation_id: int | None
+) -> JobItemOut:
     clip = item.asset
     return JobItemOut(
         uuid=item.uuid,
@@ -91,7 +93,7 @@ def _item_out(item: ResolveJobItem, info: ClipInfo) -> JobItemOut:
         duration_frames=clip.duration_frames,
         bin=info.bin,
         steps=item.steps,
-        files=info.files,
+        files=[absolute_path(db, workstation_id, c.storage_root, c.path) for c in info.copies],
         status=item.status,
         progress=item.progress,
         flags=list(item.flags),
@@ -137,10 +139,7 @@ def cloud_media_path(
 
 def project_folder(db: Session, project: Project, workstation_id: int | None) -> str | None:
     """The project folder on a workstation, or None when it doesn't mount the root."""
-    if workstation_id is None:
-        return None
-    mount = mount_path(db, workstation_id, project.storage_root)
-    return None if mount is None else f"{mount.rstrip('/')}/{project.root_path}"
+    return absolute_path(db, workstation_id, project.storage_root, project.root_path)
 
 
 def _uuid(db: Session, model: type[Workstation] | type[User], row_id: int | None) -> str | None:

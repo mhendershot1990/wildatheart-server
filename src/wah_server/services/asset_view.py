@@ -55,6 +55,7 @@ def _file_out(file: AssetFile, mounts: dict[int, str]) -> AssetFileOut:
     return AssetFileOut.model_validate(file).model_copy(
         update={
             "place": _place(file),
+            "relative_path": file.relative_path if file.offload_id is None else None,
             "absolute_path": f"{mount}/{file.path}" if mount and file.path else None,
         }
     )

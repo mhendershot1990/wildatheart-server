@@ -11,7 +11,6 @@ from wah_server.models import (
     Asset,
     AssetFile,
     AssetStatus,
-    CopyStatus,
     FileRole,
     Offload,
     PlanState,
@@ -21,35 +20,30 @@ from wah_server.models import (
 from wah_server.models.config_bodies.matching import Match
 from wah_server.models.media import is_clip
 from wah_server.services.clip_grouping import ClipGroup, card_roots, container
+from wah_server.services.file_places import copies_to_use, is_there, shown_path
 from wah_server.services.file_status import ESSENCE_ROLES
 from wah_server.services.plan_rows import clip_subject, matches
 from wah_server.services.shoot_columns import shot_on
 
 type DayKey = tuple[int, str]  # day number and unit
 
-DONE = {AssetStatus.SECURED, AssetStatus.INDEXED}
-PRESENT = {CopyStatus.COPIED, CopyStatus.SECURED, CopyStatus.INDEXED}
+COPIED = {AssetStatus.SECURED, AssetStatus.PARTIAL}
 
 
 @dataclass
 class ClipInfo:
-    """A clip with its essence files: their paths, on the card and in the project, and statuses."""
+    """A clip with its essence files: their paths on the card, and their copies on locations."""
 
     clip: Asset
-    files: list[str] = field(default_factory=list)  # relative to the project folder
-    statuses: set[CopyStatus] = field(default_factory=set)
+    copies: list[AssetFile] = field(default_factory=list)  # those that are there
     on_card: list[tuple[str, FileRole]] = field(default_factory=list)
     bin: str = ""
 
     @property
     def renderable(self) -> bool:
-        """In the project, and secured or partial with every planned essence file copied."""
-        if not self.files:
-            return False  # left in place on its source
-        if self.clip.status in DONE:
-            return True
-        partial = self.clip.status is AssetStatus.PARTIAL
-        return partial and bool(self.statuses) and self.statuses <= PRESENT
+        """Every planned essence file has a copy on a location, and none has a problem."""
+        has_copies = bool(self.copies) and len(self.copies) == len(self.on_card)
+        return has_copies and self.clip.status in COPIED
 
     @property
     def is_audio(self) -> bool:
@@ -100,22 +94,30 @@ def day_clips(db: Session, project: Project, day: ProjectDay) -> list[ClipInfo]:
 
 
 def describe(db: Session, clips: list[Asset]) -> list[ClipInfo]:
-    """Attach each clip's planned essence files (paths, statuses) and its bin."""
+    """Attach each clip's planned essence files, their copies and its bin."""
+    if not clips:
+        return []
+    project = clips[0].project
     infos = {clip.id: ClipInfo(clip) for clip in clips}
     stmt = select(AssetFile).where(
         AssetFile.asset_id.in_(infos.keys()),
         AssetFile.role.in_(ESSENCE_ROLES),
+        AssetFile.source_file_id.is_(None),
         AssetFile.plan_state != PlanState.NOT_PLANNED,
     )
-    for media in db.scalars(stmt.order_by(AssetFile.id)):
-        info = infos[media.asset_id]
-        if media.copy_status is not None:
-            info.statuses.add(media.copy_status)
-        if media.card_relative_path is not None:
-            info.on_card.append((media.card_relative_path, media.role))
-        if media.relative_path is not None:
-            info.files.append(media.relative_path)
-            info.bin = info.bin or _bin(media, info.clip.grouping_rule or "")
+    files = list(db.scalars(stmt.order_by(AssetFile.id)))
+    copies = copies_to_use(db, project, [file.id for file in files])
+    for media in files:
+        info, copy = infos[media.asset_id], copies.get(media.id)
+        on_card = media.card_relative_path or ""
+        info.on_card.append((on_card, media.role))
+        if copy is None:
+            continue
+        info.bin = info.bin or _bin(
+            shown_path(project, copy), on_card, info.clip.grouping_rule or ""
+        )
+        if is_there(copy):
+            info.copies.append(copy)
     return sorted(infos.values(), key=lambda i: (i.clip.roll_name, i.clip.name))
 
 
@@ -127,7 +129,7 @@ def require_renderable(infos: list[ClipInfo]) -> None:
         raise AppError(
             422,
             "clips_not_renderable",
-            f"Not copied and secured in the project yet: {names}",
+            f"Not copied to a location yet, or with a problem: {names}",
             {"clips": [{"uuid": c.uuid, "status": c.status.value} for c in blocked]},
         )
 
@@ -149,11 +151,9 @@ def by_day(infos: list[ClipInfo]) -> dict[DayKey, list[ClipInfo]]:
     return dict(sorted(grouped.items()))
 
 
-def _bin(media: AssetFile, rule: str) -> str:
-    """The card's folder under the project: the planned path minus the card-relative part.
-    A sorted file kept less of its path: the folder its clip was put in."""
-    relative = media.relative_path or ""
-    on_card = media.card_relative_path
+def _bin(relative: str, on_card: str, rule: str) -> str:
+    """The card's folder under the project, or `<location>/<folder>`: the copy's path minus the
+    card-relative part. A sorted file kept less of its path: the folder its clip was put in."""
     if on_card and relative.endswith(on_card):
         return relative[: -len(on_card)].rstrip("/")
     return container(relative, rule, card_roots([relative]))

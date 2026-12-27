@@ -48,7 +48,7 @@
   <tr>
     {{ number_cell(prefix, i) }}
     {{ match_cells(prefix, row.match, choices, roles) }}
-    <td>{{ choice(prefix ~ "-to", "path", outcomes, choices.not_copied if row.in_place else row.path_template, "Choose") }}</td>
+    <td>{% set chosen = [choices.not_copied] if row.in_place else row.path_templates or [] %}{% for n in range(chosen | length + 1) %}{{ choice(prefix ~ "-to", "path " ~ (n + 1), outcomes, chosen[n], "and also…" if n else "Choose") }}{% endfor %}</td>
     <td><select name="{{ prefix }}-keep" aria-label="folders to keep">
       {% for value, title in choices.keep.items() %}<option value="{{ value }}"{% if row.keep == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
     </select></td>

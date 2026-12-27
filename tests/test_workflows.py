@@ -33,7 +33,7 @@ DRIVE = [
 ]
 TAGS = [tag_row("**/*.txt"), tag_row("**/graphics/**", "graphics")]
 OCF = copy_row("ocf", "ocf", keep="together")
-GFX = {"match": {"path": "**/graphics/**"}, "path_template": "gfx"}
+GFX = {"match": {"path": "**/graphics/**"}, "path_templates": ["gfx"]}
 COPIES = [GFX, OCF]
 
 
@@ -90,15 +90,6 @@ def test_a_drives_clips_each_have_their_own_camera_format(client: TestClient, se
     plan = _plan(client, setup, add_workflow(client, setup.producer, "no_red", tags, COPIES))
     assert plan[R3D][1] is None
     assert plan["Footage/A001_0001.braw"][1] == "01_ORIGINALS/A001_0001.braw"
-
-
-def test_a_row_copies_only_into_the_project(client: TestClient, setup: Setup) -> None:
-    add_path_template(client, setup, "shared", "Shared/GFX")
-    rows = [{"match": {"path": "**"}, "path_template": "shared"}]
-    workflow = add_workflow(client, setup.producer, "outside", TAGS, rows)
-    offload = start_and_upload(client, setup, DRIVE, jobs=[job_body(workflow)])
-    refused = commit(client, setup, offload["uuid"], DRIVE)
-    assert (refused.status_code, refused.json()["error"]["code"]) == (422, "path_not_offloadable")
 
 
 def test_changing_the_workflow_before_the_commit(client: TestClient, setup: Setup) -> None:

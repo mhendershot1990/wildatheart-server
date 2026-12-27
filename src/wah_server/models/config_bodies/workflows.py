@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from wah_server.models.config_bodies.base import KEY, PATH_TEMPLATE_KEY, Body, Label
 from wah_server.models.config_bodies.matching import ClipMatch, Match, whole_clips
@@ -25,6 +25,10 @@ from wah_server.models.enums import (
 )
 
 MAX_ROWS = 200
+PathTemplateKeys = Annotated[
+    list[Annotated[str, StringConstraints(pattern=PATH_TEMPLATE_KEY)]],
+    Field(max_length=8, description="Path templates of type `copy`, each on another location."),
+]
 
 
 class AutomaticTag(Body):
@@ -56,10 +60,10 @@ class TagRow(Body):
 
 
 class CopyRow(Body):
-    """match → `copy` path template, or match → leave in place."""
+    """match → one or more `copy` path templates, or match → leave in place."""
 
     match: Match
-    path_template: str | None = Field(default=None, pattern=PATH_TEMPLATE_KEY)
+    path_templates: PathTemplateKeys = Field(default_factory=list)
     in_place: bool = False
     keep: KeepFolders = Field(
         default=KeepFolders.ALL,
@@ -69,8 +73,8 @@ class CopyRow(Body):
 
     @model_validator(mode="after")
     def _copies_or_leaves(self) -> CopyRow:
-        if (self.path_template is None) != self.in_place:
-            raise ValueError("a copy row either gives a path template or leaves files in place")
+        if bool(self.path_templates) == self.in_place:
+            raise ValueError("a copy row either gives path templates or leaves files in place")
         whole_clips(self.match)
         return self
 

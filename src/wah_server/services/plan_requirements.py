@@ -38,7 +38,7 @@ def describe_unplaced(plan: Plan) -> list[Unplaced]:
     planned = [f for f in plan.files() if f.decision.state is PlanState.PLANNED]
     by_type: dict[str, list[str]] = defaultdict(list)
     for file in planned:
-        if file.decision.asset_type and file.decision.path_template is None:
+        if file.decision.asset_type and not all(take.places for take in file.decision.takes):
             by_type[file.decision.asset_type.key].append(file.path)
     everything = [f.path for f in planned]
     return [
@@ -54,7 +54,8 @@ def refuse_incomplete(db: Session, project: Project, plan: Plan) -> None:
         raise AppError(
             422,
             "workflow_clash",
-            "Several workflows want the same files. Pick one for them, or change the filters.",
+            "Several workflows want the same files. Pick one for them, or several that copy them "
+            "to different places, or change the filters.",
             {"clashes": [clash.model_dump() for clash in clashes]},
         )
     untagged = untagged_paths(plan)

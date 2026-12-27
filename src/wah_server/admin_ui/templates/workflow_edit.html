@@ -42,7 +42,7 @@
   {{ tag_table(tag_rows, choices, tag_roles, tag_outcomes) }}
 
   <h2>Copy</h2>
-  <p class="hint">Sends tagged files to a <a href="/admin/path-templates">path</a>, or leaves them in place. Files no row matches need a path from the user.</p>
+  <p class="hint">Sends tagged files to a <a href="/admin/path-templates">path</a>, or leaves them in place. A file can go to several paths, each on another location: pick one, save, and pick the next. Files no row matches need a path from the user.</p>
   <p class="hint"><strong>Keep all</strong> keeps the source's folders, from the folder the row's path names (<code>**/Graphics/**</code>: what is below Graphics), or else all of them. <strong>Keep only what must stay together</strong> puts files straight into the path, except card layouts, RED clips, image sequences and Mac packages.</p>
   {{ copy_table(copy_rows, choices, clip_roles, copy_outcomes) }}
 

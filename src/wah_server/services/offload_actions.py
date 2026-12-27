@@ -26,6 +26,7 @@ from wah_server.services.copy_destinations import newest_tries
 from wah_server.services.copy_job_status import ALLOWED, RETRYABLE, transition
 from wah_server.services.file_status import recompute_assets
 from wah_server.services.issues import auto_clear
+from wah_server.services.job_files import forget_planned, in_job, move_copies
 from wah_server.services.offload_reopen import withdraw
 from wah_server.services.offload_status import recompute_card
 from wah_server.services.verified_copies import restore_verified
@@ -78,11 +79,15 @@ def stop(db: Session, offload: Offload, jobs: list[CopyJob]) -> bool:
 
 
 def _release_files(db: Session, job: CopyJob) -> None:
-    """What it left unsafe is as safe as earlier copies made it, or waits for another job."""
+    """What only it would still copy is as safe as earlier copies made it, or waits for another
+    job."""
     done = {CopyStatus.SECURED, CopyStatus.INDEXED}
     if job.verify_mode is VerifyMode.NONE:
         done.add(CopyStatus.COPIED)
-    left = (AssetFile.copy_job_id == job.id) & AssetFile.copy_status.not_in(done)
+    left = in_job(job) & AssetFile.copy_status.not_in(done)
+    for other in job.offload.jobs:
+        if other.status is not OffloadStatus.CANCELED:
+            left &= ~in_job(other)
     restore_verified(db, job.offload, left, secured_only=True)
     db.execute(
         update(AssetFile)
@@ -91,12 +96,10 @@ def _release_files(db: Session, job: CopyJob) -> None:
             plan_state=PlanState.WAITING,
             copy_status=CopyStatus.WAITING,
             copy_job_id=None,
-            relative_path=None,
-            path_template_id=None,
         )
         .execution_options(synchronize_session=False)
     )
-    db.expire_all()
+    forget_planned(db, job)
 
 
 def retry_job(db: Session, actor: Actor, uuid: str, label: str | None) -> CopyJob:
@@ -113,9 +116,12 @@ def retry_job(db: Session, actor: Actor, uuid: str, label: str | None) -> CopyJo
             storage_root_id=old.storage_root_id,
             destination_path=old.destination_path,
             absolute_destination_path=old.absolute_destination_path,
+            path_template_id=old.path_template_id,
             attempt=old.attempt + 1,
         )
         job.destinations.append(again)
+        db.flush()
+        move_copies(db, old, again)
     transition(job, OffloadStatus.QUEUED)
     db.flush()
     after = {"destinations": [d.label for d in targets], "attempt": targets[0].attempt + 1}
@@ -148,7 +154,8 @@ def resolve_retried(db: Session, job: CopyJob) -> None:
 def _fixed(db: Session, job: CopyJob, issue: Issue, redone_labels: set[str]) -> bool:
     if issue.asset_file_id is not None:
         media = db.get_one(AssetFile, issue.asset_file_id)
-        if job.verify_mode is VerifyMode.NONE and media.copy_job_id == job.id:
+        its_own = (AssetFile.id == media.id) & in_job(job)
+        if job.verify_mode is VerifyMode.NONE and db.scalar(select(AssetFile.id).where(its_own)):
             return media.copy_status is CopyStatus.COPIED  # all it can be without a check
         return media.copy_status is CopyStatus.SECURED
     if issue.offload_destination_id is not None:

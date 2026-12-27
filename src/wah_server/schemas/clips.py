@@ -47,14 +47,16 @@ class ClipOut(BaseModel):
 
 
 class ClipFileOut(BaseModel):
-    """One of the clip's card files, where it was planned to land, and how safe it is."""
+    """One of the clip's card files, its copy on a location, and how safe it is."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     card_relative_path: str
-    relative_path: str | None  # under the project folder; null when not copied
-    # On the calling workstation; null if it doesn't mount the project's root.
+    # The copy to use: under the project folder, or `<location>/<path>` elsewhere. Planned ones
+    # too; null when it goes to no location.
+    relative_path: str | None
+    # On the calling workstation; null if it doesn't mount the location.
     absolute_path: str | None = None
     role: FileRole
     asset_type_key: str | None
@@ -63,7 +65,7 @@ class ClipFileOut(BaseModel):
     size_bytes: int
     checksum_algo: str | None
     checksum: str | None
-    verified_copies: int = 0  # distinct destinations holding a matching copy
+    verified_copies: int = 0  # locations and drives holding a matching copy
 
 
 class ClipProxyOut(BaseModel):
@@ -108,7 +110,6 @@ class MediaFileOut(BaseModel):
 
     id: int
     card_relative_path: str
-    relative_path: str | None
     role: FileRole
     asset_type_key: str | None
     plan_state: PlanState

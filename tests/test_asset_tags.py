@@ -155,7 +155,7 @@ def test_a_tagged_file_needs_a_path(client: TestClient, setup: Setup) -> None:
     }, "no job takes them"
     rows = [tag_row("Art/**", "graphics"), tag_row("Audio/**", "audio")]
     workflow = add_workflow(client, setup.producer, "tags_only", rows, [])
-    result = preview(client, setup, card, workflows=[workflow["uuid"]])
+    result = preview(client, setup, card, jobs=[{"workflow": workflow["uuid"]}])
     assert (result["ready"], result["unplaced"]) == (False, unplaced)
     offload = start_and_upload(client, setup, card, jobs=[job_body(workflow)])
     refused = commit(client, setup, offload["uuid"], card)
@@ -212,11 +212,11 @@ def test_who_decides_where_a_file_goes(client: TestClient, setup: Setup) -> None
     workflow = add_workflow(client, setup.producer, "graphics", rows, copies)
     card = [("Picked/a.png", 1), ("Left/b.png", 1), ("Moved/c.png", 1), ("d.png", 1)]
     mine = [
-        {"match": {"path": "Moved/**"}, "path_template": "projects"},
+        {"match": {"path": "Moved/**"}, "path_templates": ["projects"]},
         {"match": {"path": "Picked/**"}, "in_place": True},
         {"match": {"path": "Left/**"}, "in_place": True},
     ]
-    tags = {"Picked": {"path_template": "projects"}}
+    tags = {"Picked": {"path_templates": ["projects"]}}
     offload = register(client, setup, card, jobs=[job_body(workflow)], copy_rows=mine, tags=tags)
     lines = plan_lines(client, setup, offload["offload"]["uuid"])
     assert {path: (line["action"], line["target"]) for path, line in lines.items()} == {
@@ -238,10 +238,10 @@ def test_the_longest_path_wins_per_detail(client: TestClient, setup: Setup) -> N
 
 def test_same_names_clash_until_folders_are_kept(client: TestClient, setup: Setup) -> None:
     card = [("Art/v1/Logo.png", 1), ("Art/v2/logo.png", 1)]
-    tag = {"asset_type": "graphics", "path_template": "graphics"}
+    tag = {"asset_type": "graphics", "path_templates": ["graphics"]}
     together = {"Art": {**tag, "keep": "together"}}
     result = preview(client, setup, card, tags=together)
-    assert (result["ready"], result["conflicts"]) == (False, ["03_GFX/Logo.png"])
+    assert (result["ready"], result["conflicts"]) == (False, ["NAS/Projects/WAH-7/03_GFX/Logo.png"])
     by_hand = {**BY_HAND, "copy_rows": []}
     offload = start_and_upload(client, setup, card, **by_hand, tags=together)
     refused = commit(client, setup, offload["uuid"], card)
@@ -302,7 +302,7 @@ RED_MAGAZINE = [
 def test_index_files_follow_the_first_copied_clip(
     client: TestClient, setup: Setup, choice: dict, target: str | None
 ) -> None:
-    tags = {CLIPS[1]: {"path_template": "projects"}}
+    tags = {CLIPS[1]: {"path_templates": ["projects"]}}
     offload = register(client, setup, RED_MAGAZINE, tags=tags, **choice)["offload"]
     plan = types_and_targets(client, setup, offload)
     assert plan[INDEX] == ("card_extras", target)
@@ -332,7 +332,7 @@ def test_the_automatic_tags_can_be_edited(client: TestClient, setup: Setup) -> N
 
 
 def test_a_missing_value_names_the_folder_it_is_for(client: TestClient, setup: Setup) -> None:
-    tags = {"Audio": {"asset_type": "audio", "path_template": "audio"}}
+    tags = {"Audio": {"asset_type": "audio", "path_templates": ["audio"]}}
     result = preview(client, setup, [("Audio/a.wav", 1)], tags=tags)
     [missing] = result["missing_variables"]
     assert (missing["name"], missing["paths"]) == ("session", ["Audio"])
@@ -343,10 +343,14 @@ def test_a_missing_value_names_the_folder_it_is_for(client: TestClient, setup: S
     [
         ({"NOPE": {"asset_type": "audio"}}, 422, "unknown_tag_path"),
         ({"SOUND": {"asset_type": "nope"}}, 404, "unknown_asset_type"),
-        ({"SOUND": {"path_template": "nope"}}, 404, "unknown_path_template"),
-        ({"SOUND": {"path_template": "project_root"}}, 422, "path_not_offloadable"),
-        ({"SOUND": {"path_template": "proxy"}}, 422, "path_not_offloadable"),  # a render path
-        ({"SOUND": {"path_template": "shared"}}, 422, "path_not_offloadable"),  # outside it
+        ({"SOUND": {"path_templates": ["nope"]}}, 404, "unknown_path_template"),
+        ({"SOUND": {"path_templates": ["project_root"]}}, 422, "path_not_offloadable"),
+        ({"SOUND": {"path_templates": ["proxy"]}}, 422, "path_not_offloadable"),  # a render path
+        (
+            {"SOUND": {"asset_type": "audio", "path_templates": ["shared", "ocf"]}},
+            422,
+            "same_location_twice",
+        ),
         ({"SOUND": {}}, 422, "validation_failed"),
     ],
 )
@@ -364,7 +368,7 @@ def test_tags_can_change_until_the_commit(
     jobs = [job_body(setup.workflow), job_body(None)]
     offload = start_and_upload(client, setup, RED_CARD, jobs=jobs)
     url = f"/api/v1/offloads/{offload['uuid']}"
-    tags = {"SOUND": {"asset_type": "audio", "path_template": "audio"}}
+    tags = {"SOUND": {"asset_type": "audio", "path_templates": ["audio"]}}
     patched = client.patch(url, json={"tags": tags}, headers=setup.assistant)
     assert patched.status_code == 200, patched.text
     assert patched.json()["tags"]["SOUND"]["asset_type"] == "audio"
@@ -391,8 +395,8 @@ def test_a_rows_folder_counts_for_sequences_and_packages_are_no_footage(
 ) -> None:
     frames = [(f"Old/VFX/shot.{n:04}.exr", 1) for n in range(1, 4)]
     package = [("Show.dra/a.braw", 1), ("Show.dra/project.drp", 1)]
-    tags = {"Old": {"asset_type": "graphics"}, "Show.dra": {"path_template": "projects"}}
-    rows = [{"match": {"path": "**/VFX/**"}, "path_template": "graphics"}]
+    tags = {"Old": {"asset_type": "graphics"}, "Show.dra": {"path_templates": ["projects"]}}
+    rows = [{"match": {"path": "**/VFX/**"}, "path_templates": ["graphics"]}]
     result = preview(client, setup, [*frames, *package], tags=tags, copy_rows=rows)
     assert result["untagged"] == ["Show.dra"]
     tags["Show.dra"]["asset_type"] = "projects"
@@ -403,7 +407,7 @@ def test_a_rows_folder_counts_for_sequences_and_packages_are_no_footage(
 
 
 def test_a_file_cannot_take_the_name_of_a_folder(client: TestClient, setup: Setup) -> None:
-    tag = {"asset_type": "graphics", "path_template": "graphics"}
+    tag = {"asset_type": "graphics", "path_templates": ["graphics"]}
     card = [("A/Logo", 1), ("B/Logo/x.png", 1)]
     result = preview(client, setup, card, tags={"A": tag, "B": tag})
-    assert result["conflicts"] == ["03_GFX/Logo"]
+    assert result["conflicts"] == ["NAS/Projects/WAH-7/03_GFX/Logo"]

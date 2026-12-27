@@ -79,7 +79,7 @@ def _apply_copy_line(db: Session, run: Run, media: AssetFile, line: dict[str, An
     for destination_id, result in (line.get("destinations") or {}).items():
         destination = run.destinations.get(destination_id)
         if destination is not None and result.get("state") in {"verified", "written"}:
-            _record_copy(db, media, destination, result, line)
+            _record_copy(db, media, destination, result)
 
 
 def _record_copy(
@@ -87,29 +87,29 @@ def _record_copy(
     media: AssetFile,
     destination: OffloadDestination,
     result: dict[str, Any],
-    line: dict[str, Any],
 ) -> None:
     verified = result.get("state") == "verified"
     if verified and result.get("xxh64") != media.checksum:
         return
-    existing = db.scalar(
-        select(AssetFile.id).where(
+    copy = db.scalar(
+        select(AssetFile).where(
             AssetFile.source_file_id == media.id,
             AssetFile.offload_destination_id == destination.id,
         )
     )
-    if existing is None:
-        target = str(line.get("target") or line["path"])
-        path = f"{destination.destination_path}/{target}"
-        db.add(_copy(media, destination, path, verified=verified))
+    if copy is None:  # of a file that isn't in the plan
+        target = str(result.get("target") or media.card_relative_path)
+        copy = _copy(media, destination, destination.path_of(target))
+        db.add(copy)
+    copy.copy_status = CopyStatus.COPIED
+    if verified:  # only a verified copy gets a checksum, so only that counts as safe
+        copy.checksum, copy.checksum_algo = media.checksum, media.checksum_algo
+        copy.verified_at = utcnow()
     if media.copy_status in {CopyStatus.EXPECTED, CopyStatus.FAILED, CopyStatus.MISSING}:
         media.copy_status = CopyStatus.COPIED
 
 
-def _copy(
-    media: AssetFile, destination: OffloadDestination, path: str, *, verified: bool
-) -> AssetFile:
-    """Only a verified copy gets a checksum, so only that counts as safe."""
+def _copy(media: AssetFile, destination: OffloadDestination, path: str) -> AssetFile:
     return AssetFile(
         asset_id=media.asset_id,
         project_id=media.project_id,
@@ -123,9 +123,6 @@ def _copy(
         offload_destination_id=destination.id,
         storage_root_id=destination.storage_root_id,
         path=path,
-        checksum=media.checksum if verified else None,
-        checksum_algo=media.checksum_algo if verified else None,
-        verified_at=utcnow() if verified else None,
     )
 
 

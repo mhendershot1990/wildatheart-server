@@ -185,7 +185,8 @@ type FilePlace = Literal["card", "copy", "output"]
 
 
 class AssetFileOut(BaseModel):
-    """One file in one place: on the card, a verified copy of it, or where a tool wrote it."""
+    """One file in one place: on the card, a copy of it (`expected` until it is made), or where
+    a tool wrote it."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -194,7 +195,7 @@ class AssetFileOut(BaseModel):
     asset_type_key: str | None
     filename: str
     card_relative_path: str | None
-    relative_path: str | None = Field(description="Planned place in the project folder.")
+    relative_path: str | None = Field(description="Tool files: the path in the project folder.")
     destination: str | None = Field(description="Copies: the destination's label.")
     storage_root_key: str | None = Field(description="Null on the card and on shuttle drives.")
     path: str | None = Field(description="From the top of the storage root, or on the shuttle.")

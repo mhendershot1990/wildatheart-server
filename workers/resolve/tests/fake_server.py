@@ -79,7 +79,7 @@ def item(spec: tuple[str, str, str, str, str, str, str, int]) -> Json:
         "duration_frames": frames,
         "bin": bin_path,
         "steps": [4] if role == "video" else [2],
-        "files": [f"{bin_path}/{name}"],
+        "files": [f"{ROOT}/{bin_path}/{name}"],
         "status": "queued",
     }
 

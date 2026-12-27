@@ -24,6 +24,7 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.copy_job_status import RETRYABLE, RUNNING, settle_job, transition
 from wah_server.services.file_status import recompute_assets, recompute_files
 from wah_server.services.issues import IssueSpec, auto_clear, raise_issue
+from wah_server.services.job_files import in_job, none_copied
 from wah_server.services.offload_actions import resolve_retried
 from wah_server.services.offload_status import recompute_card
 from wah_server.services.reconcile import Run, reconcile_lines
@@ -94,12 +95,10 @@ def _finish(db: Session, run: Run) -> None:
         destination.transfer_log_received_at = now
     job_ok = all(d.state is DestinationState.COMPLETED for d in run.destinations.values())
     if not job_ok:
-        untouched = (AssetFile.copy_job_id == job.id) & (
-            AssetFile.copy_status == CopyStatus.EXPECTED
-        )
+        untouched = in_job(job) & (AssetFile.copy_status == CopyStatus.EXPECTED)
         restore_verified(db, job.offload, untouched)
         _flag_failed_destinations(db, run)
-    for media in _unconfirmed(db, run):
+    for media in _unconfirmed(db, run, job_ok):
         _settle_unconfirmed(db, job, media, job_ok)
     recompute_assets(db, job.offload)
     copies_nothing = job.planned_file_count == 0
@@ -122,12 +121,17 @@ def _flag_failed_destinations(db: Session, run: Run) -> None:
             raise_issue(db, run.job, spec)
 
 
-def _unconfirmed(db: Session, run: Run) -> list[AssetFile]:
-    waiting = CopyStatus.PENDING_INDEX if run.is_index else CopyStatus.EXPECTED
-    mine = select(AssetFile).where(
-        AssetFile.copy_job_id == run.job.id, AssetFile.copy_status == waiting
-    )
-    return list(db.scalars(mine))
+def _unconfirmed(db: Session, run: Run, job_ok: bool) -> list[AssetFile]:
+    """What the job should have done but its log doesn't show. After a job that failed, a file
+    with copies from elsewhere keeps its status."""
+    if run.is_index:
+        waiting = AssetFile.copy_status == CopyStatus.PENDING_INDEX
+        mine = (AssetFile.copy_job_id == run.job.id) & waiting
+    elif job_ok:
+        mine = none_copied(run.job) & (AssetFile.copy_status != CopyStatus.FAILED)
+    else:
+        mine = in_job(run.job) & (AssetFile.copy_status == CopyStatus.EXPECTED)
+    return list(db.scalars(select(AssetFile).where(mine)))
 
 
 def _settle_unconfirmed(db: Session, job: CopyJob, media: AssetFile, job_ok: bool) -> None:

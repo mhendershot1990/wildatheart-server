@@ -8,14 +8,14 @@ from wah_server.models import (
     Asset,
     AssetFile,
     AssetStatus,
+    Project,
     RenderPreset,
-    StorageRoot,
 )
 from wah_server.schemas.clips import ClipDetail, ClipFileOut, ClipOut, ClipProxyOut
+from wah_server.services.file_places import copies_to_use, shown_path
 from wah_server.services.output_files import output_file
-from wah_server.services.resolve_job_view import project_folder
 from wah_server.services.verified_copies import copy_counts
-from wah_server.services.workstation_mounts import mount_path
+from wah_server.services.workstation_mounts import absolute_path
 
 
 def clip_detail(db: Session, clip: Asset, workstation_id: int | None) -> ClipDetail:
@@ -31,17 +31,28 @@ def clip_detail(db: Session, clip: Asset, workstation_id: int | None) -> ClipDet
 def _files(db: Session, clip: Asset, workstation_id: int | None) -> list[ClipFileOut]:
     on_card = (AssetFile.asset_id == clip.id) & AssetFile.source_file_id.is_(None)
     rows = list(db.scalars(select(AssetFile).where(on_card).order_by(AssetFile.id)))
-    folder = project_folder(db, clip.project, workstation_id)
-    copies = copy_counts(db, [f.id for f in rows])
+    ids = [file.id for file in rows]
+    counts, copies = copy_counts(db, ids), copies_to_use(db, clip.project, ids)
     return [
         ClipFileOut.model_validate(file).model_copy(
             update={
-                "absolute_path": _under(folder, file.relative_path),
-                "verified_copies": copies.get(file.id, 0),
+                **_where(db, clip.project, copies.get(file.id), workstation_id),
+                "verified_copies": counts.get(file.id, 0),
             }
         )
         for file in rows
     ]
+
+
+def _where(
+    db: Session, project: Project, copy: AssetFile | None, workstation_id: int | None
+) -> dict[str, str | None]:
+    if copy is None:
+        return {"relative_path": None, "absolute_path": None}
+    return {
+        "relative_path": shown_path(project, copy),
+        "absolute_path": absolute_path(db, workstation_id, copy.storage_root, copy.path),
+    }
 
 
 def _proxies(db: Session, clip: Asset, workstation_id: int | None) -> list[ClipProxyOut]:
@@ -62,7 +73,6 @@ def _proxy(
     db: Session, asset: Asset, preset: RenderPreset, workstation_id: int | None
 ) -> ClipProxyOut:
     file = output_file(asset)
-    root, on_root = file.storage_root, file.path or ""
     return ClipProxyOut(
         render_preset=preset.uuid,
         render_preset_key=preset.key,
@@ -71,23 +81,8 @@ def _proxy(
         status=asset.status,
         storage_root=file.storage_root_key or "",
         relative_path=file.relative_path or "",
-        root_relative_path=on_root,
-        absolute_path=_on_root(db, root, on_root, workstation_id) if root else None,
+        root_relative_path=file.path or "",
+        absolute_path=absolute_path(db, workstation_id, file.storage_root, file.path),
         size_bytes=file.size_bytes,
         linked_in_resolve_at=asset.linked_in_resolve_at,
     )
-
-
-def _on_root(
-    db: Session, root: StorageRoot, on_root: str, workstation_id: int | None
-) -> str | None:
-    if workstation_id is None:
-        return None
-    mount = mount_path(db, workstation_id, root)
-    return None if mount is None else f"{mount.rstrip('/')}/{on_root}"
-
-
-def _under(folder: str | None, relative: str | None) -> str | None:
-    if folder is None or relative is None:
-        return None
-    return f"{folder}/{relative}"
