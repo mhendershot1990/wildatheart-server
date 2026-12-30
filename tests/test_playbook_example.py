@@ -71,8 +71,8 @@ def test_episode_folder_and_versioned_outputs(
     assert episode["root_path"] == EPISODE_ROOT
     assert episode["storage_root_key"] == "primary"
 
-    final = _resolve(client, setup, episode, "final", ext="mov")
-    assert final["relative_path"] == "03_DELIVERABLES/FINAL/CAP_Grace-Notes_v01.mov"
+    final = _resolve(client, setup, episode, "final", timeline="Trailer", ext="mov")
+    assert final["relative_path"] == "03_DELIVERABLES/FINAL/CAP_Grace-Notes_Trailer_v01.mov"
     assert final["absolute_path"] == f"/Volumes/WAH-RAID/{EPISODE_ROOT}/{final['relative_path']}"
     subs = _resolve(client, setup, episode, "subtitles", lang="es", ext="srt")
     assert subs["relative_path"] == (
