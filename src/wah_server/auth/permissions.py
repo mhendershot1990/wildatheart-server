@@ -39,8 +39,8 @@ CAPABILITIES: dict[str, Rule] = {
     "users.manage": ADMIN_ONLY,
     "api_keys.manage": ADMIN_ONLY,
     "workstations.manage": ADMIN_ONLY,
-    # Setting up the workstation you sign in on: anyone who can offload.
-    "workstation.own": Rule(roles=PRODUCERS | {Role.ASSISTANT}),
+    # Setting up the workstation you sign in on: everyone who works with files.
+    "workstation.own": Rule(roles=PRODUCERS | {Role.EDITOR, Role.ASSISTANT}),
     "audit.read": ADMIN_ONLY,
     "admin.read": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:read"})),
     "admin.backup": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),

@@ -65,7 +65,7 @@ def test_the_first_send_makes_the_resolve_project(studio: Studio, client: TestCl
         assert studio.send(clips=[clip], workflow="proxies")["status"] == 201
     made = client.get(url, headers=studio.producer).json()
     assert [(r["key"], r["is_main"], r["db_name"]) for r in made] == [
-        ("main", True, "Local Database")
+        ("renders", True, "Local Database")
     ]
 
 
@@ -138,7 +138,7 @@ def test_timecode_flags(studio: Studio) -> None:
     assert item["bin"] == "01_ORIGINALS/A001"
     assert item["files"] == ["/Volumes/WAH/Projects/CAP-1/01_ORIGINALS/A001/A001C001.mov"]
     assert detail["project_folder"] == "/Volumes/WAH/Projects/CAP-1"
-    assert detail["resolve_project"]["project_name"] == "CAP-1_Grace"
+    assert detail["resolve_project"]["project_name"] == "CAP-1_renders"
 
 
 def test_only_renderable_clips(studio: Studio) -> None:

@@ -1,4 +1,4 @@
-"""A launcher registering and setting up its own Mac (dev-docs/03 This Mac)."""
+"""A Mac registering and setting itself up (dev-docs/03 This Mac)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -49,9 +49,10 @@ def test_it_sets_its_own_name_and_folders(client: TestClient, assistant: H) -> N
     assert client.get(f"{URL}/mounts", headers=mine).json() == []
 
 
-def test_someone_who_cant_offload_changes_nothing(client: TestClient) -> None:
-    make_user("ed", Role.EDITOR)
-    assert client.post(URL, json=MAC, headers=login(client, "ed")).status_code == 403
+@pytest.mark.parametrize(("role", "status"), [(Role.EDITOR, 200), (Role.VIEWER, 403)])
+def test_who_may_set_up_their_mac(client: TestClient, role: Role, status: int) -> None:
+    make_user("ed", role)
+    assert client.post(URL, json=MAC, headers=login(client, "ed")).status_code == status
 
 
 def test_the_admin_page_only_shows_its_folders(client: TestClient, admin_headers: H) -> None:

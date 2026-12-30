@@ -1,4 +1,4 @@
-"""The calling workstation's own setup, from its launcher (dev-docs/04 This Mac)."""
+"""The calling workstation's own setup, from its launcher or Resolve plugin (dev-docs/04)."""
 
 from typing import Annotated
 
@@ -25,7 +25,7 @@ def get_own(principal: Anyone) -> WorkstationOut:
 
 @router.post("", response_model=WorkstationOut)
 def register(body: WorkstationRegister, principal: Owner) -> WorkstationOut:
-    """Find or add the calling workstation. Safe to repeat: the launcher does at each sign-in."""
+    """Find or add the calling workstation. Safe to repeat at each sign-in."""
     with transaction(write=True) as db:
         return WorkstationOut.model_validate(register_own(db, principal.actor, body))
 
