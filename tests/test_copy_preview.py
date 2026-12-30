@@ -173,6 +173,7 @@ def test_viewers_cannot_preview(client: TestClient, setup: Setup) -> None:
 def test_every_file_is_listed_with_its_tag_and_paths(client: TestClient, setup: Setup) -> None:
     lines = [*LINES, {"path": "Notes/read_me.pages", "size": 5}]
     files = _preview(client, setup, lines=lines)["files"]
+    assert sum(f["file_count"] for f in files) == len(lines)
     copied = {f["asset_type"]: f["path_templates"] for f in files if f["action"] == "copy"}
     assert copied["ocf"] == ["ocf"]
     waiting = next(f for f in files if f["action"] == "wait")
@@ -180,5 +181,6 @@ def test_every_file_is_listed_with_its_tag_and_paths(client: TestClient, setup: 
         "action": "wait",
         "asset_type": None,
         "path_templates": [],
+        "file_count": 1,
         "paths": ["Notes"],
     }

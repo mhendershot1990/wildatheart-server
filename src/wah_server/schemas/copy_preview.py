@@ -129,7 +129,8 @@ class PlanFiles(BaseModel):
     action: PlanAction
     asset_type: str | None  # null: untagged
     path_templates: list[str]  # where they go on locations
-    paths: list[str]  # files, or whole folders
+    file_count: int
+    paths: list[str]  # files, or whole folders; empty for a source of more than 20,000 files
 
 
 class PlanPreview(BaseModel):
@@ -142,7 +143,7 @@ class PlanPreview(BaseModel):
     jobs: list[PlanJob]
     folders: list[PlanFolder]
     tags: list[PlanTag]  # tagged paths that cover something, by path
-    files: list[PlanFiles]  # every file; empty for a source of more than 20,000
+    files: list[PlanFiles]  # every file once
     untagged: list[str]  # files, or whole folders, a job takes but nothing tags
     waiting: list[Waiting]  # doesn't stop the other files
     clashes: list[Clash]

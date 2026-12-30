@@ -82,10 +82,9 @@ def job_summary(plan: Plan, sizes: dict[str, int], workflows: Iterable[str]) -> 
 
 
 def file_summary(plan: Plan) -> list[PlanFiles]:
-    """What every file is tagged as and where it goes; too long a list for a big source."""
+    """What every file is tagged as and where it goes. A big source's paths would be too many."""
     everything = [file.path for file in plan.files()]
-    if len(everything) > PREVIEW_LINES:
-        return []
+    is_big = len(everything) > PREVIEW_LINES
     alike: dict[tuple[PlanAction, str | None, tuple[str, ...]], list[str]] = defaultdict(list)
     for file in plan.files():
         places = (place for take in file.decision.takes for place in take.places)
@@ -97,7 +96,8 @@ def file_summary(plan: Plan) -> list[PlanFiles]:
             action=action,
             asset_type=tag,
             path_templates=list(templates),
-            paths=whole_folders(paths, everything),
+            file_count=len(paths),
+            paths=[] if is_big else whole_folders(paths, everything),
         )
         for (action, tag, templates), paths in sorted(alike.items(), key=str)
     ]
