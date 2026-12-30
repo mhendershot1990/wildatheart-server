@@ -123,6 +123,15 @@ class PlanFolder(BaseModel):
     bytes: int
 
 
+class PlanFiles(BaseModel):
+    """Files with the same tag, action and paths."""
+
+    action: PlanAction
+    asset_type: str | None  # null: untagged
+    path_templates: list[str]  # where they go on locations
+    paths: list[str]  # files, or whole folders
+
+
 class PlanPreview(BaseModel):
     roll_name: str | None
     card_format: str
@@ -133,6 +142,7 @@ class PlanPreview(BaseModel):
     jobs: list[PlanJob]
     folders: list[PlanFolder]
     tags: list[PlanTag]  # tagged paths that cover something, by path
+    files: list[PlanFiles]  # every file; empty for a source of more than 20,000
     untagged: list[str]  # files, or whole folders, a job takes but nothing tags
     waiting: list[Waiting]  # doesn't stop the other files
     clashes: list[Clash]

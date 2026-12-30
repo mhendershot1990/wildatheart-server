@@ -4,7 +4,15 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 
 from wah_server.models import PlanAction, PlanSource, PlanState
-from wah_server.schemas.copy_preview import Clash, PlanFolder, PlanJob, PlanTag, Waiting
+from wah_server.schemas.copy_preview import (
+    PREVIEW_LINES,
+    Clash,
+    PlanFiles,
+    PlanFolder,
+    PlanJob,
+    PlanTag,
+    Waiting,
+)
 from wah_server.services.plan_model import TAKEN, Plan, PlannedFile
 
 ACTIONS = {
@@ -71,6 +79,28 @@ def job_summary(plan: Plan, sizes: dict[str, int], workflows: Iterable[str]) -> 
             job.file_count += 1
             job.bytes += sizes[file.path]
     return [*jobs.values(), *([by_hand] if by_hand.file_count else [])]
+
+
+def file_summary(plan: Plan) -> list[PlanFiles]:
+    """What every file is tagged as and where it goes; too long a list for a big source."""
+    everything = [file.path for file in plan.files()]
+    if len(everything) > PREVIEW_LINES:
+        return []
+    alike: dict[tuple[PlanAction, str | None, tuple[str, ...]], list[str]] = defaultdict(list)
+    for file in plan.files():
+        places = (place for take in file.decision.takes for place in take.places)
+        templates = tuple(dict.fromkeys(place.path_template.key for place in places))
+        tag = file.asset_type.key if file.asset_type else None
+        alike[ACTIONS[file.decision.state], tag, templates].append(file.path)
+    return [
+        PlanFiles(
+            action=action,
+            asset_type=tag,
+            path_templates=list(templates),
+            paths=whole_folders(paths, everything),
+        )
+        for (action, tag, templates), paths in sorted(alike.items(), key=str)
+    ]
 
 
 def waiting_summary(plan: Plan) -> list[Waiting]:
