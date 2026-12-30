@@ -34,6 +34,7 @@ MODELS = {
     StepType.BUILD_TIMELINE: BuildTimelineStep,
     StepType.RENDER: RenderStep,
 }
+MISSING = {"path template": "output path", "asset type": "output tag", "preset": "render preset"}
 TICK_BOXES = ("retain_embedded_audio", "retain_video_metadata", "link_as_proxy")
 AUDIO_FROM = {
     AudioFrom.SELECTION: "The clips selected",
@@ -54,7 +55,7 @@ def step_choices(db: Session) -> dict[str, Any]:
         "audio_sources": AUDIO_SOURCES,
         "modes": SYNC_MODES,
         "per": RENDER_PER,
-        "presets": {p.key: f"{p.label} ({p.key})" for p in presets},
+        "presets": {p.key: p.label for p in presets},
     }
 
 
@@ -114,6 +115,10 @@ def _reason(error: ValidationError) -> str:
     first = error.errors()[0]
     field = str(first["loc"][0]).replace("_", " ") if first["loc"] else ""
     if first["type"] == "missing":
-        return "say which audio to sync" if field == "match" else f"choose the {field}"
+        return (
+            "say which audio to sync"
+            if field == "match"
+            else f"choose the {MISSING.get(field, field)}"
+        )
     reason = first["msg"].removeprefix("Value error, ")
     return f"{field}: {reason}" if field else reason

@@ -13,24 +13,16 @@
     <a class="brand" href="/admin">wah-server admin</a>
     {% if me and not me.principal.must_change_password %}
     <nav>
-      <a href="/admin">Dashboard</a>
-      <a href="/admin/users">Users</a>
-      <a href="/admin/api-keys">API keys</a>
-      <a href="/admin/workstations">Workstations</a>
-      <a href="/admin/storage-roots">Locations</a>
-      <a href="/admin/asset-types">Asset types</a>
-      <a href="/admin/file-types">File types</a>
-      <a href="/admin/project-fields">Project fields</a>
-      <a href="/admin/path-templates">Path templates</a>
-      <a href="/admin/automatic-tags">Automatic tags</a>
-      <a href="/admin/workflows">Workflows</a>
-      <a href="/admin/project-code">Project code</a>
-      <a href="/admin/folder-check">Folder check</a>
-      <a href="/admin/render-presets">Render presets</a>
-      <a href="/admin/resolve-projects">Resolve projects</a>
-      <a href="/admin/software">Software</a>
-      <a href="/admin/audit">Audit log</a>
-      <a href="/admin/tables">Tables</a>
+      {% set here = request.url.path ~ "/" %}
+      <a href="/admin"{% if here == "/admin/" %} aria-current="page"{% endif %}>Dashboard</a>
+      {% for menu, pages in menus.items() %}
+      <details class="menu" name="menu">
+        <summary>{{ menu }}</summary>
+        <ul>
+          {% for url, title in pages.items() %}<li><a href="{{ url }}"{% if here.startswith(url ~ "/") %} aria-current="page"{% endif %}>{{ title }}</a></li>{% endfor %}
+        </ul>
+      </details>
+      {% endfor %}
     </nav>
     {% endif %}
     {% if me %}

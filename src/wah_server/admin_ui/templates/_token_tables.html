@@ -1,0 +1,22 @@
+{% for group in token_groups %}
+<h2>{{ group.title }}</h2>
+<p class="hint">Has a value: {{ group.has_value }}</p>
+{% if group.tokens %}
+<div class="scroll">
+<table class="tokens">
+  <thead><tr><th>Token</th><th>What it is</th><th>Example</th></tr></thead>
+  <tbody>
+  {% for t in group.tokens %}
+    <tr>
+      <td><code class="token">{{ "{" ~ t.name ~ "}" }}</code></td>
+      <td>{{ t.meaning }}</td>
+      <td><code>{{ t.example }}</code></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="hint">No project fields yet.</p>
+{% endif %}
+{% endfor %}

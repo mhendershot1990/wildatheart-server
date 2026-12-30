@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Project code{% endblock %}
+{% block title %}Project code and folder name{% endblock %}
 {% block content %}
-<h1>Project code</h1>
+<h1>Project code and folder name</h1>
+<h2>Project code</h2>
 <p class="hint">New project suggests a code from this template; the code can still be changed before the project is created. Leave it empty to type codes freely. Codes never change once a project has files.</p>
 <form method="post" action="/admin/project-code" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -14,7 +15,7 @@
   </div>
 </form>
 <section class="preview" aria-labelledby="sample-title">
-  <h2 id="sample-title">Sample</h2>
+  <h3 id="sample-title">Sample</h3>
   {% if preview %}
   <p>The template you typed gives <code>{{ preview }}</code> for the first project with these sample values.</p>
   {% endif %}
@@ -24,17 +25,30 @@
   <p class="hint">No template saved: codes are typed freely.</p>
   {% endif %}
 </section>
-<section id="tokens">
-<h2>Tokens</h2>
+<details class="part" id="tokens">
+<summary><h2>Tokens you can use in the code</h2></summary>
 <table class="tokens">
   <thead><tr><th>Token</th><th>What it is</th><th>Sample</th></tr></thead>
   <tbody>
-    <tr><td><code class="token">{seq}</code></td><td>The next number. Pad it with a format: <code>{seq:03}</code> gives 001.</td><td><code>1</code></td></tr>
-    <tr><td><code class="token">{year}</code></td><td>This year.</td><td><code>{{ year }}</code></td></tr>
+    {% include "_code_tokens.html" %}
     {% for name, example in samples.items() %}
     <tr><td><code class="token">{{ "{" ~ name ~ "}" }}</code></td><td>A project field (Project fields page).</td><td><code>{{ example }}</code></td></tr>
     {% endfor %}
   </tbody>
 </table>
-</section>
+</details>
+
+<h2 id="folder">Project folder</h2>
+<form method="post" action="/admin/project-code/folder#folder" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ project_folder.version }}">
+  <label>New project folders are named by the path
+    <select name="path_template" required>
+      {% if not project_folder.path_template %}<option value="">Choose one</option>{% endif %}
+      {% for p in folder_paths %}<option value="{{ p.key }}"{% if p.key == project_folder.path_template %} selected{% endif %}>{{ p.label }}: {{ p.folder }}</option>{% endfor %}
+    </select>
+    <span class="hint">Any <a href="/admin/path-templates">path</a> of the type Folder. Projects that already exist keep their folder.</span>
+  </label>
+  <button type="submit">Save</button>
+</form>
 {% endblock %}

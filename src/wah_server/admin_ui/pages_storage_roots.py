@@ -13,11 +13,12 @@ from wah_server.models import StorageRoot
 from wah_server.schemas.storage import StorageRootCreate, StorageRootUpdate
 from wah_server.services import storage_roots
 from wah_server.services.common import get_by_uuid
+from wah_server.services.new_keys import free_key
 
 router = APIRouter(prefix="/storage-roots")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
-CREATE_FIELDS = ["key", "label", "description"]
+CREATE_FIELDS = ["label", "description"]
 EDIT_FIELDS = ["label", "description", "version"]
 
 
@@ -59,12 +60,13 @@ def create_root(request: Request, post: ManagerPost) -> HTMLResponse:
     fields: dict[str, Any] = values(post.form, CREATE_FIELDS)
     _blank_to_none(fields, "description")
     try:
-        data = build(StorageRootCreate, fields)
         with transaction(write=True) as db:
+            key = free_key(db, StorageRoot, fields["label"])
+            data = build(StorageRootCreate, {**fields, "key": key})
             created = storage_roots.create_root(db, post.user.actor, data)
     except AppError as error:
         return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
-    return _list_page(request, post.user, {"notice": f"Added {created.key}."})
+    return _list_page(request, post.user, {"notice": f"Added {created.label}."})
 
 
 @router.get("/{uuid}")

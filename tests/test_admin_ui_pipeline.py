@@ -1,4 +1,4 @@
-"""Admin pages for asset types and path templates (producers and admins)."""
+"""Admin pages for tags and paths (producers and admins)."""
 
 import re
 
@@ -10,6 +10,7 @@ from tests.conftest import make_asset_types, make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.db.engine import transaction
 from wah_server.models import AssetType, PathTemplate, PathType, Role
+from wah_server.services.project_root import describe_project_folder
 
 
 @pytest.fixture
@@ -48,10 +49,10 @@ def test_viewers_are_turned_away(client: TestClient) -> None:
 
 
 def test_add_edit_and_archive_an_asset_type(producer: TestClient) -> None:
-    form = {"key": "sfx", "label": "Sound effects", "description": ""}
+    form = {"label": "SFX", "description": ""}
     added = post_form(producer, "/admin/asset-types", "/admin/asset-types", form)
     assert added.status_code == 200
-    assert "Added sfx." in added.text
+    assert "Added SFX." in added.text
     sfx = _one(AssetType, key="sfx")
     assert sfx.description is None
 
@@ -71,7 +72,6 @@ def test_add_edit_and_archive_an_asset_type(producer: TestClient) -> None:
 
 def test_add_and_edit_a_path_template(producer: TestClient) -> None:
     form = {
-        "key": "finals",
         "label": "Finals",
         "type": "render",
         "storage_root": "primary",
@@ -79,11 +79,11 @@ def test_add_and_edit_a_path_template(producer: TestClient) -> None:
         "file_name": "{project_code}_final_v{version:02}.{ext}",
     }
     added = post_form(producer, "/admin/path-templates", "/admin/path-templates", form)
-    assert "Added finals." in added.text
+    assert "Added Finals." in added.text
     path_template = _one(PathTemplate, key="finals")
     assert path_template.type is PathType.RENDER
 
-    bad = {**form, "key": "broken", "folder": "/abs/{date}"}
+    bad = {**form, "folder": "/abs/{date}"}
     refused = post_form(producer, "/admin/path-templates", "/admin/path-templates", bad)
     assert refused.status_code == 422
     assert "relative" in refused.text
@@ -104,14 +104,17 @@ def test_add_and_edit_a_path_template(producer: TestClient) -> None:
 
 def test_choose_what_names_new_project_folders(producer: TestClient) -> None:
     page = "/admin/path-templates"
-    form = {"key": "by_code", "label": "By code", "type": "folder", "storage_root": "primary"}
+    form = {"label": "By code", "type": "folder", "storage_root": "primary"}
     post_form(producer, page, page, {**form, "folder": "Jobs/{project_code}"})
     edit_page = f"{page}/{_one(PathTemplate, key='by_code').uuid}"
-    assert "Archive by_code" in producer.get(edit_page).text
+    assert "Archive By code" in producer.get(edit_page).text
 
-    choice = {"path_template": "by_code", "version": _version_on(producer.get(page).text)}
-    chosen = post_form(producer, page, f"{page}/project-folder", choice)
-    assert "New project folders are named by by_code." in chosen.text
-    assert "Archive by_code" not in producer.get(edit_page).text
-    stale = post_form(producer, page, f"{page}/project-folder", choice)
+    page = "/admin/project-code"
+    with transaction(write=False) as db:
+        version = str(describe_project_folder(db).version)
+    choice = {"path_template": "by_code", "version": version}
+    chosen = post_form(producer, page, f"{page}/folder", choice)
+    assert "New project folders use this path." in chosen.text
+    assert "Archive By code" not in producer.get(edit_page).text
+    stale = post_form(producer, page, f"{page}/folder", choice)
     assert stale.status_code == 409

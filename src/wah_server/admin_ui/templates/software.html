@@ -2,7 +2,7 @@
 {% block title %}Software{% endblock %}
 {% block content %}
 <h1>Software</h1>
-<p class="hint">Launcher and Resolve-plugin builds this server pulled from GitHub onto the NAS (<code>{{ share_path }}</code>). Workstations install the <strong>promoted</strong> build of each package automatically; promoting an older one rolls them back.</p>
+<p class="hint">Launcher and Resolve-plugin builds this server pulled from GitHub onto the NAS (<code>{{ share_path }}</code>). Macs install the <strong>promoted</strong> build of each package automatically; promoting an older one rolls them back.</p>
 {% if not configured %}<p class="message error">WAH_SOFTWARE_DIR isn't set, so nothing can be synced yet.</p>{% endif %}
 <form method="post" action="/admin/software/sync">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -33,8 +33,8 @@ def _root(key: str) -> StorageRoot:
 def test_add_edit_and_archive_a_root(admin: TestClient) -> None:
     page = "/admin/storage-roots"
     assert "primary" in admin.get(page).text
-    added = post_form(admin, page, page, {"key": "lucid", "label": "LucidLink"})
-    assert "Added lucid." in added.text
+    added = post_form(admin, page, page, {"label": "Lucid"})
+    assert "Added Lucid." in added.text
     edit_page = f"{page}/{_root('lucid').uuid}"
     form = {"label": "Lucid", "description": "", "version": _version_on(admin.get(edit_page).text)}
     assert "Saved." in post_form(admin, edit_page, edit_page, form).text
@@ -42,13 +42,13 @@ def test_add_edit_and_archive_a_root(admin: TestClient) -> None:
     archived = post_form(admin, edit_page, f"{edit_page}/archive", {"version": version})
     assert "Archived." in archived.text
     primary_page = admin.get(f"{page}/{_root('primary').uuid}").text
-    assert "Archive primary" not in primary_page
+    assert "/archive" not in primary_page
 
 
 def test_set_and_remove_a_mount(admin: TestClient) -> None:
     form = {"hostname": "bay", "display_name": "Bay", "os": "macos", "primary_mount": "/V/N"}
     post_form(admin, "/admin/workstations", "/admin/workstations", form)
-    post_form(admin, "/admin/storage-roots", "/admin/storage-roots", {"key": "arc", "label": "A"})
+    post_form(admin, "/admin/storage-roots", "/admin/storage-roots", {"label": "Arc"})
     with transaction(write=False) as db:
         station = db.scalars(select(Workstation)).one()
     page = f"/admin/workstations/{station.uuid}"
@@ -64,9 +64,9 @@ def test_set_and_remove_a_mount(admin: TestClient) -> None:
 
 def test_project_fields_and_options_pages(admin: TestClient) -> None:
     page = "/admin/project-fields"
-    form = {"key": "program", "label": "Program", "field_type": "choice", "sort_order": "1"}
-    assert "Added program." in post_form(admin, page, page, {**form, "required": "1"}).text
-    bad = post_form(admin, page, page, {**form, "key": "day"})
+    form = {"label": "Program", "field_type": "choice", "sort_order": "1"}
+    assert "Added Program." in post_form(admin, page, page, {**form, "required": "1"}).text
+    bad = post_form(admin, page, page, {**form, "label": ""})
     assert bad.status_code == 422
     with transaction(write=False) as db:
         field = db.scalars(select(ProjectField)).one()
@@ -96,7 +96,6 @@ def test_project_fields_and_options_pages(admin: TestClient) -> None:
 def test_add_a_folder_made_with_every_project(admin: TestClient) -> None:
     page = "/admin/path-templates"
     form = {
-        "key": "docs",
         "label": "Documents",
         "type": "folder",
         "folder": "{project_path}/02_OTHER ASSETS/DOCUMENTS",
@@ -104,7 +103,7 @@ def test_add_a_folder_made_with_every_project(admin: TestClient) -> None:
         "create_on_project_start": "1",
     }
     added = post_form(admin, page, page, form)
-    assert "Added docs." in added.text
+    assert "Added Documents." in added.text
     assert "made with every new project" in added.text
-    named = post_form(admin, page, page, {**form, "key": "named", "file_name": "{ext}"})
+    named = post_form(admin, page, page, {**form, "file_name": "{ext}"})
     assert named.status_code == 422, "only a render path template has a file name"

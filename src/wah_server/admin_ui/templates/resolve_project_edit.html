@@ -16,7 +16,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ reference.version }}">
   <p class="hint">No new jobs go to this Resolve project. Jobs already sent keep it.</p>
-  <button type="submit">Archive {{ reference.key }}</button>
+  <button type="submit">Archive {{ reference.label }}</button>
 </form>
 {% endif %}
 {% endblock %}

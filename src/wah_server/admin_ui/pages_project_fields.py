@@ -16,11 +16,12 @@ from wah_server.models import FieldType, ProjectField
 from wah_server.schemas.project_fields import ProjectFieldCreate, ProjectFieldUpdate
 from wah_server.services import project_fields
 from wah_server.services.common import get_by_uuid
+from wah_server.services.new_keys import free_key
 
 router = APIRouter(prefix="/project-fields")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
-CREATE_FIELDS = ["key", "label", "field_type", "pattern", "sort_order"]
+CREATE_FIELDS = ["label", "field_type", "pattern", "sort_order"]
 EDIT_FIELDS = ["key", "label", "pattern", "sort_order", "group_key", "group_label", "version"]
 
 
@@ -74,12 +75,13 @@ def list_fields(request: Request, me: Manager) -> HTMLResponse:
 def create_field(request: Request, post: ManagerPost) -> HTMLResponse:
     fields = _from_form(post, CREATE_FIELDS)
     try:
-        data = build(ProjectFieldCreate, fields)
         with transaction(write=True) as db:
+            key = free_key(db, ProjectField, fields["label"])
+            data = build(ProjectFieldCreate, {**fields, "key": key})
             created = project_fields.create_field(db, post.user.actor, data)
     except AppError as error:
         return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
-    return _list_page(request, post.user, {"notice": f"Added {created.key}."})
+    return _list_page(request, post.user, {"notice": f"Added {created.label}."})
 
 
 @router.get("/{uuid}")

@@ -74,7 +74,7 @@ def create_workstation(request: Request, post: AdminPost) -> HTMLResponse:
             station = workstations.create_workstation(db, post.user.actor, data)
     except AppError as error:
         return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
-    return _list_page(request, post.user, {"notice": f"Registered {station.display_name}."})
+    return _list_page(request, post.user, {"notice": f"Added {station.display_name}."})
 
 
 @router.get("/{uuid}")
