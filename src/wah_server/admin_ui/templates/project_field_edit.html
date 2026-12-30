@@ -8,8 +8,8 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
   <label>Token <input name="key" value="{{ values.key }}" {% if field.projects_using %}readonly{% endif %} required>
-    <span class="hint">{% if field.projects_using %}🔒 Locked: projects use it.{% else %}Can change until a project uses it; saved templates are updated to match.{% endif %}</span></label>
-  <label>Label <input name="label" value="{{ values.label }}" required></label>
+    <span class="hint">{% if field.projects_using %}🔒 Locked: projects use it.{% else %}Can change until a project uses it; saved paths are updated to match.{% endif %}</span></label>
+  <label>Name <input name="label" value="{{ values.label }}" required></label>
   {% if field.field_type.value == "text" %}<label>Pattern <input name="pattern" value="{{ values.pattern }}"></label>{% endif %}
   <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ values.sort_order }}"></label>
   {% if field.field_type.value == "choice" %}
@@ -125,8 +125,8 @@
 <form method="post" action="/admin/project-fields/{{ field.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ field.version }}">
-  <p class="hint">New projects stop asking for it. Values already stored stay and still fill templates.</p>
-  <button type="submit">Archive {{ field.key }}</button>
+  <p class="hint">New projects stop asking for it. Values already stored stay and still fill paths.</p>
+  <button type="submit">Archive {{ field.label }}</button>
 </form>
 {% endif %}
 {% endblock %}

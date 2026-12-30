@@ -13,6 +13,7 @@ from wah_server.models import ProjectStatus, ResolveProject
 from wah_server.schemas.resolve_projects import ResolveProjectCreate, ResolveProjectUpdate
 from wah_server.services import projects, resolve_projects
 from wah_server.services.common import PageRequest, get_by_uuid
+from wah_server.services.new_keys import free_resolve_project_key
 
 router = APIRouter(prefix="/resolve-projects")
 Manager = Annotated[UiUser, Depends(page("projects.manage"))]
@@ -73,15 +74,21 @@ def list_references(request: Request, me: Manager) -> HTMLResponse:
 
 @router.post("")
 def create_reference(request: Request, post: ManagerPost) -> HTMLResponse:
-    fields = _submitted(post, ["key", *TEXT_FIELDS])
+    fields = _submitted(post, TEXT_FIELDS)
     project_uuid = text(post.form, "project")
     try:
-        data = build(ResolveProjectCreate, fields)
         with transaction(write=True) as db:
+            key = free_resolve_project_key(db, project_uuid, fields["label"])
+            data = build(ResolveProjectCreate, {**fields, "key": key})
             created = resolve_projects.create_reference(db, post.user.actor, project_uuid, data)
     except AppError as error:
-        return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
-    return _list_page(request, post.user, {"notice": f"Added {created.key}."})
+        return _list_page(
+            request,
+            post.user,
+            {"error": error, "values": {**fields, "project": project_uuid}},
+            error.status,
+        )
+    return _list_page(request, post.user, {"notice": f"Added {created.label}."})
 
 
 @router.get("/{uuid}")

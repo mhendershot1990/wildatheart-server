@@ -1,4 +1,4 @@
-  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Name <input name="label" value="{{ values.label }}" required></label>
   <label>Resolve project name <input name="project_name" value="{{ values.project_name }}" required></label>
   <label class="check"><input type="checkbox" name="is_main" value="1" {% if values.is_main %}checked{% endif %}> Main Resolve project (jobs go here unless told otherwise)</label>
   <label class="check"><input type="checkbox" name="create_if_missing" value="1" {% if values.create_if_missing %}checked{% endif %}> Create it in Resolve on first use</label>
@@ -17,7 +17,7 @@
   </fieldset>
   <fieldset>
     <legend>Blackmagic Cloud project</legend>
-    <label>Media path template <input name="cloud_media_template" value="{{ values.cloud_media_template }}" placeholder="ocf"></label>
+    <label>Key of the path for its media <input name="cloud_media_template" value="{{ values.cloud_media_template }}" placeholder="ocf"></label>
     <label>Sync mode
       <select name="cloud_sync_mode">
         {% for mode in ["none", "proxy_only", "proxy_and_orig"] %}<option value="{{ mode }}" {% if values.cloud_sync_mode == mode %}selected{% endif %}>{{ mode }}</option>{% endfor %}

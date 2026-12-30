@@ -13,6 +13,7 @@ from wah_server.models import PRIMARY_ROOT, PathTemplate, PathType
 from wah_server.schemas.assets import PathTemplateCreate, PathTemplateUpdate
 from wah_server.services import path_templates, storage_roots
 from wah_server.services.common import get_by_uuid
+from wah_server.services.new_keys import free_key
 from wah_server.services.path_preview import (
     Samples,
     TemplateDraft,
@@ -20,13 +21,13 @@ from wah_server.services.path_preview import (
     preview_path_template,
 )
 from wah_server.services.path_tokens import token_groups
-from wah_server.services.project_root import describe_project_folder, set_project_folder
+from wah_server.services.project_root import describe_project_folder
 
 router = APIRouter(prefix="/path-templates")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 TEMPLATE_FIELDS = ["label", "folder", "file_name", "storage_root"]
-CREATE_FIELDS = ["key", "type", *TEMPLATE_FIELDS]
+CREATE_FIELDS = ["type", *TEMPLATE_FIELDS]
 PREVIEW_ONLY = "Preview only: nothing was saved."
 
 
@@ -45,6 +46,7 @@ def _choices() -> dict[str, Any]:
         samples = load_samples(db)
     return {
         "roots": roots,
+        "root_labels": {r.key: r.label for r in roots},
         "types": list(PathType),
         "token_groups": tokens,
         "samples": samples,
@@ -124,24 +126,13 @@ def create_path_template(request: Request, post: ManagerPost) -> HTMLResponse:
         context["preview_of"] = _draft(fields.get("type") or "", fields)
         return _list_page(request, post.user, context)
     try:
-        data = build(PathTemplateCreate, fields)
         with transaction(write=True) as db:
+            key = free_key(db, PathTemplate, fields["label"])
+            data = build(PathTemplateCreate, {**fields, "key": key})
             created = path_templates.create_path_template(db, post.user.actor, data)
     except AppError as error:
         return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
-    return _list_page(request, post.user, {"notice": f"Added {created.key}."})
-
-
-@router.post("/project-folder")
-def choose_project_folder(request: Request, post: ManagerPost) -> HTMLResponse:
-    key = text(post.form, "path_template")
-    try:
-        version = record_version(text(post.form, "version"))
-        with transaction(write=True) as db:
-            set_project_folder(db, post.user.actor, key, version or None)
-    except AppError as error:
-        return _list_page(request, post.user, {"error": error}, error.status)
-    return _list_page(request, post.user, {"notice": f"New project folders are named by {key}."})
+    return _list_page(request, post.user, {"notice": f"Added {created.label}."})
 
 
 @router.get("/{uuid}")

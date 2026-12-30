@@ -27,16 +27,16 @@ def get_active_type(db: Session, key: str) -> AssetType:
     """An asset type by key that may be given to new files (404 / 409 archived)."""
     asset_type = db.scalar(select(AssetType).where(AssetType.key == key))
     if asset_type is None:
-        raise AppError(404, "unknown_asset_type", f"No asset type '{key}'.", {"key": key})
+        raise AppError(404, "unknown_asset_type", f"No tag '{key}'.", {"key": key})
     if asset_type.archived_at is not None:
-        raise AppError(409, "asset_type_archived", f"Asset type '{key}' is archived.")
+        raise AppError(409, "asset_type_archived", f"The tag '{key}' is archived.")
     return asset_type
 
 
 def create_asset_type(db: Session, actor: Actor, data: AssetTypeCreate) -> AssetType:
     """Add an asset type; its key is permanent."""
     if db.scalar(select(AssetType.id).where(AssetType.key == data.key)) is not None:
-        raise AppError(409, "asset_type_key_taken", f"Asset type '{data.key}' exists.")
+        raise AppError(409, "asset_type_key_taken", f"A tag '{data.key}' exists.")
     asset_type = AssetType(**data.model_dump())
     db.add(asset_type)
     db.flush()
@@ -94,5 +94,5 @@ def _ensure_editable(asset_type: AssetType) -> None:
         raise AppError(
             409,
             "system_asset_type",
-            f"'{asset_type.key}' is a built-in asset type and can't be changed.",
+            f"'{asset_type.key}' is a built-in tag and can't be changed.",
         )

@@ -53,7 +53,7 @@ class TagRow(Body):
     @model_validator(mode="after")
     def _tags_or_skips(self) -> TagRow:
         if (self.asset_type is None) != self.skip:
-            raise ValueError("a tag row either gives an asset type or skips")
+            raise ValueError("a tag row either gives a tag or skips")
         if self.match.role is not MatchRole.CARD_INDEX or not self.skip:
             whole_clips(self.match)
         return self
@@ -74,7 +74,7 @@ class CopyRow(Body):
     @model_validator(mode="after")
     def _copies_or_leaves(self) -> CopyRow:
         if bool(self.path_templates) == self.in_place:
-            raise ValueError("a copy row either gives path templates or leaves files in place")
+            raise ValueError("a copy row either gives paths or leaves files in place")
         whole_clips(self.match)
         return self
 

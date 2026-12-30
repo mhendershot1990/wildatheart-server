@@ -1,1 +1,10 @@
-<p class="hint">Rows are checked in order; the first match wins. Every condition filled in must match. In a path, <code>*</code> is any part of a name and <code>**</code> any number of folders: <code>**/*.wav</code> is every WAV, <code>**/Graphics/**</code> everything in any Graphics folder. Upper and lower case are ignored. To move a row, change its number. To remove it, empty all its conditions. Save to get more empty rows.</p>
+<details class="help">
+  <summary>How rows and folder patterns work</summary>
+  <p>Rows are checked from the top; the first one that fits a file wins. Everything filled in must fit. To move a row, change its number.</p>
+  <dl class="facts">
+    <dt><code>**/*.wav</code></dt><dd>every WAV, in any folder</dd>
+    <dt><code>**/Graphics/**</code></dt><dd>everything in any folder named Graphics</dd>
+    <dt><code>Docs/**</code></dt><dd>everything in the Docs folder at the top</dd>
+  </dl>
+  <p><code>*</code> is any part of a name, <code>**</code> any number of folders. Upper and lower case are the same.</p>
+</details>

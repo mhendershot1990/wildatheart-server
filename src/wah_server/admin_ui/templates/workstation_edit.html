@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ workstation.display_name }}{% endblock %}
 {% block content %}
-<p><a href="/admin/workstations">← Workstations</a></p>
+<p><a href="/admin/workstations">← Macs</a></p>
 <h1>{{ workstation.display_name }}</h1>
 <p class="hint"><code>{{ workstation.hostname }}</code> · {{ workstation.os.value }} · id <code>{{ workstation.uuid }}</code></p>
 <form method="post" action="/admin/workstations/{{ workstation.uuid }}" class="grid">
@@ -24,9 +24,9 @@
   </tbody>
 </table>
 {% else %}
-<p class="hint">Where this workstation sees each location, e.g. <code>/Volumes/WAH-MEDIA</code> or <code>Z:\</code>. Leave a path empty and save to remove the mount; tools on this workstation then get <code>root_not_mounted</code> for that location.</p>
+<p class="hint">Where this Mac sees each location, e.g. <code>/Volumes/WAH-MEDIA</code> or <code>Z:\</code>. Leave a path empty and save to remove it; tools on this Mac then can't use that location.</p>
 <table>
-  <thead><tr><th>Location</th><th>Mount path</th></tr></thead>
+  <thead><tr><th>Location</th><th>Folder on this Mac</th></tr></thead>
   <tbody>
   {% for r in roots %}
     <tr>
@@ -34,7 +34,7 @@
       <td>
         <form method="post" action="/admin/workstations/{{ workstation.uuid }}/mounts/{{ r.key }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input name="mount_path" value="{{ workstation.mounts.get(r.key, '') }}" aria-label="Mount path for {{ r.key }}">
+          <input name="mount_path" value="{{ workstation.mounts.get(r.key, '') }}" aria-label="Folder on this Mac for {{ r.key }}">
           <button type="submit">Save</button>
         </form>
       </td>

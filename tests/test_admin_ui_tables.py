@@ -45,7 +45,6 @@ def test_admin_sees_every_table_with_its_row_count(admin: TestClient) -> None:
     _add_stations(3)
     response = admin.get("/admin/tables")
     assert response.status_code == 200
-    assert '<a href="/admin/tables">Tables</a>' in response.text  # the nav link
     assert '<a href="/admin/tables/workstations">workstations</a></td><td class="num">3<' in (
         response.text
     )

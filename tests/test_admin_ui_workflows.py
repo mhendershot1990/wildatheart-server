@@ -12,7 +12,8 @@ from tests.ui_helpers import post_form, ui_login
 
 H = dict[str, str]
 LIST = "/admin/workflows"
-AUTOMATIC = "/admin/automatic-tags"
+TAGS = "/admin/asset-types"
+AUTOMATIC = f"{TAGS}/automatic"
 
 
 @pytest.fixture
@@ -34,8 +35,8 @@ def _row(name: str, order: int, **fields: str) -> dict[str, str]:
 
 
 def test_add_edit_and_archive_a_workflow(client: TestClient, setup: Setup) -> None:
-    added = post_form(client, LIST, LIST, {"key": "podcast", "label": "Podcast", "project": ""})
-    assert (added.status_code, "Now fill in its steps" in added.text) == (200, True)
+    added = post_form(client, LIST, LIST, {"label": "Podcast", "project": ""})
+    assert (added.status_code, "Now open the parts" in added.text) == (200, True)
     workflow = _saved(client, setup, "podcast")
     assert (workflow["steps"], workflow["kind"]) == ([], None)
     page = f"{LIST}/{workflow['uuid']}"
@@ -65,7 +66,7 @@ def test_add_edit_and_archive_a_workflow(client: TestClient, setup: Setup) -> No
     wrong = {**edit, "version": str(after["version"]), "tag-0-tag": ""}
     refused = post_form(client, page, page, wrong)
     assert refused.status_code == 422
-    assert "Tag table, row 2: choose what to do." in refused.text
+    assert "Tags, row 2: choose what to do." in refused.text
     assert "**/*.wav" in refused.text, "what was typed stays"
 
     archive = {"version": str(after["version"])}
@@ -92,7 +93,7 @@ def test_trying_a_workflow_on_files(client: TestClient, setup: Setup) -> None:
 
 
 def test_editing_the_automatic_tags(client: TestClient, setup: Setup) -> None:
-    shown = client.get(AUTOMATIC).text
+    shown = client.get(TAGS).text
     version = re.search(r'name="version" value="(\d+)"', shown)
     assert version is not None
     form = {
@@ -100,8 +101,35 @@ def test_editing_the_automatic_tags(client: TestClient, setup: Setup) -> None:
         **_row("tag-0", 2, match_role="sidecar", match_asset_type="ocf", tag="ocf_sidecar"),
         **_row("tag-1", 1, match_path="**/*.mov", tag="ocf"),
     }
-    assert "Saved." in post_form(client, AUTOMATIC, AUTOMATIC, form).text
+    assert "Saved." in post_form(client, TAGS, AUTOMATIC, form).text
     url = "/api/v1/settings/automatic-tags"
     rows = client.get(url, headers=setup.producer).json()["rows"]
     assert [r["asset_type"] for r in rows] == ["ocf", "ocf_sidecar"]
-    assert post_form(client, AUTOMATIC, AUTOMATIC, form).status_code == 409, "an old version"
+    assert post_form(client, TAGS, AUTOMATIC, form).status_code == 409, "an old version"
+
+
+def test_add_and_remove_a_row(client: TestClient, setup: Setup) -> None:
+    set_steps(client, setup, [tag_row("**/*.wav", "ocf")], [])
+    page = f"{LIST}/{setup.workflow['uuid']}"
+    row = _row("tag-0", 1, match_path="**/*.mp3", tag="ocf")
+    added = post_form(client, page, page, {"label": "W", **row, "add": "tag"})
+    assert added.text.count('name="tag-') == 2 * 6, "the typed row and a blank one"
+    assert "**/*.mp3" in added.text
+
+    saved = _saved(client, setup, setup.workflow["key"])
+    assert saved["steps"][0]["rows"][0]["match"]["path"] == "**/*.wav", "nothing is saved yet"
+    form = {"label": "W", "verify_mode": "verified", "version": str(saved["version"])}
+    no_files = post_form(client, page, page, {**form, **_row("tag-0", 1, tag="ocf")})
+    assert "Tags, row 1: say which files" in no_files.text
+    assert "Saved." in post_form(client, page, page, {**form, **row, "tag-0-remove": "1"}).text
+    assert _saved(client, setup, setup.workflow["key"])["steps"] == []
+
+
+def test_a_row_for_files_already_tagged_keeps_that(client: TestClient, setup: Setup) -> None:
+    row = tag_row("**/*.wav", "ocf")
+    row["match"]["asset_type"] = "ocf_sidecar"
+    set_steps(client, setup, [row], [])
+    shown = client.get(f"{LIST}/{setup.workflow['uuid']}").text
+    chosen = re.search(r'name="tag-0-match-asset_type".*?value="(\w+)" selected', shown, re.S)
+    assert chosen is not None
+    assert chosen.group(1) == "ocf_sidecar"

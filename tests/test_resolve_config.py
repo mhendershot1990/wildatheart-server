@@ -177,7 +177,7 @@ def test_admin_pages(client: TestClient, producer: H) -> None:
     project = _project(client, producer)
     admin = _admin_ui(client)
     page = "/admin/render-presets"
-    assert "Added proxy_nas." in post_form(admin, page, page, PRESET).text
+    assert "Added Proxy." in post_form(admin, page, page, PRESET).text
     found = re.search(r'/admin/render-presets/([0-9a-f-]{36})"', admin.get(page).text)
     assert found is not None
     uuid = found.group(1)
@@ -189,6 +189,6 @@ def test_admin_pages(client: TestClient, producer: H) -> None:
     )
     assert "Preset file stored." in upload.text and "proxy.xml" in upload.text
     references = "/admin/resolve-projects"
-    form = {"project": project["uuid"], "key": "edit", "label": "Edit", "kind": "local"}
+    form = {"project": project["uuid"], "label": "Edit", "kind": "local"}
     form |= {"db_type": "disk", "db_name": "WAH", "project_name": "{project_code}"}
-    assert "Added edit." in post_form(admin, references, references, form).text
+    assert "Added Edit." in post_form(admin, references, references, form).text

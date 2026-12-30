@@ -1,26 +1,5 @@
-<section id="tokens">
-<h2>Tokens</h2>
-<p class="hint">Write a token with its braces. Click one to select it, then copy it. A number can be padded: <code>{day:02}</code> gives <code>01</code>. Every path template can use every token, but a path can't be made while one of its tokens has no value.</p>
-{% for group in token_groups %}
-<h3>{{ group.title }}</h3>
-<p class="hint">Has a value: {{ group.has_value }}</p>
-{% if group.tokens %}
-<div class="scroll">
-<table class="tokens">
-  <thead><tr><th>Token</th><th>What it is</th><th>Example</th></tr></thead>
-  <tbody>
-  {% for t in group.tokens %}
-    <tr>
-      <td><code class="token">{{ "{" ~ t.name ~ "}" }}</code></td>
-      <td>{{ t.meaning }}</td>
-      <td><code>{{ t.example }}</code></td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% else %}
-<p class="hint">No project fields yet.</p>
-{% endif %}
-{% endfor %}
-</section>
+<details class="part" id="tokens">
+  <summary><h2>Tokens you can use</h2></summary>
+  {% include "_token_help.html" %}
+  {% include "_token_tables.html" %}
+</details>

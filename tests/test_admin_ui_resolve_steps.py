@@ -36,7 +36,7 @@ def _steps(*kinds: str) -> dict[str, str]:
 
 
 def test_a_whole_day_is_set_up_from_the_page(client: TestClient, producer: H) -> None:
-    post_form(client, LIST, LIST, {"key": "day", "label": "Day"})
+    post_form(client, LIST, LIST, {"label": "Day"})
     page = f"{LIST}/{_saved(client, producer)['uuid']}"
     named = {"label": "Day", "verify_mode": "verified", "version": "1"}
 
@@ -58,7 +58,7 @@ def test_a_whole_day_is_set_up_from_the_page(client: TestClient, producer: H) ->
 
     form |= {"step-3-match-asset_type": "audio_original", "step-3-audio_from": "same_day"}
     refused = post_form(client, page, page, form)
-    assert "Resolve step 5, Render: choose the path template." in refused.text
+    assert "Resolve step 5, Render: choose the output path." in refused.text
 
     form |= {"step-2-path_template": "proxy", "step-2-link_as_proxy": "1"}
     form |= {"step-3-channel": "2", "step-4-bin": "Days"}

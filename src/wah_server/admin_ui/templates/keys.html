@@ -1,9 +1,35 @@
 {% extends "base.html" %}
+{% from "_forms.html" import add_form, named %}
 {% block title %}API keys{% endblock %}
 {% block content %}
 <h1>API keys</h1>
+{% call add_form("Create an API key", error) %}
+<form method="post" action="/admin/api-keys" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Name <input name="name" value="{{ values.name }}" required></label>
+  <label>Kind
+    <select name="kind">
+      {% for kind in kinds %}<option value="{{ kind.value }}" {% if values.kind == kind.value %}selected{% endif %}>{{ kind.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <fieldset>
+    <legend>Scopes</legend>
+    {% for scope in known_scopes %}
+    <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" {% if scope in scopes %}checked{% endif %}> {{ scope }}</label>
+    {% endfor %}
+  </fieldset>
+  <label>Only for this Mac
+    <select name="workstation_uuid">
+      <option value="">Any Mac</option>
+      {% for w in workstations %}<option value="{{ w.uuid }}" {% if values.workstation_uuid == w.uuid %}selected{% endif %}>{{ w.display_name }} ({{ w.hostname }})</option>{% endfor %}
+    </select>
+  </label>
+  <label>Expires on (optional; stops working at 00:00 UTC that day) <input name="expires_on" type="date" value="{{ values.expires_on }}"></label>
+  <button type="submit">Create key</button>
+</form>
+{% endcall %}
 <table>
-  <thead><tr><th>Prefix</th><th>Name</th><th>Kind</th><th>Scopes</th><th>Workstation</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Prefix</th><th>Name</th><th>Kind</th><th>Scopes</th><th>Mac</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for k in keys %}
     <tr>
@@ -22,29 +48,4 @@
   {% endfor %}
   </tbody>
 </table>
-
-<h2>Create a key</h2>
-<form method="post" action="/admin/api-keys" class="grid">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Name <input name="name" value="{{ values.name }}" required></label>
-  <label>Kind
-    <select name="kind">
-      {% for kind in kinds %}<option value="{{ kind.value }}" {% if values.kind == kind.value %}selected{% endif %}>{{ kind.value }}</option>{% endfor %}
-    </select>
-  </label>
-  <fieldset>
-    <legend>Scopes</legend>
-    {% for scope in known_scopes %}
-    <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" {% if scope in scopes %}checked{% endif %}> {{ scope }}</label>
-    {% endfor %}
-  </fieldset>
-  <label>Bound to workstation
-    <select name="workstation_uuid">
-      <option value="">Any (not bound)</option>
-      {% for w in workstations %}<option value="{{ w.uuid }}" {% if values.workstation_uuid == w.uuid %}selected{% endif %}>{{ w.display_name }} ({{ w.hostname }})</option>{% endfor %}
-    </select>
-  </label>
-  <label>Expires on (optional; stops working at 00:00 UTC that day) <input name="expires_on" type="date" value="{{ values.expires_on }}"></label>
-  <button type="submit">Create key</button>
-</form>
 {% endblock %}

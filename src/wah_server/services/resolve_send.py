@@ -135,7 +135,7 @@ def _ensure_renders_have_clips(steps: list[ResolveStep], jobs: list[ResolveJob])
 def _ensure_render_path(db: Session, project: Project, key: str) -> None:
     """The project's own path template, if it has one, must also be for renders."""
     if effective_path_template(db, project, key).type is not PathType.RENDER:
-        raise AppError(422, "wrong_path_type", f"'{key}' must be a path template of type render.")
+        raise AppError(422, "wrong_path_type", f"'{key}' must be a path of type render.")
 
 
 def _day_job(db: Session, plan: Plan, day: ProjectDay, infos: list[ClipInfo]) -> ResolveJob | None:

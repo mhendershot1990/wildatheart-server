@@ -14,6 +14,7 @@ from wah_server.models import RenderPreset
 from wah_server.schemas.resolve_config import PresetCreate, PresetUpdate
 from wah_server.services import render_presets
 from wah_server.services.common import get_by_uuid
+from wah_server.services.new_keys import free_key
 
 router = APIRouter(prefix="/render-presets")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
@@ -51,14 +52,15 @@ def list_presets(request: Request, me: Manager) -> HTMLResponse:
 
 @router.post("")
 def create_preset(request: Request, post: ManagerPost) -> HTMLResponse:
-    fields = values(post.form, ["key", *TEXT_FIELDS])
+    fields = values(post.form, TEXT_FIELDS)
     try:
-        data = build(PresetCreate, fields)
         with transaction(write=True) as db:
+            key = free_key(db, RenderPreset, fields["label"])
+            data = build(PresetCreate, {**fields, "key": key})
             created = render_presets.create_preset(db, post.user.actor, data)
     except AppError as error:
         return _list_page(request, post.user, {"error": error, "values": fields}, error.status)
-    return _list_page(request, post.user, {"notice": f"Added {created.key}."})
+    return _list_page(request, post.user, {"notice": f"Added {created.label}."})
 
 
 @router.get("/{uuid}")

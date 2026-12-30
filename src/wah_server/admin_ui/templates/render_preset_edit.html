@@ -24,7 +24,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ preset.version }}">
   <p class="hint">New Render steps can't use this preset. Proxies already rendered keep it.</p>
-  <button type="submit">Archive {{ preset.key }}</button>
+  <button type="submit">Archive {{ preset.label }}</button>
 </form>
 {% endif %}
 {% endblock %}

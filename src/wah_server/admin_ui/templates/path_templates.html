@@ -1,18 +1,33 @@
 {% extends "base.html" %}
-{% block title %}Path templates{% endblock %}
+{% from "_forms.html" import add_form, named %}
+{% block title %}Paths{% endblock %}
 {% block content %}
-<h1>Path templates</h1>
-<p class="hint">A path template says where files go. It isn't tied to a tag: the user or a workflow picks it. Words in braces are <a href="#tokens">tokens</a>, replaced by real values when the path is made: <code>{project_path}/VIDEO/{session}/{roll}</code> gives <code>VIDEO/S01/A001</code> in the project folder. These are the studio's; a project can have its own version of any of them. Examples below use sample values.</p>
+<h1>Paths</h1>
+<p class="hint">Where files go. The user or a workflow picks the path. Words in braces are <a href="/admin/tokens">tokens</a>, replaced by real values: <code>{project_path}/VIDEO/{session}/{roll}</code> gives <code>VIDEO/S01/A001</code> in the project folder. A project can have its own version of any path.</p>
+{% call add_form("Add a path", error or preview) %}
+<form method="post" action="/admin/path-templates" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Type
+    <select name="type">
+      {% for t in types %}<option value="{{ t.value }}" {% if values.type == t.value %}selected{% endif %}>{% if t.value == "copy" %}Copy: copied files, which keep their own names{% elif t.value == "render" %}Render: files a tool makes{% else %}Folder: a folder only, no files{% endif %}</option>{% endfor %}
+    </select>
+    <span class="hint">Can't change later. A folder used for both copies and renders needs two paths, one of each type.</span>
+  </label>
+{% set save_label = "Add" %}
+{% include "_path_template_fields.html" %}
+</form>
+{% include "_path_preview.html" %}
+{% endcall %}
 <div class="scroll">
 <table>
-  <thead><tr><th>Key</th><th>Label</th><th>Type</th><th>Location</th><th>Path and example</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Type</th><th>Location</th><th>Path and example</th><th></th></tr></thead>
   <tbody>
   {% for p in path_templates %}
     <tr>
-      <td><code>{{ p.key }}</code></td>
-      <td>{{ p.label }}</td>
+      <td>{{ named(p.label, p.key) }}</td>
       <td>{{ p.type.value }}</td>
-      <td><code>{{ p.storage_root_key }}</code></td>
+      <td>{{ root_labels.get(p.storage_root_key, p.storage_root_key) }}</td>
       <td>
         <code class="small">{{ p.folder }}{% if p.file_name %}/{{ p.file_name }}{% endif %}</code>
         <br><span class="hint">e.g.</span> <code class="small">{{ examples[p.key] }}</code>
@@ -26,36 +41,6 @@
 </table>
 </div>
 
-<h2 id="project-folder">New project folders</h2>
-<form method="post" action="/admin/path-templates/project-folder" class="grid">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="version" value="{{ project_folder.version }}">
-  <label>Named by
-    <select name="path_template" required>
-      {% if not project_folder.path_template %}<option value="">Choose one</option>{% endif %}
-      {% for p in path_templates if p.type.value == "folder" %}<option value="{{ p.key }}" {% if p.key == project_folder.path_template %}selected{% endif %}>{{ p.label }} ({{ p.key }})</option>{% endfor %}
-    </select>
-    <span class="hint">Only path templates of type folder. Projects that already exist keep their folder.</span>
-  </label>
-  <button type="submit">Save</button>
-</form>
-
-<h2 id="add">Add a path template</h2>
-<form method="post" action="/admin/path-templates#add" class="grid">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,64}" required>
-    <span class="hint">A short id for tools: lowercase, digits and _. Can't change later.</span></label>
-  <label>Label <input name="label" value="{{ values.label }}" required></label>
-  <label>Type
-    <select name="type">
-      {% for t in types %}<option value="{{ t.value }}" {% if values.type == t.value %}selected{% endif %}>{% if t.value == "copy" %}Copy: copied files, which keep their own names{% elif t.value == "render" %}Render: files a tool makes{% else %}Folder: a folder only, no files{% endif %}</option>{% endfor %}
-    </select>
-    <span class="hint">Can't change later. A folder used for both copies and renders needs two path templates, one of each type.</span>
-  </label>
-{% set save_label = "Add" %}
-{% include "_path_template_fields.html" %}
-</form>
-{% include "_path_preview.html" %}
 
 {% include "_path_tokens.html" %}
 {% endblock %}

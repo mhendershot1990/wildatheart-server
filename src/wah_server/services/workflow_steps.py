@@ -42,8 +42,8 @@ def _ensure_paths(db: Session, keys: Iterable[str], wanted: PathType) -> None:
         found = db.scalar(select(PathTemplate).where(PathTemplate.key == key).limit(1))
         if found is None:
             raise AppError(
-                404, "unknown_path_template", f"No path template '{key}'.", {"path_template": key}
+                404, "unknown_path_template", f"No path '{key}'.", {"path_template": key}
             )
         if found.type is not wanted:
-            message = f"'{key}' must be a path template of type {wanted}."
+            message = f"'{key}' must be a path of type {wanted}."
             raise AppError(422, "wrong_path_type", message)

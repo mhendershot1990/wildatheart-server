@@ -8,9 +8,11 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
 from wah_server.admin_ui.match_forms import (
+    BLANK_ROW,
     CLIP_ROLES,
     INDEX_ROLE,
     NOT_COPIED,
+    ROW_ADDED,
     Row,
     check_rows,
     match_choices,
@@ -42,12 +44,13 @@ from wah_server.models.enums import ExtraChecksum, VerifyMode
 from wah_server.schemas.workflows import WorkflowCreate, WorkflowUpdate
 from wah_server.services import path_templates, projects, workflow_check, workflows
 from wah_server.services.common import PageRequest, get_by_uuid
+from wah_server.services.new_keys import free_key
 
 router = APIRouter(prefix="/workflows")
 Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 MAX_SHOWN = 500
-ADDED = "Step added below. Fill it in and save; nothing is saved yet."
+TABLES = {"tag": "tag_rows", "copy": "copy_rows"}
 VERIFY_MODES = {
     VerifyMode.VERIFIED_WITH_SOURCE: "Verified with source: reads every copy and the source again",
     VerifyMode.VERIFIED: "Verified: reads every copy back",
@@ -105,13 +108,16 @@ def _choices(db: Session, workflow: Workflow) -> dict[str, Any]:
     choices = match_choices(db)
     return {
         "choices": choices,
-        "tag_outcomes": {NOT_COPIED: "Skip: don't copy", **choices["tags"]},
-        "copy_outcomes": {NOT_COPIED: "Leave in place", **_paths(db, workflow, PathType.COPY)},
+        "tag_outcomes": {NOT_COPIED: "none: don't copy them", **choices["tags"]},
+        "copy_outcomes": {
+            NOT_COPIED: "nowhere: leave in place",
+            **_paths(db, workflow, PathType.COPY),
+        },
         "step_choices": step_choices(db),
         "render_paths": _paths(db, workflow, PathType.RENDER),
         "kinds": KINDS,
-        "clip_roles": CLIP_ROLES,
-        "tag_roles": {**CLIP_ROLES, **INDEX_ROLE},
+        "clip_kinds": CLIP_ROLES,
+        "tag_kinds": {**CLIP_ROLES, **INDEX_ROLE},
         "verify_modes": VERIFY_MODES,
         "checksums": list(ExtraChecksum),
         "actions": ACTIONS,
@@ -127,7 +133,7 @@ def _paths(db: Session, workflow: Workflow, wanted: PathType) -> dict[str, str]:
         found = path_templates.list_studio_path_templates(db)
     else:
         found = path_templates.effective_path_templates(db, workflow.project.uuid, None)
-    return {p.key: f"{p.label} ({p.key})" for p in found if p.type is wanted}
+    return {p.key: p.label for p in found if p.type is wanted}
 
 
 def _saved(workflow: Workflow) -> dict[str, Any]:
@@ -160,6 +166,14 @@ def _typed(submitted: FormData) -> dict[str, Any]:
     }
 
 
+def _add_blank(typed: dict[str, Any], added: str) -> None:
+    """A new row in the Tag or Copy table, or a new Resolve step, at the end."""
+    if added in TABLES:
+        typed[TABLES[added]].append(BLANK_ROW)
+    else:
+        typed["resolve_steps"].append(blank_step(added))
+
+
 def _steps(typed: dict[str, Any]) -> list[Row]:
     """Tag and Copy count as steps once they have rows."""
     tables = [
@@ -170,7 +184,7 @@ def _steps(typed: dict[str, Any]) -> list[Row]:
 
 
 def _changes(typed: dict[str, Any]) -> WorkflowUpdate:
-    check_rows(TagRow, "Tag", typed["tag_rows"])
+    check_rows(TagRow, "Tags", typed["tag_rows"])
     check_rows(CopyRow, "Copy", typed["copy_rows"])
     check_steps(typed["resolve_steps"])
     named = typed["values"]
@@ -192,16 +206,19 @@ def list_workflows(request: Request, me: Manager) -> HTMLResponse:
 
 @router.post("")
 def create_workflow(request: Request, post: ManagerPost) -> HTMLResponse:
-    fields = values(post.form, ["key", "label"])
+    fields = values(post.form, ["label"])
     project = text(post.form, "project") or None
     try:
-        data = build(WorkflowCreate, {**fields, "steps": []})
         with transaction(write=True) as db:
+            key = free_key(db, Workflow, fields["label"])
+            data = build(WorkflowCreate, {**fields, "key": key, "steps": []})
             uuid = workflows.create_workflow(db, post.user.actor, data, project).uuid
     except AppError as error:
         context = {"error": error, "values": {**fields, "project": project}}
         return _list_page(request, post.user, context, error.status)
-    return _edit_page(request, post.user, uuid, {"notice": "Added. Now fill in its steps."})
+    return _edit_page(
+        request, post.user, uuid, {"notice": "Added. Now open the parts you want to use."}
+    )
 
 
 @router.get("/{uuid}")
@@ -215,8 +232,9 @@ def update_workflow(request: Request, uuid: str, post: ManagerPost) -> HTMLRespo
     try:
         typed = _typed(post.form)
         if added := text(post.form, "add"):
-            typed["resolve_steps"].append(blank_step(added))
-            return _edit_page(request, post.user, uuid, {"notice": ADDED, **typed})
+            _add_blank(typed, added)
+            context = {**typed, "notice": ROW_ADDED, "added": added}
+            return _edit_page(request, post.user, uuid, context)
         version = record_version(typed["values"]["version"])
         data = _changes(typed)
         with transaction(write=True) as db:

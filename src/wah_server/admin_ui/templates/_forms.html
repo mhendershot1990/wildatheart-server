@@ -1,0 +1,10 @@
+{# A form for something new, closed behind a button. #}
+{% macro add_form(title, open=false) %}
+<details class="add"{% if open %} open{% endif %}>
+  <summary>{{ title }}</summary>
+  {{ caller() }}
+</details>
+{% endmacro %}
+
+{# A name with its permanent key below. #}
+{% macro named(label, key) %}{{ label }}<br><code class="small hint">{{ key }}</code>{% endmacro %}

@@ -51,7 +51,7 @@ def ensure_offloadable(path_template: PathTemplate) -> None:
         raise AppError(
             422,
             "path_not_offloadable",
-            f"Files can't be copied through path template '{path_template.key}': its type is "
+            f"Files can't be copied to the path '{path_template.key}': its type is "
             f"{path_template.type}, not copy.",
             {"path_template": path_template.key},
         )
@@ -62,9 +62,7 @@ def effective_path_template(db: Session, project: Project, key: str) -> PathTemp
     for path_template in effective_path_templates(db, project.uuid, None):
         if path_template.key == key:
             return path_template
-    raise AppError(
-        404, "unknown_path_template", f"No path template '{key}'.", {"path_template": key}
-    )
+    raise AppError(404, "unknown_path_template", f"No path '{key}'.", {"path_template": key})
 
 
 def names_project_folders(db: Session, path_template: PathTemplate) -> bool:
@@ -163,6 +161,4 @@ def _ensure_same_type(db: Session, data: PathTemplateCreate) -> None:
 
 def _ensure_key_free(db: Session, project: Project | None, key: str) -> None:
     if config_store.find(db, PathTemplate, key, project) is not None:
-        raise AppError(
-            409, "path_template_key_taken", f"A '{key}' path template already exists here."
-        )
+        raise AppError(409, "path_template_key_taken", f"A path '{key}' already exists here.")

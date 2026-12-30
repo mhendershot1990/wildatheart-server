@@ -1,6 +1,6 @@
   <label>Location
     <select name="storage_root">
-      {% for r in roots %}<option value="{{ r.key }}" {% if values.storage_root == r.key %}selected{% endif %}>{{ r.label }} ({{ r.key }})</option>{% endfor %}
+      {% for r in roots %}<option value="{{ r.key }}" {% if values.storage_root == r.key %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
     </select>
   </label>
   <label>Folder
@@ -10,7 +10,7 @@
   {% if not path_template or path_template.type.value == "render" %}
   <label>File name
     <input name="file_name" value="{{ values.file_name }}" placeholder="{project_code}_{timeline}_v{version:03}.{ext}">
-    <span class="hint">{% if not path_template %}Type render only. {% endif %}Leave empty if the tool names its own files. <code>{version:03}</code> gives 001, 002 …</span>
+    <span class="hint">{% if not path_template %}Only for the type Render. {% endif %}Leave empty if the tool names its own files. <code>{version:03}</code> gives 001, 002 …</span>
   </label>
   {% endif %}
   <label class="check"><input type="checkbox" name="create_on_project_start" value="1" {% if values.create_on_project_start %}checked{% endif %}> Create this folder with every new project</label>

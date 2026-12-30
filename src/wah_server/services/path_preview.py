@@ -99,7 +99,7 @@ def _check_file_name(draft: TemplateDraft, out: Preview) -> None:
     if not draft.file_name:
         return
     if draft.type != PathType.RENDER:
-        out.problems.append("Only a render path template has a file name.")
+        out.problems.append("Only a path of type render has a file name.")
     if "/" in out.filename:
         out.problems.append("The file name can't contain “/”: put folders in the folder.")
     if "{version" not in draft.file_name:

@@ -69,7 +69,6 @@ def test_list_page_shows_tokens_and_examples(admin: TestClient) -> None:
 def test_preview_button_does_not_save(admin: TestClient) -> None:
     form = {
         "intent": "preview",
-        "key": "stills",
         "label": "Stills",
         "type": "copy",
         "folder": "{project_path}/Stills/{camera}",
@@ -78,4 +77,4 @@ def test_preview_button_does_not_save(admin: TestClient) -> None:
     shown = post_form(admin, PAGE, PAGE, form)
     assert "Preview only: nothing was saved." in shown.text
     assert "Projects/WAH-001/Stills/A" in shown.text
-    assert ">stills<" not in admin.get(PAGE).text
+    assert "stills<" not in admin.get(PAGE).text

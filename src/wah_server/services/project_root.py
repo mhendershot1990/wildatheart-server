@@ -46,9 +46,7 @@ def project_folder_template(db: Session) -> PathTemplate:
     """The path template new project folders are named by."""
     key = get_setting(db, PROJECT_FOLDER)
     if key is None:
-        raise AppError(
-            409, "no_project_folder", "No path template is chosen for new project folders."
-        )
+        raise AppError(409, "no_project_folder", "No path is chosen for new project folders.")
     return _folder_template(db, key)
 
 
@@ -76,9 +74,9 @@ def set_project_folder(
 def _folder_template(db: Session, key: str) -> PathTemplate:
     path_template = config_store.find(db, PathTemplate, key)
     if path_template is None or path_template.archived_at is not None:
-        raise AppError(404, "unknown_path_template", f"No path template '{key}'.", {"key": key})
+        raise AppError(404, "unknown_path_template", f"No path '{key}'.", {"key": key})
     if path_template.type is not PathType.FOLDER:
-        raise AppError(422, "wrong_path_type", f"'{key}' must be a path template of type folder.")
+        raise AppError(422, "wrong_path_type", f"'{key}' must be a path of type folder.")
     return path_template
 
 

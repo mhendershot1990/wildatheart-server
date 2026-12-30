@@ -1,10 +1,27 @@
 {% extends "base.html" %}
+{% from "_forms.html" import add_form, named %}
 {% block title %}Users{% endblock %}
 {% block content %}
 <h1>Users</h1>
 {% if created %}
 <p class="message notice" role="status">Created <strong>{{ created.username }}</strong>. They must change this password the first time they log in.</p>
 {% endif %}
+{% call add_form("Add a user", error) %}
+<form method="post" action="/admin/users" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Username <input name="username" value="{{ values.username }}" pattern="[a-z0-9._\-]{2,32}" required></label>
+  <label>Display name <input name="display_name" value="{{ values.display_name }}" required></label>
+  <label>Email <input name="email" type="email" value="{{ values.email }}"></label>
+  <label>Role
+    <select name="role">
+      {% for role in roles %}<option value="{{ role.value }}" {% if values.role == role.value %}selected{% endif %}>{{ role.value }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Initial password <input name="password" type="password" autocomplete="new-password" required></label>
+  <p class="hint">Tell them this password in person. They must change it at first login. At least 12 characters (14 for admins).</p>
+  <button type="submit">Create user</button>
+</form>
+{% endcall %}
 <table>
   <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead>
   <tbody>
@@ -21,20 +38,4 @@
   {% endfor %}
   </tbody>
 </table>
-
-<h2>Add a user</h2>
-<form method="post" action="/admin/users" class="grid">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Username <input name="username" value="{{ values.username }}" pattern="[a-z0-9._\-]{2,32}" required></label>
-  <label>Display name <input name="display_name" value="{{ values.display_name }}" required></label>
-  <label>Email <input name="email" type="email" value="{{ values.email }}"></label>
-  <label>Role
-    <select name="role">
-      {% for role in roles %}<option value="{{ role.value }}" {% if values.role == role.value %}selected{% endif %}>{{ role.value }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>Initial password <input name="password" type="password" autocomplete="new-password" required></label>
-  <p class="hint">Tell them this password in person. They must change it at first login. At least 12 characters (14 for admins).</p>
-  <button type="submit">Create user</button>
-</form>
 {% endblock %}

@@ -1,7 +1,8 @@
-<h2 id="try">Try it</h2>
+<details class="part" id="try"{% if check or tried %} open{% endif %}>
+<summary><h2>Try it</h2> <span class="hint">see where files would go; nothing is copied</span></summary>
 <form method="post" action="/admin/workflows/{{ workflow.uuid }}/try#try" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <p class="hint">Uses the saved workflow; nothing is copied. Choose a registered offload, or a project and paste file paths, one per line. Pasted paths use the project's first camera and day. Tags the user set by hand are ignored.</p>
+  <p class="hint">Uses the workflow as last saved. Choose a registered offload, or a project and paste file paths, one per line. Pasted paths use the project's first camera and day. Tags the user set by hand are ignored.</p>
   <label>Registered offload
     <select name="offload">
       <option value="">—</option>
@@ -20,7 +21,7 @@
 {% if check %}
 {% if check.unplaced %}<p>Tags without a path: <strong>{{ check.unplaced | join(", ") }}</strong>. Add a Copy row for them, or the user picks a path.</p>{% endif %}
 {% if check.missing %}<p>The paths still need a value for: <strong>{{ check.missing | join(", ") }}</strong>.</p>{% endif %}
-<p class="hint">Row numbers are those in the Tag and Copy tables. A tag with no Tag row comes from the <a href="/admin/automatic-tags">automatic tags</a>.</p>
+<p class="hint">A tag without a row number is an <a href="/admin/asset-types#automatic">automatic one</a>.</p>
 <div class="scroll">
 <table>
   <thead><tr><th>File</th><th>Tag</th><th>Tag row</th><th>Copy row</th><th>Action</th><th>Goes to</th></tr></thead>
@@ -40,3 +41,4 @@
 </div>
 {% if check.files | length > max_shown %}<p class="hint">The first {{ max_shown }} of {{ check.files | length }} files.</p>{% endif %}
 {% endif %}
+</details>

@@ -22,7 +22,7 @@ def list_workstations(db: Session) -> list[Workstation]:
 def create_workstation(db: Session, actor: Actor, data: WorkstationCreate) -> Workstation:
     """Register a workstation; its mounts must name active storage roots."""
     if db.scalar(select(Workstation.id).where(Workstation.hostname == data.hostname)):
-        raise AppError(409, "hostname_taken", "A workstation with that hostname exists.")
+        raise AppError(409, "hostname_taken", "A Mac with that hostname exists.")
     check_roots(db, data.mounts)
     workstation = Workstation(**data.model_dump())
     db.add(workstation)

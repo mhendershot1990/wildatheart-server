@@ -35,5 +35,5 @@ class PathTemplateBody(Body):
     @model_validator(mode="after")
     def _fits_its_type(self) -> PathTemplateBody:
         if self.file_name is not None and self.type is not PathType.RENDER:
-            raise ValueError("only a render path template has a file name")
+            raise ValueError("only a path of type render has a file name")
         return self

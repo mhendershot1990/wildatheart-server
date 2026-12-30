@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ValidationError
 from starlette.datastructures import FormData
 
+from wah_server.admin_ui.navigation import MENUS
 from wah_server.admin_ui.session import UiUser
 from wah_server.errors import AppError
 
@@ -23,6 +24,7 @@ def format_when(value: datetime | None) -> str:
 
 
 TEMPLATES.env.filters["when"] = format_when
+TEMPLATES.env.globals["menus"] = MENUS
 
 
 def render(

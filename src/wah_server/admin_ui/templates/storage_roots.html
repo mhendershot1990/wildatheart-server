@@ -1,15 +1,23 @@
 {% extends "base.html" %}
+{% from "_forms.html" import add_form, named %}
 {% block title %}Locations{% endblock %}
 {% block content %}
 <h1>Locations</h1>
-<p class="hint">The shares files are written to. Each path template writes to one location; each workstation's page says where it mounts each one. <code>primary</code> is built in. An archived location can't be given to new path templates; path templates and files already on it keep it.</p>
+<p class="hint">The shares files are written to, such as the NAS. Each path is on one location; where a Mac sees it is set on that Mac. An archived location can't be given to new paths.</p>
+{% call add_form("Add a location", error) %}
+<form method="post" action="/admin/storage-roots" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <button type="submit">Add</button>
+</form>
+{% endcall %}
 <table>
-  <thead><tr><th>Key</th><th>Label</th><th>Description</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Description</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for r in roots %}
     <tr>
-      <td><code>{{ r.key }}</code></td>
-      <td>{{ r.label }}</td>
+      <td>{{ named(r.label, r.key) }}</td>
       <td>{{ r.description or "" }}</td>
       <td>{% if r.archived_at %}archived {{ r.archived_at | when }}{% else %}active{% endif %}</td>
       <td><a href="/admin/storage-roots/{{ r.uuid }}">Edit</a></td>
@@ -17,14 +25,4 @@
   {% endfor %}
   </tbody>
 </table>
-
-<h2>Add a location</h2>
-<form method="post" action="/admin/storage-roots" class="grid">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Key <input name="key" value="{{ values.key }}" pattern="[a-z0-9_]{2,32}" required></label>
-  <label>Label <input name="label" value="{{ values.label }}" required></label>
-  <label>Description <input name="description" value="{{ values.description }}"></label>
-  <p class="hint">The key is permanent: lowercase letters, digits and <code>_</code>, e.g. <code>archive</code>.</p>
-  <button type="submit">Add</button>
-</form>
 {% endblock %}

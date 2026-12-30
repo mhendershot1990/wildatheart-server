@@ -133,7 +133,7 @@ path_templates:
   # 02_OTHER ASSETS
   - key: other_audio
     label: Other audio
-    type: folder
+    type: copy
     folder: "{project_path}/02_OTHER ASSETS/AUDIO"
     create_on_project_start: true
   - key: documents
@@ -148,7 +148,7 @@ path_templates:
     create_on_project_start: true
   - key: other_video
     label: Other video
-    type: folder
+    type: copy
     folder: "{project_path}/02_OTHER ASSETS/VIDEO"
     create_on_project_start: true
 

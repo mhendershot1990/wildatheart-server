@@ -1,69 +1,86 @@
 {% extends "base.html" %}
-{% from "_match_rows.html" import copy_table, match_cells, match_head, tag_table %}
+{% from "_match_rows.html" import add_row, conditions, copy_rows_form, tag_rows_form %}
 {% from "_resolve_steps.html" import resolve_steps_form %}
 {% block title %}{{ workflow.label }}{% endblock %}
+{% macro part(title, use, open) %}
+<details class="part"{% if open %} open{% endif %}>
+  <summary><h2>{{ title }}</h2> <span class="hint">{{ use }}</span></summary>
+  {{ caller() }}
+</details>
+{% endmacro %}
 {% block content %}
+{% set page = "/admin/workflows/" ~ workflow.uuid %}
 <p><a href="/admin/workflows">← Workflows</a></p>
 <h1>{{ workflow.label }}</h1>
-<p class="hint">Key <code>{{ workflow.key }}</code> · {{ kinds[workflow.kind] }} · for {{ workflow.project.code if workflow.project else "every project" }}{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
-<p class="hint">Optional: everything here can also be chosen by hand each time. The kind follows from the steps: Tag and Copy make it Ingest, Resolve steps make it Resolve, both make it Full. The Resolve steps of a Full workflow start by themselves once its own copy is verified.</p>
-<form method="post" action="/admin/workflows/{{ workflow.uuid }}">
+<p class="hint">{{ kinds[workflow.kind] }} · for {{ workflow.project.code if workflow.project else "every project" }} · key <code>{{ workflow.key }}</code>{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
+<form method="post" action="{{ page }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
-  <div class="grid">
-    <label>Label <input name="label" value="{{ values.label }}" required></label>
-    <label>Destinations selected at the start <input name="destinations" value="{{ values.destinations }}" placeholder="Locations, SHUTTLE_01"></label>
+  <div class="name-and-save">
+    <label>Name <input name="label" value="{{ values.label }}" required></label>
+    <button type="submit">Save</button>
+  </div>
+  <p class="hint">Use only the parts you need. Anything left out is chosen by hand each time.</p>
+
+  {% call part("1. Files", "which files it works on, and their tags", filter_match or tag_rows) %}
+  <h3>Works on</h3>
+  <p class="hint">Leave empty for every file selected.</p>
+  {{ conditions("filter", filter_match, choices, clip_kinds) }}
+  <h3>Tags</h3>
+  <p class="hint">Only for files that need another tag than their <a href="/admin/asset-types#automatic">automatic one</a>. A row that fits one of a clip's files takes the whole clip.</p>
+  {{ tag_rows_form(tag_rows, choices, tag_kinds, tag_outcomes, added == "tag") }}
+  {{ add_row("tag", page) }}
+  {% include "_match_help.html" %}
+  {% endcall %}
+
+  {% call part("2. Copy", "where the files go", copy_rows or values.destinations or values.extra_checksums) %}
+  <p class="hint">Only <a href="/admin/path-templates">paths</a> of the type Copy are listed, because copied files keep their own names. Files no row fits need a path chosen by hand.</p>
+  {{ copy_rows_form(copy_rows, choices, clip_kinds, copy_outcomes, added == "copy") }}
+  {{ add_row("copy", page) }}
+  <div class="grid spaced">
     <label>Verification
       <select name="verify_mode">
         {% for mode, title in verify_modes.items() %}<option value="{{ mode }}"{% if values.verify_mode == mode %} selected{% endif %}>{{ title }}</option>{% endfor %}
       </select>
     </label>
-    <fieldset>
-      <legend>Extra checksums (xxh64 is always made)</legend>
-      {% for c in checksums %}<label class="check"><input type="checkbox" name="extra_checksums" value="{{ c }}"{% if c in values.extra_checksums %} checked{% endif %}> {{ c }}</label>{% endfor %}
-    </fieldset>
   </div>
+  <details class="more"{% if values.destinations or values.extra_checksums %} open{% endif %}>
+    <summary>More options</summary>
+    <div class="grid">
+      <label>Destinations selected at the start <input name="destinations" value="{{ values.destinations }}" placeholder="Locations, SHUTTLE_01"></label>
+      <fieldset>
+        <legend>Extra checksums (xxh64 is always made)</legend>
+        {% for c in checksums %}<label class="check"><input type="checkbox" name="extra_checksums" value="{{ c }}"{% if c in values.extra_checksums %} checked{% endif %}> {{ c }}</label>{% endfor %}
+      </fieldset>
+    </div>
+  </details>
+  <details class="help">
+    <summary>What happens to the source's folders</summary>
+    <p><strong>Keep all</strong> keeps them from the folder the row names (<code>**/Graphics/**</code>: what is below Graphics), or else all of them. <strong>Keep only what must stay together</strong> puts files straight into the path, except card layouts, RED clips, image sequences and Mac packages.</p>
+  </details>
+  {% endcall %}
 
-  <h2>Which files</h2>
-  <p class="hint">The workflow only works on files that match. Leave it all empty for everything selected.</p>
-  <div class="scroll">
-  <table>
-    <thead><tr>{{ match_head() }}</tr></thead>
-    <tbody><tr>{{ match_cells("filter", filter_match, choices, clip_roles) }}</tr></tbody>
-  </table>
-  </div>
-
-  <h2>How the tables work</h2>
-  {% include "_match_help.html" %}
-  <p class="hint">Clips are never split: a row that matches one of a clip's files takes the whole clip, with its sidecars. Card index files go with their card's clips.</p>
-
-  <h2>Tag</h2>
-  <p class="hint">Gives files a tag, or skips them. Files no row matches keep their <a href="/admin/automatic-tags">automatic tag</a>; “Has the tag” looks at that one. Card index files can only be skipped.</p>
-  {{ tag_table(tag_rows, choices, tag_roles, tag_outcomes) }}
-
-  <h2>Copy</h2>
-  <p class="hint">Sends tagged files to a <a href="/admin/path-templates">path</a>, or leaves them in place. A file can go to several paths, each on another location: pick one, save, and pick the next. Files no row matches need a path from the user.</p>
-  <p class="hint"><strong>Keep all</strong> keeps the source's folders, from the folder the row's path names (<code>**/Graphics/**</code>: what is below Graphics), or else all of them. <strong>Keep only what must stay together</strong> puts files straight into the path, except card layouts, RED clips, image sequences and Mac packages.</p>
-  {{ copy_table(copy_rows, choices, clip_roles, copy_outcomes) }}
-
-  <h2>Resolve</h2>
-  <p class="hint">What DaVinci Resolve does with clips already copied, in this order. Start with Open project, then Import. The numbers set the order.</p>
-  {{ resolve_steps_form(resolve_steps, step_choices, choices, clip_roles, render_paths) }}
-  <p><button type="submit">Save</button></p>
+  {% call part("3. Resolve", "what DaVinci Resolve does with the copied clips", resolve_steps) %}
+  <p class="hint">Start with Open project, then Import. With a Copy part, this starts by itself once the copy is verified.</p>
+  {{ resolve_steps_form(resolve_steps, step_choices, choices, clip_kinds, render_paths, added) }}
   <p class="buttons">
-    {% for kind, name in step_choices.names.items() %}<button type="submit" name="add" value="{{ kind }}" class="secondary">+ {{ name }}</button>{% endfor %}
+    {% for kind, name in step_choices.names.items() %}<button type="submit" name="add" value="{{ kind }}" formaction="{{ page }}#new" class="secondary">+ {{ name }}</button>{% endfor %}
   </p>
+  {% endcall %}
+  <button type="submit">Save</button>
 </form>
 
 {% include "_workflow_try.html" %}
 
 {% if not workflow.archived_at %}
-<h2>Archive</h2>
-<form method="post" action="/admin/workflows/{{ workflow.uuid }}/archive">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="version" value="{{ workflow.version }}">
-  <p class="hint">It can't be picked any more. Copies and Resolve jobs already sent don't change.</p>
-  <button type="submit">Archive {{ workflow.key }}</button>
-</form>
+<details class="part">
+  <summary><h2>Archive</h2></summary>
+  <form method="post" action="{{ page }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ workflow.version }}">
+    <p class="hint">It can't be picked any more. Copies and Resolve jobs already sent don't change.</p>
+    <button type="submit">Archive {{ workflow.label }}</button>
+  </form>
+</details>
 {% endif %}
 {% endblock %}

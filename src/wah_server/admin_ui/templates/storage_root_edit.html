@@ -7,7 +7,7 @@
 <form method="post" action="/admin/storage-roots/{{ root.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
-  <label>Label <input name="label" value="{{ values.label }}" required></label>
+  <label>Name <input name="label" value="{{ values.label }}" required></label>
   <label>Description <input name="description" value="{{ values.description }}"></label>
   <button type="submit">Save</button>
 </form>
@@ -16,8 +16,8 @@
 <form method="post" action="/admin/storage-roots/{{ root.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ root.version }}">
-  <p class="hint">New path templates can't use this location. Path templates and files already on it keep it.</p>
-  <button type="submit">Archive {{ root.key }}</button>
+  <p class="hint">New paths can't use this location. Paths and files already on it keep it.</p>
+  <button type="submit">Archive {{ root.label }}</button>
 </form>
 {% endif %}
 {% endblock %}
