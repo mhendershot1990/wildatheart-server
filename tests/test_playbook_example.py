@@ -15,8 +15,8 @@ from wah_server.services.pipeline_config.yaml_io import parse_yaml
 
 H = dict[str, str]
 PLAYBOOK = Path(__file__).parents[1] / "examples" / "pipeline" / "wah-playbook-v1.yaml"
-FIELDS = {"program": "CAP", "publish_date": "2026-03-01", "short_title": "Grace-Notes"}
-EPISODE_ROOT = "02_PODCASTS/CAP/2026/2026-03-01_CAP_Grace-Notes"
+FIELDS = {"program": "CAP", "publish_date": "2026-03-01"}
+EPISODE_ROOT = "02_PODCASTS/CAP/2026/2026-03-01_CAP-Grace-Notes"
 
 
 def _import() -> list[str]:
@@ -41,7 +41,7 @@ def setup(client: TestClient, admin_headers: H) -> Setup:
 
 
 def _new_episode(client: TestClient, setup: Setup) -> dict:
-    body = {"code": "CAP-012", "name": "Grace notes", "fields": FIELDS}
+    body = {"code": "CAP-Grace-Notes", "name": "Grace notes", "fields": FIELDS}
     response = client.post("/api/v1/projects", json=body, headers=setup.producer)
     assert response.status_code == 201, response.text
     return response.json()
@@ -72,11 +72,11 @@ def test_episode_folder_and_versioned_outputs(
     assert episode["storage_root_key"] == "primary"
 
     final = _resolve(client, setup, episode, "final", timeline="Trailer", ext="mov")
-    assert final["relative_path"] == "03_DELIVERABLES/FINAL/CAP_Grace-Notes_Trailer_v01.mov"
+    assert final["relative_path"] == "03_DELIVERABLES/FINAL/CAP-Grace-Notes_Trailer_v01.mov"
     assert final["absolute_path"] == f"/Volumes/WAH-RAID/{EPISODE_ROOT}/{final['relative_path']}"
     subs = _resolve(client, setup, episode, "subtitles", lang="es", ext="srt")
     assert subs["relative_path"] == (
-        "03_DELIVERABLES/FINAL/SUBTITLES/es/CAP_Grace-Notes_es_v01.srt"
+        "03_DELIVERABLES/FINAL/SUBTITLES/es/CAP-Grace-Notes_es_v01.srt"
     )
 
     proxy = _resolve(client, setup, episode, "proxy", session="S01", roll="A001")

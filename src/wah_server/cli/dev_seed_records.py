@@ -43,9 +43,9 @@ MOUNT_FOLDERS = {
     "video_server": "NAS",  # this and the next: from schema.yml
     "podcast_storage": "NAS",
 }
-PROJECT_CODE = "CAP"
+PROGRAM = "CAP"
+PROJECT_CODE = "CAP-WAH-Test"
 PROJECT_NAME = "WAH Test"
-SHORT_TITLE = "WAH-Test"
 
 
 @dataclass(frozen=True)
@@ -128,9 +128,8 @@ def create_test_project(db: Session, actor: Actor) -> Project:
         code=PROJECT_CODE,
         name=PROJECT_NAME,
         fields={
-            "program": PROJECT_CODE,
+            "program": PROGRAM,
             "publish_date": dt.date.today().isoformat(),
-            "short_title": SHORT_TITLE,
         },
     )
     return projects.create_project(db, actor, data)
@@ -145,7 +144,7 @@ def create_catalog_project(db: Session, actor: Actor) -> str:
         id=uuid7(),
         type="program",
         name="Test Program",
-        fields={"code": PROJECT_CODE, **on_program},
+        fields={"code": PROGRAM, **on_program},
     )
     project = AssetIn(
         id=uuid7(),
