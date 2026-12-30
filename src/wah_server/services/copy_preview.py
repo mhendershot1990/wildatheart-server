@@ -29,6 +29,7 @@ from wah_server.services.plan_model import Plan, PlanInputs
 from wah_server.services.plan_requirements import describe_missing, describe_unplaced
 from wah_server.services.plan_summary import (
     clash_summary,
+    file_summary,
     folder_summary,
     job_summary,
     tag_summary,
@@ -68,6 +69,7 @@ def preview_plan(
         jobs=job_summary(plan, sizes, inputs.workflows),
         folders=folder_summary(plan, sizes),
         tags=tag_summary(plan, sizes),
+        files=file_summary(plan),
         untagged=untagged_paths(plan),
         waiting=waiting_summary(plan),
         clashes=clash_summary(plan),
@@ -77,8 +79,7 @@ def preview_plan(
         unmounted=_unmounted(db, principal, plan),
         ready=False,
     )
-    only_skips = source.waiting is not None and not preview.waiting
-    preview.ready = _is_ready(preview, only_skips=only_skips)
+    preview.ready = _is_ready(preview, rest=source.waiting is not None)
     if jobs and data.jobs is None:
         preview.ready &= _has_hand_job_if_needed(preview, jobs)
     return preview
@@ -112,8 +113,9 @@ def _totals(plan: Plan, sizes: dict[str, int]) -> dict[str, Any]:
     }
 
 
-def _is_ready(plan: PlanPreview, *, only_skips: bool) -> bool:
-    """Whether a commit with exactly these jobs would succeed."""
+def _is_ready(plan: PlanPreview, *, rest: bool) -> bool:
+    """Whether a commit with exactly these jobs would succeed; `rest`: of an offload's files."""
+    only_skips = rest and not plan.waiting
     stuck = plan.missing_variables or plan.conflicts or plan.untagged or plan.unplaced
     all_have_files = all(job.file_count for job in plan.jobs) and bool(plan.jobs or only_skips)
     return all_have_files and not (stuck or plan.clashes)
