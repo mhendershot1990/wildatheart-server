@@ -30,6 +30,7 @@ from wah_server.api.v1 import (
     storage_roots,
     system,
     workflows,
+    workstation,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -55,6 +56,7 @@ for module in (
     clips,
     software,
     storage_roots,
+    workstation,
     pipeline,
     settings,
     resolve_config,

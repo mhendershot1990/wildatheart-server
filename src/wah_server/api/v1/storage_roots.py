@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, Response
 from wah_server.api.deps import if_match, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
-from wah_server.errors import AppError
 from wah_server.schemas.storage import (
     MountOut,
     MountSet,
@@ -21,7 +20,6 @@ router = APIRouter(tags=["pipeline"])
 Reader = Annotated[Principal, Depends(require("projects.read"))]
 Manager = Annotated[Principal, Depends(require("pipeline.manage"))]
 StationsAdmin = Annotated[Principal, Depends(require("workstations.manage"))]
-Anyone = Annotated[Principal, Depends(require("me"))]
 Version = Annotated[int | None, Depends(if_match)]
 
 
@@ -52,16 +50,6 @@ def archive_root(uuid: str, principal: Manager, version: Version) -> StorageRoot
     with transaction(write=True) as db:
         root = storage_roots.archive_root(db, principal.actor, uuid, version)
         return StorageRootOut.model_validate(root)
-
-
-@router.get("/workstation/mounts", response_model=list[MountOut])
-def my_mounts(principal: Anyone) -> list[MountOut]:
-    """The calling workstation's mounts (from X-WAH-Workstation), e.g. for the launcher."""
-    if principal.actor.workstation_id is None:
-        raise AppError(422, "workstation_required", "Send X-WAH-Workstation.")
-    with transaction(write=False) as db:
-        rows = workstation_mounts.own_mounts(db, principal.actor.workstation_id)
-        return [MountOut.model_validate(m) for m in rows]
 
 
 @router.get("/admin/workstations/{uuid}/mounts", response_model=list[MountOut])

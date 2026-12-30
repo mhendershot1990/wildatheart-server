@@ -13,6 +13,17 @@
 </form>
 
 <h2>Locations</h2>
+{% if workstation.uses_launcher %}
+<p class="hint">Set on this Mac itself: launcher → Settings → This Mac.</p>
+<table>
+  <thead><tr><th>Location</th><th>Folder on this Mac</th></tr></thead>
+  <tbody>
+  {% for r in roots %}
+    <tr><td>{{ r.label }}</td><td>{% if r.key in workstation.mounts %}<code>{{ workstation.mounts[r.key] }}</code>{% else %}not set{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
 <p class="hint">Where this workstation sees each location, e.g. <code>/Volumes/WAH-MEDIA</code> or <code>Z:\</code>. Leave a path empty and save to remove the mount; tools on this workstation then get <code>root_not_mounted</code> for that location.</p>
 <table>
   <thead><tr><th>Location</th><th>Mount path</th></tr></thead>
@@ -31,4 +42,5 @@
   {% endfor %}
   </tbody>
 </table>
+{% endif %}
 {% endblock %}
