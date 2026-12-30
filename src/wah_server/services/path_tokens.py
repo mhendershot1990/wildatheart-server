@@ -54,18 +54,18 @@ _SHOOT = [
     ("unit", "The shoot day's unit, e.g. Main or 2nd Unit (Main unless set)."),
     ("camera", "The camera label on the roll, e.g. A."),
     ("roll", "The card or roll name, e.g. A001."),
-    ("lang", "The language set on the tag or sent by the tool, e.g. for subtitles."),
+    ("lang", "The language set on the files or sent by the tool, e.g. for subtitles."),
 ]
 _TOOL = [
     ("clip", "The clip's name."),
     ("timeline", "The Resolve timeline's name."),
-    ("preset", "The render preset's key."),
+    ("preset", "The render preset's code."),
     ("ext", "The file extension, without the dot."),
 ]
 _SERVER = [
     ("date", "The day the path is made (UTC). Not the shoot date: see {day_date}."),
     ("user", "The username of whoever starts the copy or render."),
-    ("asset_type", "The file's tag."),
+    ("asset_type", "The code of the file's asset type."),
     (
         "version",
         "The next free version number in that folder: 1, 2, 3 … Write {version:03} for 001. "

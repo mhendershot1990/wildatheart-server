@@ -3,14 +3,14 @@
 {% block content %}
 <p><a href="/admin/path-templates">← Paths</a></p>
 <h1>{{ path_template.label }}</h1>
-<p class="hint">Key <code>{{ path_template.key }}</code> · type {{ path_template.type.value }}{% if path_template.archived_at %} · archived {{ path_template.archived_at | when }}{% endif %}</p>
-<p class="hint">The key and type can't change. Other changes only affect new files; files already written keep their paths. Use Preview to check a change before saving.</p>
+<p class="hint">Code <code>{{ path_template.key }}</code> · type {{ path_template.type.value }}{% if path_template.archived_at %} · archived {{ path_template.archived_at | when }}{% endif %}</p>
+<p class="hint">The code and type can't change. Other changes only affect new files; files already written keep their paths. Use Preview to check a change before saving.</p>
 {% if names_project_folders %}<p class="hint">New project folders are named by this path. To archive it, first <a href="/admin/project-code#folder">choose another one</a>.</p>{% endif %}
 <div class="side-by-side">
 <form method="post" action="/admin/path-templates/{{ path_template.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
-  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
 {% set save_label = "Save" %}
 {% include "_path_template_fields.html" %}
 </form>

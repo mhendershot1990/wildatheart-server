@@ -6,17 +6,27 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import Project, ResolveProject, ResolveProjectKind
+from wah_server.models import Project, ResolveDbType, ResolveProject, ResolveProjectKind
 from wah_server.models.config_bodies import ResolveProjectBody
 from wah_server.paths import UnsafePathError
 from wah_server.schemas.resolve_projects import ResolveProjectCreate, ResolveProjectUpdate
 from wah_server.services import audit, config_store
+from wah_server.services.app_settings import RESOLVE_PROJECT, get_row, set_setting
 from wah_server.services.common import ensure_version, get_by_uuid
+from wah_server.services.new_keys import free_resolve_project_key
 from wah_server.services.path_templates import effective_path_template
 from wah_server.services.project_guard import ensure_active
 from wah_server.services.project_variables import project_values
 from wah_server.templates import fill
 
+# Until a studio sets its own: Resolve's own library on the Mac that runs the job
+DEFAULT = ResolveProjectBody(
+    label="Main",
+    kind=ResolveProjectKind.LOCAL,
+    is_main=True,
+    db_type=ResolveDbType.DISK,
+    db_name="Local Database",
+)
 AUDITED_FIELDS = [*ResolveProjectBody.model_fields, "key", "archived_at"]
 
 
@@ -39,16 +49,30 @@ def list_all(db: Session) -> list[ResolveProject]:
     return list(db.scalars(stmt))
 
 
-def pick(db: Session, project: Project, key: str | None) -> ResolveProject:
-    """The Resolve project a job uses: the one named, else the project's main one."""
+def describe_default(db: Session) -> tuple[ResolveProjectBody, int]:
+    """What a project's first Resolve project looks like, and its version (0: never saved)."""
+    row = get_row(db, RESOLVE_PROJECT)
+    return (ResolveProjectBody.model_validate(row.value), row.version) if row else (DEFAULT, 0)
+
+
+def set_default(
+    db: Session, actor: Actor, body: ResolveProjectBody, expected_version: int | None
+) -> None:
+    """Change what the next projects get; those that have a Resolve project keep it."""
+    set_setting(db, actor, RESOLVE_PROJECT, body.model_dump(mode="json"), expected_version)
+
+
+def pick(db: Session, actor: Actor, project: Project, key: str | None) -> ResolveProject:
+    """The Resolve project a job uses: the one named, else the main one, made on first use."""
     active = config_store.rows(db, ResolveProject, project)
     found = next((r for r in active if (r.key == key if key else r.is_main)), None)
+    if found is None and key is None:
+        return _create_main(db, actor, project)
     if found is None:
-        wanted = f"Resolve project '{key}'" if key else "main Resolve project"
         raise AppError(
             422,
             "no_resolve_project",
-            f"Project {project.code} has no {wanted}.",
+            f"Project {project.code} has no Resolve project '{key}'.",
             {"project": project.uuid, "resolve_project": key},
         )
     return found
@@ -114,6 +138,13 @@ def archive_reference(
     config_store.change(db, reference, {"is_main": False})
     audit.record(db, actor, "resolve_project.archive", reference)
     return reference
+
+
+def _create_main(db: Session, actor: Actor, project: Project) -> ResolveProject:
+    default, _ = describe_default(db)
+    key = free_resolve_project_key(db, project.uuid, default.label)
+    data = ResolveProjectCreate(key=key, **default.model_dump())
+    return create_reference(db, actor, project.uuid, data)
 
 
 def _check(db: Session, reference: ResolveProject) -> None:

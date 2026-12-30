@@ -66,7 +66,7 @@ def test_add_edit_and_archive_a_workflow(client: TestClient, setup: Setup) -> No
     wrong = {**edit, "version": str(after["version"]), "tag-0-tag": ""}
     refused = post_form(client, page, page, wrong)
     assert refused.status_code == 422
-    assert "Tags, row 2: choose what to do." in refused.text
+    assert "Asset types, row 2: choose what to do." in refused.text
     assert "**/*.wav" in refused.text, "what was typed stays"
 
     archive = {"version": str(after["version"])}
@@ -89,7 +89,7 @@ def test_trying_a_workflow_on_files(client: TestClient, setup: Setup) -> None:
 
     set_steps(client, setup, [tag_row("**/*.wav", "ocf")], [])
     tried = post_form(client, page, f"{page}/try", pasted)
-    assert "Tags without a path: <strong>ocf</strong>" in tried.text
+    assert "Asset types without a path: <strong>ocf</strong>" in tried.text
 
 
 def test_editing_the_automatic_tags(client: TestClient, setup: Setup) -> None:
@@ -120,7 +120,7 @@ def test_add_and_remove_a_row(client: TestClient, setup: Setup) -> None:
     assert saved["steps"][0]["rows"][0]["match"]["path"] == "**/*.wav", "nothing is saved yet"
     form = {"label": "W", "verify_mode": "verified", "version": str(saved["version"])}
     no_files = post_form(client, page, page, {**form, **_row("tag-0", 1, tag="ocf")})
-    assert "Tags, row 1: say which files" in no_files.text
+    assert "Asset types, row 1: say which files" in no_files.text
     assert "Saved." in post_form(client, page, page, {**form, **row, "tag-0-remove": "1"}).text
     assert _saved(client, setup, setup.workflow["key"])["steps"] == []
 

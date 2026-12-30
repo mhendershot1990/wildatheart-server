@@ -10,6 +10,7 @@ from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
 from wah_server.models import ProjectStatus, ResolveProject
+from wah_server.models.config_bodies import ResolveProjectBody
 from wah_server.schemas.resolve_projects import ResolveProjectCreate, ResolveProjectUpdate
 from wah_server.services import projects, resolve_projects
 from wah_server.services.common import PageRequest, get_by_uuid
@@ -18,6 +19,7 @@ from wah_server.services.new_keys import free_resolve_project_key
 router = APIRouter(prefix="/resolve-projects")
 Manager = Annotated[UiUser, Depends(page("projects.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("projects.manage"))]
+StudioPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
 TEXT_FIELDS = [
     "label",
     "kind",
@@ -44,14 +46,23 @@ def _submitted(post: UiPost, names: list[str]) -> dict[str, Any]:
     return fields
 
 
+def _shown(source: ResolveProject | ResolveProjectBody, version: int) -> dict[str, Any]:
+    """A saved Resolve project as form values."""
+    shown: dict[str, Any] = {name: getattr(source, name) or "" for name in TEXT_FIELDS}
+    shown.update({flag: getattr(source, flag) for flag in FLAGS})
+    return {**shown, "version": str(version)}
+
+
 def _list_page(
     request: Request, me: UiUser, context: dict[str, Any] | None = None, status: int = 200
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         rows = resolve_projects.list_all(db)
+        default = _shown(*resolve_projects.describe_default(db))
         active, _ = projects.list_projects(db, ProjectStatus.ACTIVE, PageRequest(limit=500))
-    defaults = {"create_if_missing": True, "project_name": "{project_code}_{title}"}
-    full = {"references": rows, "projects": active, "values": defaults, **(context or {})}
+    full = {"references": rows, "projects": active, "default": default}
+    full["values"] = {**default, "label": "", "is_main": False}
+    full.update(context or {})
     return render(request, "resolve_projects.html", me, full, status)
 
 
@@ -60,10 +71,7 @@ def _edit_page(
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         reference = get_by_uuid(db, ResolveProject, uuid)
-    defaults = {name: getattr(reference, name) or "" for name in TEXT_FIELDS}
-    defaults.update({flag: getattr(reference, flag) for flag in FLAGS})
-    defaults["version"] = str(reference.version)
-    full = {"reference": reference, "values": defaults, **context}
+    full = {"reference": reference, "values": _shown(reference, reference.version), **context}
     return render(request, "resolve_project_edit.html", me, full, status)
 
 
@@ -85,10 +93,26 @@ def create_reference(request: Request, post: ManagerPost) -> HTMLResponse:
         return _list_page(
             request,
             post.user,
-            {"error": error, "values": {**fields, "project": project_uuid}},
+            {"error": error, "adding": True, "values": {**fields, "project": project_uuid}},
             error.status,
         )
     return _list_page(request, post.user, {"notice": f"Added {created.label}."})
+
+
+@router.post("/default")
+def save_default(request: Request, post: StudioPost) -> HTMLResponse:
+    fields = _submitted(post, [n for n in TEXT_FIELDS if n != "label"])
+    fields.update(label="Main", is_main=True)
+    submitted = text(post.form, "version")
+    try:
+        version = record_version(submitted)
+        body = build(ResolveProjectBody, fields)
+        with transaction(write=True) as db:
+            resolve_projects.set_default(db, post.user.actor, body, version or None)
+    except AppError as error:
+        typed = {"default": {**fields, "version": submitted}, "editing_default": True}
+        return _list_page(request, post.user, {"error": error, **typed}, error.status)
+    return _list_page(request, post.user, {"notice": "Saved. New Resolve projects use this."})
 
 
 @router.get("/{uuid}")

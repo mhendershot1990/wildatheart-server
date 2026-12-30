@@ -28,7 +28,7 @@ def save(request: Request, post: ManagerPost) -> HTMLResponse:
             typed["rows"].append(BLANK_ROW)
             context = {**typed, "notice": ROW_ADDED, "added": "tag"}
             return list_page(request, post.user, context)
-        check_rows(AutomaticTag, "Automatic tags", typed["rows"])
+        check_rows(AutomaticTag, "Automatic asset types", typed["rows"])
         version = record_version(typed["version"])
         rows = build(AutomaticTagsIn, {"rows": typed["rows"]}).rows
         with transaction(write=True) as db:

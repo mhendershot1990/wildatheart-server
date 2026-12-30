@@ -1,7 +1,13 @@
-  <label>Name <input name="label" value="{{ values.label }}" required></label>
+{% if not reference %}
+  <label>Kind
+    <select name="kind">
+      <option value="local" {% if values.kind != "cloud" %}selected{% endif %}>local</option>
+      <option value="cloud" {% if values.kind == "cloud" %}selected{% endif %}>cloud</option>
+    </select>
+  </label>
+{% endif %}
   <label>Resolve project name <input name="project_name" value="{{ values.project_name }}" required></label>
-  <label class="check"><input type="checkbox" name="is_main" value="1" {% if values.is_main %}checked{% endif %}> Main Resolve project (jobs go here unless told otherwise)</label>
-  <label class="check"><input type="checkbox" name="create_if_missing" value="1" {% if values.create_if_missing %}checked{% endif %}> Create it in Resolve on first use</label>
+  <label class="check"><input type="checkbox" name="create_if_missing" value="1" {% if values.create_if_missing %}checked{% endif %}> Create it in Resolve if it isn't there yet</label>
   <fieldset>
     <legend>Local project library</legend>
     <label>Library type
@@ -17,7 +23,7 @@
   </fieldset>
   <fieldset>
     <legend>Blackmagic Cloud project</legend>
-    <label>Key of the path for its media <input name="cloud_media_template" value="{{ values.cloud_media_template }}" placeholder="ocf"></label>
+    <label>Code of the path for its media <input name="cloud_media_template" value="{{ values.cloud_media_template }}" placeholder="ocf"></label>
     <label>Sync mode
       <select name="cloud_sync_mode">
         {% for mode in ["none", "proxy_only", "proxy_and_orig"] %}<option value="{{ mode }}" {% if values.cloud_sync_mode == mode %}selected{% endif %}>{{ mode }}</option>{% endfor %}

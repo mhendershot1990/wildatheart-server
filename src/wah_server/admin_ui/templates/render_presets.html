@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "_forms.html" import add_form, named %}
-{% block title %}Render presets{% endblock %}
+{% block title %}Resolve render presets{% endblock %}
 {% block content %}
-<h1>Render presets</h1>
-<p class="hint">A render preset names a preset inside DaVinci Resolve. Where the output goes and which tag it gets is set on the Render step of a <a href="/admin/workflows">workflow</a>. Archived presets can't be used by new Render steps; proxies already rendered keep them.</p>
+<h1>Resolve render presets</h1>
+<p class="hint">A render preset names a preset inside DaVinci Resolve. Where the output goes and which asset type it gets is set on the Render step of a <a href="/admin/workflows">workflow</a>. Archived presets can't be used by new Render steps; proxies already rendered keep them.</p>
 {% call add_form("Add a render preset", error) %}
 <form method="post" action="/admin/render-presets" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -13,7 +13,7 @@
 </form>
 {% endcall %}
 <table>
-  <thead><tr><th>Name</th><th>Resolve preset</th><th>Preset file</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Display name</th><th>Resolve preset</th><th>Preset file</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for p in presets %}
     <tr>

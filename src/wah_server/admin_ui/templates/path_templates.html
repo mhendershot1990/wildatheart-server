@@ -7,7 +7,7 @@
 {% call add_form("Add a path", error or preview) %}
 <form method="post" action="/admin/path-templates" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
   <label>Type
     <select name="type">
       {% for t in types %}<option value="{{ t.value }}" {% if values.type == t.value %}selected{% endif %}>{% if t.value == "copy" %}Copy: copied files, which keep their own names{% elif t.value == "render" %}Render: files a tool makes{% else %}Folder: a folder only, no files{% endif %}</option>{% endfor %}
@@ -21,7 +21,7 @@
 {% endcall %}
 <div class="scroll">
 <table>
-  <thead><tr><th>Name</th><th>Type</th><th>Location</th><th>Path and example</th><th></th></tr></thead>
+  <thead><tr><th>Display name</th><th>Type</th><th>Location</th><th>Path and example</th><th></th></tr></thead>
   <tbody>
   {% for p in path_templates %}
     <tr>

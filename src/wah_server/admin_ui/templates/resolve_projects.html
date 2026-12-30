@@ -3,8 +3,19 @@
 {% block title %}Resolve projects{% endblock %}
 {% block content %}
 <h1>Resolve projects</h1>
-<p class="hint">Where each project's Resolve work happens: a local (Disk or PostgreSQL) project or a Blackmagic Cloud project. Jobs go to the project's main one unless the sender picks another. A cloud project's media folder comes from a path. Resolve only reads it the first time a Mac loads the project, so the server remembers that.</p>
-{% call add_form("Add a Resolve project", error) %}
+<p class="hint">Nothing to set up for a project. The first time its clips are sent to Resolve, its Resolve project is made from the settings below and added to the list. If Resolve already has a project with that name, it is used.</p>
+<details class="part"{% if editing_default %} open{% endif %}>
+  <summary><h2>For new projects</h2> <span class="hint">{{ default.kind }} · {% if default.kind == "cloud" %}Blackmagic Cloud{% else %}library {{ default.db_name }}{% endif %} · <code>{{ default.project_name }}</code></span></summary>
+  <form method="post" action="/admin/resolve-projects/default" class="grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ default.version }}">
+    <p class="hint">A Disk library is on one Mac, so each Mac that runs jobs gets its own project. To share one, use PostgreSQL or cloud. Projects already in the list don't change.</p>
+{% with values = default %}{% include "_resolve_project_fields.html" %}{% endwith %}
+    <button type="submit">Save</button>
+  </form>
+</details>
+<h2>Resolve projects in use</h2>
+{% call add_form("Add another Resolve project to a project", adding) %}
 <form method="post" action="/admin/resolve-projects" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Project
@@ -12,18 +23,14 @@
       {% for p in projects %}<option value="{{ p.uuid }}"{% if values.project == p.uuid %} selected{% endif %}>{{ p.code }} · {{ p.name }}</option>{% endfor %}
     </select>
   </label>
-  <label>Kind
-    <select name="kind">
-      <option value="local" {% if values.kind != "cloud" %}selected{% endif %}>local</option>
-      <option value="cloud" {% if values.kind == "cloud" %}selected{% endif %}>cloud</option>
-    </select>
-  </label>
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
+  <label class="check"><input type="checkbox" name="is_main" value="1" {% if values.is_main %}checked{% endif %}> Main Resolve project (jobs go here unless told otherwise)</label>
 {% include "_resolve_project_fields.html" %}
   <button type="submit">Add</button>
 </form>
 {% endcall %}
 <table>
-  <thead><tr><th>Project</th><th>Name</th><th>Kind</th><th>Resolve name</th><th>Main</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Project</th><th>Display name</th><th>Kind</th><th>Resolve name</th><th>Main</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for r in references %}
     <tr>
@@ -35,6 +42,8 @@
       <td>{% if r.archived_at %}archived {{ r.archived_at | when }}{% else %}active{% endif %}</td>
       <td><a href="/admin/resolve-projects/{{ r.uuid }}">Edit</a></td>
     </tr>
+  {% else %}
+    <tr><td colspan="7" class="hint">None yet. The first one appears when clips are sent to Resolve.</td></tr>
   {% endfor %}
   </tbody>
 </table>

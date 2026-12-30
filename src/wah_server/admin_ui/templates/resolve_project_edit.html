@@ -3,10 +3,12 @@
 {% block content %}
 <p><a href="/admin/resolve-projects">← Resolve projects</a></p>
 <h1>{{ reference.label }}</h1>
-<p class="hint">{{ reference.project.code }} · key <code>{{ reference.key }}</code> · {{ reference.kind.value }}{% if reference.archived_at %} · archived {{ reference.archived_at | when }}{% endif %}</p>
+<p class="hint">{{ reference.project.code }} · code <code>{{ reference.key }}</code> · {{ reference.kind.value }}{% if reference.archived_at %} · archived {{ reference.archived_at | when }}{% endif %}</p>
 <form method="post" action="/admin/resolve-projects/{{ reference.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
+  <label class="check"><input type="checkbox" name="is_main" value="1" {% if values.is_main %}checked{% endif %}> Main Resolve project (jobs go here unless told otherwise)</label>
 {% include "_resolve_project_fields.html" %}
   <button type="submit">Save</button>
 </form>

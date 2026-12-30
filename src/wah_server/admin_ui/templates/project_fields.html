@@ -7,7 +7,7 @@
 {% call add_form("Add a project field", error) %}
 <form method="post" action="/admin/project-fields" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
   <label>Type
     <select name="field_type">
       {% for t in types %}<option value="{{ t.value }}" {% if values.field_type == t.value %}selected{% endif %}>{{ t.value }}</option>{% endfor %}
@@ -16,12 +16,12 @@
   <label>Pattern (text only, optional) <input name="pattern" value="{{ values.pattern }}" placeholder="[A-Za-z0-9-]+"></label>
   <label>Order <input name="sort_order" type="number" min="0" max="9999" value="{{ values.sort_order }}"></label>
   <label class="check"><input type="checkbox" name="required" value="1" {% if values.required %}checked{% endif %}> Required on new projects</label>
-  <p class="hint">The token is made from the name. The type can't change later.</p>
+  <p class="hint">The token is made from the display name. The type can't change later.</p>
   <button type="submit">Add</button>
 </form>
 {% endcall %}
 <table>
-  <thead><tr><th>Order</th><th>Name</th><th>Type</th><th>Required</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Order</th><th>Display name</th><th>Type</th><th>Required</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for f in fields %}
     <tr>

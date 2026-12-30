@@ -184,7 +184,7 @@ def _steps(typed: dict[str, Any]) -> list[Row]:
 
 
 def _changes(typed: dict[str, Any]) -> WorkflowUpdate:
-    check_rows(TagRow, "Tags", typed["tag_rows"])
+    check_rows(TagRow, "Asset types", typed["tag_rows"])
     check_rows(CopyRow, "Copy", typed["copy_rows"])
     check_steps(typed["resolve_steps"])
     named = typed["values"]

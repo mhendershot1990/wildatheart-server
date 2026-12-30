@@ -12,22 +12,22 @@
 {% set page = "/admin/workflows/" ~ workflow.uuid %}
 <p><a href="/admin/workflows">← Workflows</a></p>
 <h1>{{ workflow.label }}</h1>
-<p class="hint">{{ kinds[workflow.kind] }} · for {{ workflow.project.code if workflow.project else "every project" }} · key <code>{{ workflow.key }}</code>{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
+<p class="hint">{{ kinds[workflow.kind] }} · for {{ workflow.project.code if workflow.project else "every project" }} · code <code>{{ workflow.key }}</code>{% if workflow.archived_at %} · archived {{ workflow.archived_at | when }}{% endif %}</p>
 <form method="post" action="{{ page }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">
   <div class="name-and-save">
-    <label>Name <input name="label" value="{{ values.label }}" required></label>
+    <label>Display name <input name="label" value="{{ values.label }}" required></label>
     <button type="submit">Save</button>
   </div>
   <p class="hint">Use only the parts you need. Anything left out is chosen by hand each time.</p>
 
-  {% call part("1. Files", "which files it works on, and their tags", filter_match or tag_rows) %}
+  {% call part("1. Files", "which files it works on, and their asset types", filter_match or tag_rows) %}
   <h3>Works on</h3>
   <p class="hint">Leave empty for every file selected.</p>
   {{ conditions("filter", filter_match, choices, clip_kinds) }}
-  <h3>Tags</h3>
-  <p class="hint">Only for files that need another tag than their <a href="/admin/asset-types#automatic">automatic one</a>. A row that fits one of a clip's files takes the whole clip.</p>
+  <h3>Asset types</h3>
+  <p class="hint">Only for files that need another asset type than their <a href="/admin/asset-types#automatic">automatic one</a>. A row that fits one of a clip's files takes the whole clip.</p>
   {{ tag_rows_form(tag_rows, choices, tag_kinds, tag_outcomes, added == "tag") }}
   {{ add_row("tag", page) }}
   {% include "_match_help.html" %}
@@ -47,7 +47,8 @@
   <details class="more"{% if values.destinations or values.extra_checksums %} open{% endif %}>
     <summary>More options</summary>
     <div class="grid">
-      <label>Destinations selected at the start <input name="destinations" value="{{ values.destinations }}" placeholder="Locations, SHUTTLE_01"></label>
+      <label>Copy to, by default <input name="destinations" value="{{ values.destinations }}" placeholder="Locations, SHUTTLE_01">
+        <span class="hint">Ticked for you under "Copy to" when an offload uses this workflow; it can still be changed there. Leave it empty to copy to the paths' locations. To add a drive, type <code>Locations</code>, a comma and the drive's name.</span></label>
       <fieldset>
         <legend>Extra checksums (xxh64 is always made)</legend>
         {% for c in checksums %}<label class="check"><input type="checkbox" name="extra_checksums" value="{{ c }}"{% if c in values.extra_checksums %} checked{% endif %}> {{ c }}</label>{% endfor %}

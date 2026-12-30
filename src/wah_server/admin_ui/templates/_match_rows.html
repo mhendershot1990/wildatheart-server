@@ -10,12 +10,12 @@
 {% macro path_input(prefix, match) %}<input name="{{ prefix }}-match-path" value="{{ match.path or '' }}" placeholder="e.g. **/Graphics/**" aria-label="in folder or named">{% endmacro %}
 {% macro format_choice(prefix, match, choices) %}{{ choice(prefix ~ "-match-card_format", "camera format", choices.formats, match.card_format, "any") }}{% endmacro %}
 {% macro kind_choice(prefix, match, kinds) %}{{ choice(prefix ~ "-match-role", "kind of file", kinds, match.role, "any") }}{% endmacro %}
-{% macro tag_choice(prefix, match, choices, blank) %}{{ choice(prefix ~ "-match-asset_type", "tagged", choices.tags, match.asset_type, blank) }}{% endmacro %}
+{% macro tag_choice(prefix, match, choices, blank) %}{{ choice(prefix ~ "-match-asset_type", "asset type", choices.tags, match.asset_type, blank) }}{% endmacro %}
 
 {# All four conditions, for the filter and the Resolve steps. #}
 {% macro conditions(prefix, match, choices, kinds) %}
 <div class="fields">
-  <label>Tagged {{ tag_choice(prefix, match, choices, "any") }}</label>
+  <label>Asset type {{ tag_choice(prefix, match, choices, "any") }}</label>
   <label>In folder or named {{ path_input(prefix, match) }}</label>
   <label>Kind of file {{ kind_choice(prefix, match, kinds) }}</label>
   <label>Camera format {{ format_choice(prefix, match, choices) }}</label>
@@ -35,8 +35,8 @@
 <li{% if added and loop.last %} id="new"{% endif %}>
   {{ row_number(prefix, loop.index) }}
   <div class="sentence">Files in folder or named {{ path_input(prefix, row.match) }}
-    {% if row.match.asset_type %}already tagged {{ tag_choice(prefix, row.match, choices, "anything") }}{% endif %}
-    get the tag {{ choice(prefix ~ "-tag", "tag to give", outcomes, choices.not_copied if row.skip else row.asset_type, "choose") }}</div>
+    {% if row.match.asset_type %}already of the type {{ tag_choice(prefix, row.match, choices, "anything") }}{% endif %}
+    get the asset type {{ choice(prefix ~ "-tag", "asset type to give", outcomes, choices.not_copied if row.skip else row.asset_type, "choose") }}</div>
   {{ remove(prefix) }}
   <details class="more">
     {{ more([kinds[row.match.role], choices.formats[row.match.card_format]]) }}
@@ -58,13 +58,13 @@
   {{ row_number(prefix, loop.index) }}
   <div class="sentence">Files of the kind {{ kind_choice(prefix, row.match, kinds) }}
     and camera format {{ format_choice(prefix, row.match, choices) }}
-    get the tag {{ choice(prefix ~ "-tag", "tag to give", choices.tags, row.asset_type, "choose") }}</div>
+    get the asset type {{ choice(prefix ~ "-tag", "asset type to give", choices.tags, row.asset_type, "choose") }}</div>
   {{ remove(prefix) }}
   <details class="more">
-    {{ more([row.match.path, "clip tagged " ~ choices.tags.get(row.match.asset_type, row.match.asset_type) if row.match.asset_type]) }}
+    {{ more([row.match.path, "clip is " ~ choices.tags.get(row.match.asset_type, row.match.asset_type) if row.match.asset_type]) }}
     <div class="fields">
       <label>In folder or named {{ path_input(prefix, row.match) }}</label>
-      <label>Sidecars only: their clip is tagged {{ tag_choice(prefix, row.match, choices, "anything") }}</label>
+      <label>Sidecars only: their clip is {{ tag_choice(prefix, row.match, choices, "anything") }}</label>
     </div>
   </details>
 </li>
@@ -79,7 +79,7 @@
 {% set chosen = [choices.not_copied] if row.in_place else row.path_templates or [] %}
 <li{% if added and loop.last %} id="new"{% endif %}>
   {{ row_number(prefix, loop.index) }}
-  <div class="sentence">Files tagged {{ tag_choice(prefix, row.match, choices, "anything") }}
+  <div class="sentence">Files of the type {{ tag_choice(prefix, row.match, choices, "anything") }}
     go to {{ choice(prefix ~ "-to", "path", outcomes, chosen[0], "choose") }}</div>
   {{ remove(prefix) }}
   <details class="more">

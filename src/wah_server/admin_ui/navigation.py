@@ -7,13 +7,14 @@ MENUS = {
         "/admin/tokens": "All tokens",
     },
     "Files": {
-        "/admin/asset-types": "Tags",
+        "/admin/asset-types": "Asset types",
         "/admin/path-templates": "Paths",
         "/admin/storage-roots": "Locations",
+        "/admin/file-types": "File types",
     },
     "Workflows": {
         "/admin/workflows": "Workflows",
-        "/admin/render-presets": "Render presets",
+        "/admin/render-presets": "Resolve render presets",
         "/admin/resolve-projects": "Resolve projects",
     },
     "People & Macs": {
@@ -23,7 +24,6 @@ MENUS = {
         "/admin/api-keys": "API keys",
     },
     "System": {
-        "/admin/file-types": "File types",
         "/admin/folder-check": "Folder check",
         "/admin/audit": "Audit log",
         "/admin/tables": "Tables",
