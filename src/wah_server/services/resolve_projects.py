@@ -21,7 +21,7 @@ from wah_server.templates import fill
 
 # Until a studio sets its own: Resolve's own library on the Mac that runs the job
 DEFAULT = ResolveProjectBody(
-    label="Main",
+    label="Renders",
     kind=ResolveProjectKind.LOCAL,
     is_main=True,
     db_type=ResolveDbType.DISK,

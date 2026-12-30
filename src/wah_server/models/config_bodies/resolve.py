@@ -5,7 +5,7 @@ from pydantic import Field, model_validator
 from wah_server.models.config_bodies.base import PATH_TEMPLATE_KEY, Body, Label, Template
 from wah_server.models.resolve_enums import CloudSyncMode, ResolveDbType, ResolveProjectKind
 
-DEFAULT_RESOLVE_PROJECT_NAME = "{project_code}_{title}"
+DEFAULT_RESOLVE_PROJECT_NAME = "{project_code}_renders"
 
 
 class RenderPresetFields(Body):

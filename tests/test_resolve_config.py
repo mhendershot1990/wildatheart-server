@@ -110,7 +110,7 @@ def test_resolve_project_references(client: TestClient, producer: H) -> None:
     local = {"key": "edit", "label": "Edit", "kind": "local", "db_type": "disk", "db_name": "WAH"}
     first = client.post(url, json=local, headers=producer).json()
     assert first["is_main"] is True, "the first reference is the main one"
-    assert first["project_name"] == "{project_code}_{title}"
+    assert first["project_name"] == "{project_code}_renders"
     cloud = {
         "key": "dailies",
         "label": "Dailies",
