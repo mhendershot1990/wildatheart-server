@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, String
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
@@ -24,6 +24,8 @@ class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     cloud_loads: Mapped[dict[str, dict[str, Any]]] = mapped_column(JSON, default=dict)
     # Runs a headless Resolve worker: may claim jobs targeted at it or at any render node.
     is_render_node: Mapped[bool] = mapped_column(default=False)
+    # Set up from its own launcher, so the admin pages only show its paths.
+    uses_launcher: Mapped[bool] = mapped_column(default=False, server_default=false())
     last_seen_at: Mapped[datetime | None]
 
 

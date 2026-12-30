@@ -1,0 +1,64 @@
+"""A launcher registering and setting up its own Mac (dev-docs/03 This Mac)."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.conftest import login, make_user
+from tests.ui_helpers import ui_login
+from wah_server.models import Role
+
+H = dict[str, str]
+URL = "/api/v1/workstation"
+MAC = {"hostname": "bay1.local", "display_name": "Bay 1", "os": "macos"}
+
+
+@pytest.fixture
+def assistant(client: TestClient) -> H:
+    make_user("ana", Role.ASSISTANT)
+    return login(client, "ana")
+
+
+def _on(headers: H, station: dict) -> H:
+    return {**headers, "X-WAH-Workstation": station["uuid"]}
+
+
+def test_a_new_mac_adds_itself_once(client: TestClient, assistant: H) -> None:
+    first = client.post(URL, json=MAC, headers=assistant)
+    assert first.status_code == 200, first.text
+    station = first.json()
+    assert station["uses_launcher"] and station["mounts"] == []
+    again = client.post(URL, json=MAC, headers=assistant).json()
+    assert again["uuid"] == station["uuid"], "a reinstalled launcher finds its Mac"
+
+
+def test_a_renamed_mac_frees_its_old_hostname(client: TestClient, assistant: H) -> None:
+    old = client.post(URL, json=MAC, headers=assistant).json()
+    renamed = {**MAC, "hostname": "edit1.local"}
+    assert client.post(URL, json=renamed, headers=_on(assistant, old)).json()["uuid"] == old["uuid"]
+    assert client.post(URL, json=MAC, headers=assistant).json()["uuid"] != old["uuid"]
+
+
+def test_it_sets_its_own_name_and_folders(client: TestClient, assistant: H) -> None:
+    station = client.post(URL, json=MAC, headers=assistant).json()
+    mine = _on(assistant, station)
+    changed = client.patch(URL, json={"display_name": "Cart", "is_render_node": True}, headers=mine)
+    assert changed.json()["display_name"] == "Cart"
+    client.put(f"{URL}/mounts/primary", json={"mount_path": "/V/NAS"}, headers=mine)
+    assert client.get(URL, headers=mine).json()["mounts"][0]["mount_path"] == "/V/NAS"
+    assert client.delete(f"{URL}/mounts/primary", headers=mine).status_code == 204
+    assert client.get(f"{URL}/mounts", headers=mine).json() == []
+
+
+def test_someone_who_cant_offload_changes_nothing(client: TestClient) -> None:
+    make_user("ed", Role.EDITOR)
+    assert client.post(URL, json=MAC, headers=login(client, "ed")).status_code == 403
+
+
+def test_the_admin_page_only_shows_its_folders(client: TestClient, admin_headers: H) -> None:
+    station = client.post(URL, json=MAC, headers=admin_headers).json()
+    mount = {"mount_path": "/V/NAS"}
+    client.put(f"{URL}/mounts/primary", json=mount, headers=_on(admin_headers, station))
+    ui_login(client, "admin")
+    page = client.get(f"/admin/workstations/{station['uuid']}").text
+    assert "/V/NAS" in page
+    assert 'name="mount_path"' not in page

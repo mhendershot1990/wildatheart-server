@@ -52,6 +52,7 @@ class WorkstationOut(BaseModel):
     os: WorkstationOS
     mounts: list[MountOut]
     is_render_node: bool
+    uses_launcher: bool
     last_seen_at: datetime | None
     version: int
 
@@ -69,6 +70,14 @@ class WorkstationCreate(Strict):
         default_factory=dict, description="Storage root key → where this machine sees it."
     )
     is_render_node: bool = False
+
+
+class WorkstationRegister(Strict):
+    """What a launcher tells the server about the machine it runs on."""
+
+    hostname: str = Field(min_length=1, max_length=255)
+    display_name: str = Field(min_length=1, max_length=100)
+    os: WorkstationOS
 
 
 class WorkstationUpdate(Strict):

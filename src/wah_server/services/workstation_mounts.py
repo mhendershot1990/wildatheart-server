@@ -21,15 +21,7 @@ class Mount:
 
 def mounts_for(db: Session, workstation_uuid: str) -> list[Mount]:
     """A workstation's mounts by root key, by its uuid."""
-    return _listed(get_by_uuid(db, Workstation, workstation_uuid))
-
-
-def own_mounts(db: Session, workstation_id: int) -> list[Mount]:
-    """The calling workstation's mounts, by its internal id."""
-    return _listed(db.get_one(Workstation, workstation_id))
-
-
-def _listed(station: Workstation) -> list[Mount]:
+    station = get_by_uuid(db, Workstation, workstation_uuid)
     return [Mount(key, path) for key, path in sorted(station.mounts.items())]
 
 

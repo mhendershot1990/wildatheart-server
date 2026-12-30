@@ -22,6 +22,7 @@
 </table>
 
 <h2>Register a workstation</h2>
+<p class="hint">Only for a Mac without the launcher, such as a render-only one. The launcher adds its own Mac at the first sign-in.</p>
 <form method="post" action="/admin/workstations" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Hostname <input name="hostname" value="{{ values.hostname }}" required></label>
