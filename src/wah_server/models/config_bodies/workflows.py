@@ -53,7 +53,7 @@ class TagRow(Body):
     @model_validator(mode="after")
     def _tags_or_skips(self) -> TagRow:
         if (self.asset_type is None) != self.skip:
-            raise ValueError("a tag row either gives a tag or skips")
+            raise ValueError("an asset type row either gives a type or skips")
         if self.match.role is not MatchRole.CARD_INDEX or not self.skip:
             whole_clips(self.match)
         return self

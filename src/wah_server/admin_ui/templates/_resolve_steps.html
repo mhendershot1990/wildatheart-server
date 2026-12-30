@@ -18,7 +18,7 @@
 
 {% macro step_fields(prefix, step, own, choices, kinds, render_paths) %}
 {% if step.type == "open_project" %}
-  <label>Resolve project key <input name="{{ prefix }}-resolve_project" value="{{ step.resolve_project or '' }}" placeholder="the one chosen when sending, else the main one"></label>
+  <label>Resolve project code <input name="{{ prefix }}-resolve_project" value="{{ step.resolve_project or '' }}" placeholder="the one chosen when sending, else the main one"></label>
 {% elif step.type == "import" %}
   <p class="hint">Which clips to import. Leave it all empty for every clip.</p>
   {{ conditions(prefix, step.match or {}, choices, kinds) }}
@@ -45,7 +45,7 @@
     {{ pick(prefix, "per", "Render", own.per, step.per) }}
     {{ must_pick(prefix, "preset", "Render preset", own.presets, step.preset) }}
     {{ must_pick(prefix, "path_template", "Output path", render_paths, step.path_template) }}
-    {{ must_pick(prefix, "asset_type", "Output tag", choices.tags, step.asset_type) }}
+    {{ must_pick(prefix, "asset_type", "Output asset type", choices.tags, step.asset_type) }}
     {{ tick(prefix, "link_as_proxy", "Link the output as the clip's proxy", step.link_as_proxy) }}
   </div>
 {% endif %}

@@ -63,7 +63,7 @@ def refuse_incomplete(db: Session, project: Project, plan: Plan) -> None:
         raise AppError(
             422,
             "untagged_files",
-            "Some files have no asset tag. Tag them or skip them.",
+            "Some files have no asset type. Give them one or skip them.",
             {"paths": untagged[:50], "count": len(untagged)},
         )
     unplaced = describe_unplaced(plan)

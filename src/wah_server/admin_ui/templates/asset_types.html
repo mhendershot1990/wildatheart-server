@@ -1,20 +1,20 @@
 {% extends "base.html" %}
 {% from "_forms.html" import add_form, named %}
 {% from "_match_rows.html" import add_row, automatic_rows_form %}
-{% block title %}Tags{% endblock %}
+{% block title %}Asset types{% endblock %}
 {% block content %}
-<h1>Tags</h1>
-<p class="hint">Every file has one tag, which says what it is. An archived tag can't be given to new files; files that have it keep it.</p>
-{% call add_form("Add a tag", values) %}
+<h1>Asset types</h1>
+<p class="hint">Every file has one asset type, which says what it is. People see the display name; the code below it is for folder and file names. An archived type can't be given to new files; files that have it keep it.</p>
+{% call add_form("Add an asset type", values) %}
 <form method="post" action="/admin/asset-types" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
   <label>Description <input name="description" value="{{ values.description }}"></label>
   <button type="submit">Add</button>
 </form>
 {% endcall %}
 <table>
-  <thead><tr><th>Name</th><th>Description</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Display name</th><th>Description</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for t in asset_types %}
     <tr>
@@ -27,8 +27,8 @@
   </tbody>
 </table>
 
-<h2 id="automatic">Automatic tags</h2>
-<p class="hint">Given to files on every offload, with or without a workflow. Files no row fits are tagged by hand or by a workflow; a sidecar gets its clip's tag. Offloads already registered keep their tags.</p>
+<h2 id="automatic">Automatic asset types</h2>
+<p class="hint">Given to files on every offload, with or without a workflow. Files no row fits get theirs by hand or from a workflow; a sidecar gets its clip's. Offloads already registered don't change.</p>
 <form method="post" action="/admin/asset-types/automatic#automatic">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ version }}">

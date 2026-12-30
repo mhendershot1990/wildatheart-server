@@ -86,7 +86,8 @@ def plan_send(db: Session, principal: Principal, data: JobSetup) -> Plan:
         if isinstance(step, RenderStep):
             _ensure_render_path(db, project, step.path_template)
     opened = find_step(steps, OpenProjectStep)
-    reference = pick(db, project, data.resolve_project or (opened and opened.resolve_project))
+    wanted = data.resolve_project or (opened and opened.resolve_project)
+    reference = pick(db, principal.actor, project, wanted)
     sync = find_step(steps, SyncAudioStep)
     audio = None
     if sync is not None:

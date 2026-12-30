@@ -31,7 +31,9 @@ class Match(Body):
     @model_validator(mode="after")
     def _says_something(self) -> Match:
         if not self.model_dump(exclude_none=True):
-            raise ValueError("say what to match: a tag, a path (** for everything), a format …")
+            raise ValueError(
+                "say what to match: an asset type, a path (** for everything), a format …"
+            )
         return self
 
 

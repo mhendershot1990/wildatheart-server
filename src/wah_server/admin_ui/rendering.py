@@ -56,12 +56,17 @@ def values(form: FormData, names: list[str]) -> dict[str, str]:
     return {name: text(form, name) for name in names}
 
 
+def _field_name(loc: tuple[int | str, ...]) -> str:
+    """The name on the page: the API's `label` is shown as the display name."""
+    return ".".join("display name" if part == "label" else str(part) for part in loc)
+
+
 def build[M: BaseModel](model: type[M], fields: dict[str, Any]) -> M:
     """Validate form fields with the API's own request model; 422 with readable messages."""
     try:
         return model.model_validate(fields)
     except ValidationError as exc:
-        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+        problems = [f"{_field_name(e['loc'])}: {e['msg']}" for e in exc.errors()]
         raise AppError(422, "validation_failed", "; ".join(problems)) from exc
 
 

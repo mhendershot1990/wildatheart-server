@@ -55,6 +55,20 @@ def test_one_job_per_shoot_day(studio: Studio) -> None:
     assert all(step["status"] == "pending" for step in jobs[0]["steps"])
 
 
+def test_the_first_send_makes_the_resolve_project(studio: Studio, client: TestClient) -> None:
+    url = f"/api/v1/projects/{studio.project['uuid']}/resolve-projects"
+    old = client.get(url, headers=studio.producer).json()[0]
+    archive = f"/api/v1/resolve-projects/{old['uuid']}/archive"
+    client.post(archive, headers=studio.producer | {"If-Match": str(old["version"])})
+    clip = add_clip(ClipSpec("A001", "A001C001"))
+    for _ in range(2):
+        assert studio.send(clips=[clip], workflow="proxies")["status"] == 201
+    made = client.get(url, headers=studio.producer).json()
+    assert [(r["key"], r["is_main"], r["db_name"]) for r in made] == [
+        ("main", True, "Local Database")
+    ]
+
+
 def test_timeline_dates(studio: Studio, client: TestClient) -> None:
     """{date} is today; {day_date} (in the default name) needs a shoot day with a date."""
     days = f"/api/v1/projects/{studio.project['uuid']}/shoot-days"

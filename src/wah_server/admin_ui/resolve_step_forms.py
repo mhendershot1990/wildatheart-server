@@ -34,7 +34,11 @@ MODELS = {
     StepType.BUILD_TIMELINE: BuildTimelineStep,
     StepType.RENDER: RenderStep,
 }
-MISSING = {"path template": "output path", "asset type": "output tag", "preset": "render preset"}
+MISSING = {
+    "path template": "output path",
+    "asset type": "output asset type",
+    "preset": "render preset",
+}
 TICK_BOXES = ("retain_embedded_audio", "retain_video_metadata", "link_as_proxy")
 AUDIO_FROM = {
     AudioFrom.SELECTION: "The clips selected",

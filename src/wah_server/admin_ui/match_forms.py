@@ -16,7 +16,7 @@ type Row = dict[str, Any]
 MATCH_FIELDS = ("asset_type", "path", "card_format", "role")
 NOT_COPIED = "-"  # the choice "Skip" or "Leave in place"; never a key
 BLANK_ROW: Row = {"match": {}}
-NO_FILES = "say which files: a tag, or a folder or name (** for everything)"
+NO_FILES = "say which files: an asset type, or a folder or name (** for everything)"
 ROW_ADDED = "Added below. Fill it in and save; nothing is saved yet."
 FORMATS = {
     CardFormat.RED: "RED",

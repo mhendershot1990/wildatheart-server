@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ preset.label }}{% endblock %}
 {% block content %}
-<p><a href="/admin/render-presets">← Render presets</a></p>
+<p><a href="/admin/render-presets">← Resolve render presets</a></p>
 <h1>{{ preset.label }}</h1>
-<p class="hint">Key <code>{{ preset.key }}</code>{% if preset.archived_at %} · archived {{ preset.archived_at | when }}{% endif %}</p>
+<p class="hint">Code <code>{{ preset.key }}</code>{% if preset.archived_at %} · archived {{ preset.archived_at | when }}{% endif %}</p>
 <form method="post" action="/admin/render-presets/{{ preset.uuid }}" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="version" value="{{ values.version }}">

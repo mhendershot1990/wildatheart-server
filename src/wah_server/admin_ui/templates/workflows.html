@@ -3,11 +3,11 @@
 {% block title %}Workflows{% endblock %}
 {% block content %}
 <h1>Workflows</h1>
-<p class="hint">Optional. A workflow saves choices that can also be made by hand each time: which tags files get, where they are copied (Ingest) and what DaVinci Resolve does with them (Resolve). Full is both.</p>
+<p class="hint">Optional. A workflow saves choices that can also be made by hand each time: which asset types files get, where they are copied (Ingest) and what DaVinci Resolve does with them (Resolve). Full is both.</p>
 {% call add_form("Add a workflow", error) %}
 <form method="post" action="/admin/workflows" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Name <input name="label" value="{{ values.label }}" required></label>
+  <label>Display name <input name="label" value="{{ values.label }}" required></label>
   <label>For
     <select name="project">
       <option value="">Every project</option>
@@ -18,7 +18,7 @@
 </form>
 {% endcall %}
 <table>
-  <thead><tr><th>Name</th><th>Kind</th><th>For</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Display name</th><th>Kind</th><th>For</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for w in workflows %}
     <tr>

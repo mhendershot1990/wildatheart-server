@@ -192,3 +192,7 @@ def test_admin_pages(client: TestClient, producer: H) -> None:
     form = {"project": project["uuid"], "label": "Edit", "kind": "local"}
     form |= {"db_type": "disk", "db_name": "WAH", "project_name": "{project_code}"}
     assert "Added Edit." in post_form(admin, references, references, form).text
+    default = {"kind": "local", "db_type": "disk", "db_name": "Shared", "version": "0"}
+    default |= {"project_name": "{project_code}_edit"}
+    saved = post_form(admin, references, f"{references}/default", default)
+    assert "Saved." in saved.text and "library Shared" in saved.text
