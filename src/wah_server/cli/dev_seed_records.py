@@ -33,9 +33,9 @@ from wah_server.services import (
 
 # Storage root key -> test folder under the seed's root (roots come from the playbook).
 MOUNT_FOLDERS = {PRIMARY_ROOT: "NAS", "lucid": "LUCID", "archive": "ARCHIVE"}
-PROJECT_CODE = "CAP"
+PROGRAM = "CAP"
+PROJECT_CODE = "CAP-WAH-Test"
 PROJECT_NAME = "WAH Test"
-SHORT_TITLE = "WAH-Test"
 
 
 @dataclass(frozen=True)
@@ -115,9 +115,8 @@ def create_test_project(db: Session, actor: Actor) -> Project:
         code=PROJECT_CODE,
         name=PROJECT_NAME,
         fields={
-            "program": PROJECT_CODE,
+            "program": PROGRAM,
             "publish_date": dt.date.today().isoformat(),
-            "short_title": SHORT_TITLE,
         },
     )
     return projects.create_project(db, actor, data)
