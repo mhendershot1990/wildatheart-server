@@ -163,7 +163,7 @@ path_templates:
     label: Final
     type: render
     folder: "{project_path}/03_DELIVERABLES/FINAL"
-    file_name: "{program}_{short_title}_v{version:02}.{ext}"
+    file_name: "{program}_{short_title}_{timeline}_v{version:02}.{ext}"
     create_on_project_start: true
   - key: subtitles
     label: Subtitles
@@ -175,7 +175,7 @@ path_templates:
     label: Review
     type: render
     folder: "{project_path}/03_DELIVERABLES/REVIEW"
-    file_name: "{program}_{short_title}_REVIEW_v{version:02}.{ext}"
+    file_name: "{program}_{short_title}_{timeline}_REVIEW_v{version:02}.{ext}"
     create_on_project_start: true
 
   # Proxies: on LucidLink, mirroring the project's folder, one format per project.
