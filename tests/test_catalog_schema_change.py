@@ -22,6 +22,20 @@ def refusal(text: str) -> str:
     return caught.value.message
 
 
+def test_a_new_project_follows_the_new_layout_though_its_program_has_a_folder(
+    events: Studio,
+) -> None:
+    placed = EVENTS.replace(
+        "paths:\n", "paths:\n  program:\n    location: video_server\n    folder: '{code}'\n"
+    ).replace('"{category}/{parent.code}/', '"{parent.folder}/')
+    load(placed)
+    program = events.add("program", name="Retreats", fields={"code": "RET"})
+    load(placed.replace("{date}_{code}", "{code}"))
+    fields = {"category": "01_EVENTS", "date": "2026-03-14"}
+    made = events.add("project", program["id"], name="Camp", fields=fields)
+    assert made["folder"] == "RET/2026/RET_Camp"
+
+
 def test_a_project_keeps_the_layout_it_started_with(
     events: Studio, project: dict[str, Any]
 ) -> None:

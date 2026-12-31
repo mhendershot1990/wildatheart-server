@@ -8,7 +8,7 @@ from wah_server.models import CatalogAsset
 from wah_server.services.catalog.patterns import Subject, fill
 from wah_server.services.catalog.places import path_rule
 from wah_server.services.catalog.schema_file import PathRule, Schema
-from wah_server.services.catalog.schema_store import current_id, schema_at
+from wah_server.services.catalog.schema_store import current_schema, layout_for
 
 
 @dataclass(frozen=True)
@@ -30,8 +30,8 @@ class Folders:
 
 def folders_of(db: Session, asset: CatalogAsset) -> Folders:
     """Where everything that can belong to this asset goes."""
-    folders = _folders(schema_at(db, asset.schema_id), asset)
-    newest = _folders(schema_at(db, current_id(db)), asset)
+    folders = _folders(layout_for(db, asset)[1], asset)
+    newest = _folders(current_schema(db), asset)
     return replace(folders, is_old_layout=bool(asset.folder) and folders != newest)
 
 

@@ -44,9 +44,13 @@ def schema_at(db: Session, layout_id: int) -> Schema:
 
 
 def layout_for(db: Session, home: CatalogAsset | None) -> tuple[int, Schema]:
-    """What something new in `home` uses: a home with a folder keeps the layout it started with."""
-    layout_id = home.schema_id if home is not None and home.folder else current_id(db)
-    return layout_id, schema_at(db, layout_id)
+    """What something new in `home` uses: the schema in use, or the one a project started with."""
+    schema = current_schema(db)
+    while home is not None:
+        if schema.types[home.type].keeps_layout:
+            return home.schema_id, schema_at(db, home.schema_id)
+        home = home.home
+    return current_id(db), schema
 
 
 def save_schema(db: Session, actor: Actor, schema: Schema) -> None:
