@@ -15,11 +15,13 @@ from wah_server.schemas.catalog import (
     AssetEdit,
     AssetIn,
     AssetOut,
+    CopyChoices,
     PlaceOut,
     ReserveIn,
 )
 from wah_server.schemas.common import Page
-from wah_server.services.catalog import assets, edit, reserve
+from wah_server.services.catalog import assets, choices, edit, reserve
+from wah_server.services.catalog.sidecars import save_with_sidecars
 from wah_server.services.catalog.similar import similar
 from wah_server.services.catalog.view import assets_out
 from wah_server.services.common import PageRequest, get_by_uuid
@@ -62,7 +64,7 @@ def get_asset(asset_id: UUID, reader: Reader) -> AssetOut:
 def save_asset(body: AssetIn, writer: Writer, response: Response) -> AssetOut:
     """Record an asset, or add to one it already has (200)."""
     with transaction(write=True) as db:
-        asset, is_new = assets.save_asset(db, writer.actor, body)
+        asset, is_new = save_with_sidecars(db, writer.actor, body)
         response.status_code = 201 if is_new else 200
         return assets_out(db, writer.actor, [asset])[0]
 
@@ -80,6 +82,13 @@ def remove_asset(asset_id: UUID, writer: Writer, version: Version) -> None:
     """Take away an asset without files, or give back a reserved path. Never touches a drive."""
     with transaction(write=True) as db:
         edit.remove_asset(db, writer.actor, str(asset_id), version)
+
+
+@router.get("/copy-choices", response_model=CopyChoices)
+def get_copy_choices(_: Writer, home: UUID | None = None) -> CopyChoices:
+    """For a copying tool: where files can go, one step at a time, and what they can be."""
+    with transaction(write=False) as db:
+        return choices.copy_choices(db, home)
 
 
 @router.post("/place", response_model=PlaceOut)
