@@ -14,7 +14,6 @@ from wah_server.backup.state import read_state
 from wah_server.config import get_settings
 from wah_server.db.engine import transaction
 from wah_server.db.migrate import current_revision
-from wah_server.models.enums import Role
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["system"])
@@ -34,7 +33,7 @@ class Health(BaseModel):
 class Me(BaseModel):
     actor: str
     user_uuid: str | None
-    role: Role | None
+    role: str | None
     scopes: list[str]
     must_change_password: bool
 

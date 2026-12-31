@@ -13,6 +13,9 @@ Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 LocationKey = Annotated[str, StringConstraints(pattern=ROOT_KEY)]
 
 
+Action = Literal["read", "write", "confirm_moves"]
+
+
 class Part(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -28,7 +31,7 @@ class FieldRule(Part):
 
 
 class RoleRule(Part):
-    can: list[Literal["read", "write", "confirm_moves"]]
+    can: list[Action]
 
 
 class TypeRule(Part):

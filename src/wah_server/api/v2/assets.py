@@ -3,31 +3,59 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
-from wah_server.api.deps import page_request, require
+from wah_server.api.deps import if_match, page_request
+from wah_server.api.v2.deps import allowed
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
-from wah_server.schemas.catalog import AssetDraft, AssetIn, AssetOut, PlaceOut
+from wah_server.models import CatalogAsset
+from wah_server.schemas.catalog import (
+    AssetDraft,
+    AssetEdit,
+    AssetIn,
+    AssetOut,
+    PlaceOut,
+    ReserveIn,
+)
 from wah_server.schemas.common import Page
-from wah_server.services.catalog import assets
-from wah_server.services.catalog.view import asset_out, mounts_of
-from wah_server.services.common import PageRequest
+from wah_server.services.catalog import assets, edit, reserve
+from wah_server.services.catalog.similar import similar
+from wah_server.services.catalog.view import assets_out
+from wah_server.services.common import PageRequest, get_by_uuid
 
 router = APIRouter(tags=["catalog"])
-Reader = Annotated[Principal, Depends(require("catalog.read"))]
-Writer = Annotated[Principal, Depends(require("catalog.write"))]
+Reader = Annotated[Principal, Depends(allowed("read"))]
+Writer = Annotated[Principal, Depends(allowed("write"))]
 Paging = Annotated[PageRequest, Depends(page_request)]
+Version = Annotated[int | None, Depends(if_match)]
 
 
 @router.get("/assets", response_model=Page[AssetOut])
 def list_assets(
-    reader: Reader, page: Paging, type: str | None = None, belongs_to: UUID | None = None
+    reader: Reader, page: Paging, wanted: Annotated[assets.AssetFilter, Depends()]
 ) -> Page[AssetOut]:
     with transaction(write=False) as db:
-        rows, cursor = assets.list_assets(db, type, belongs_to, page)
-        mounts = mounts_of(db, reader.actor)
-        return Page(items=[asset_out(row, mounts) for row in rows], next_cursor=cursor)
+        rows, cursor = assets.list_assets(db, wanted, page)
+        return Page(items=assets_out(db, reader.actor, rows), next_cursor=cursor)
+
+
+@router.get("/assets/similar", response_model=list[AssetOut])
+def list_similar(
+    reader: Reader,
+    type: str,
+    name: Annotated[str, Query(min_length=1)],
+    belongs_to: UUID | None = None,
+) -> list[AssetOut]:
+    """Close matches to show before adding one, e.g. "Mens Retreat" and "Men's Retreat"."""
+    with transaction(write=False) as db:
+        return assets_out(db, reader.actor, similar(db, type, belongs_to, name))
+
+
+@router.get("/assets/{asset_id}", response_model=AssetOut)
+def get_asset(asset_id: UUID, reader: Reader) -> AssetOut:
+    with transaction(write=False) as db:
+        return assets_out(db, reader.actor, [get_by_uuid(db, CatalogAsset, str(asset_id))])[0]
 
 
 @router.post("/assets", response_model=AssetOut, status_code=201)
@@ -36,11 +64,34 @@ def save_asset(body: AssetIn, writer: Writer, response: Response) -> AssetOut:
     with transaction(write=True) as db:
         asset, is_new = assets.save_asset(db, writer.actor, body)
         response.status_code = 201 if is_new else 200
-        return asset_out(asset, mounts_of(db, writer.actor))
+        return assets_out(db, writer.actor, [asset])[0]
+
+
+@router.patch("/assets/{asset_id}", response_model=AssetOut)
+def edit_asset(asset_id: UUID, body: AssetEdit, writer: Writer, version: Version) -> AssetOut:
+    """A person's correction. With If-Match, 409 if someone else changed it first."""
+    with transaction(write=True) as db:
+        asset = edit.edit_asset(db, writer.actor, str(asset_id), body, version)
+        return assets_out(db, writer.actor, [asset])[0]
+
+
+@router.delete("/assets/{asset_id}", status_code=204)
+def remove_asset(asset_id: UUID, writer: Writer, version: Version) -> None:
+    """Take away an asset without files, or give back a reserved path. Never touches a drive."""
+    with transaction(write=True) as db:
+        edit.remove_asset(db, writer.actor, str(asset_id), version)
 
 
 @router.post("/place", response_model=PlaceOut)
 def ask_place(body: AssetDraft, writer: Writer) -> PlaceOut:
-    """Where new files go, before writing them."""
+    """The folder new files go in, when they keep their own names."""
     with transaction(write=False) as db:
         return assets.ask_place(db, writer.actor, body)
+
+
+@router.post("/reserve", response_model=AssetOut)
+def reserve_paths(body: ReserveIn, writer: Writer) -> AssetOut:
+    """Hold the paths, and the next number, for files a tool is about to write."""
+    with transaction(write=True) as db:
+        asset = reserve.reserve(db, writer.actor, body)
+        return assets_out(db, writer.actor, [asset])[0]

@@ -119,7 +119,7 @@ def change_password(db: Session, actor: Actor, session_id: int, change: tuple[st
         raise AppError(401, "unauthenticated", "Session not found.")
     if not verify_password(user.password_hash, current):
         raise AppError(403, "wrong_password", "Current password is wrong.")
-    validate_password(new, username=user.username, is_admin=user.role is Role.ADMIN)
+    validate_password(new, username=user.username, is_admin=user.role == Role.ADMIN)
     user.password_hash = hash_password(new)
     user.must_change_password = False
     db.flush()

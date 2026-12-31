@@ -2,8 +2,6 @@
 
 from dataclasses import dataclass, field
 
-from wah_server.models.enums import Role
-
 
 @dataclass(frozen=True)
 class Actor:
@@ -25,7 +23,7 @@ class Actor:
 class Principal:
     actor: Actor
     user_uuid: str | None = None
-    role: Role | None = None
+    role: str | None = None
     scopes: frozenset[str] = field(default_factory=frozenset)
     session_id: int | None = None
     must_change_password: bool = False

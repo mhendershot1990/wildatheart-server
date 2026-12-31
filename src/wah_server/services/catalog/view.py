@@ -1,34 +1,40 @@
-"""An asset as the API shows it."""
+"""Assets as the API shows them."""
+
+from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
-from wah_server.models import CatalogAsset, CatalogFile, Workstation
+from wah_server.models import CatalogAsset, CatalogFile, CatalogLinkKind, Workstation
 from wah_server.schemas.catalog import AssetOut, FileOut
+from wah_server.services.catalog.links import link_ids
 
 
-def mounts_of(db: Session, actor: Actor) -> dict[str, str]:
-    """Location → its folder on the Mac that asks."""
-    if actor.workstation_id is None:
-        return {}
-    return db.get_one(Workstation, actor.workstation_id).mounts
-
-
-def asset_out(asset: CatalogAsset, mounts: dict[str, str]) -> AssetOut:
-    """One asset with its files, as the Mac with these mounts sees them."""
-    return AssetOut(
-        id=asset.uuid,
-        type=asset.type,
-        name=asset.name,
-        belongs_to=asset.home.uuid if asset.home else None,
-        made_from=[source.uuid for source in asset.sources],
-        location=asset.location,
-        folder=asset.folder,
-        fields=asset.fields,
-        metadata=asset.details,
-        files=[_file_out(file, mounts) for file in asset.files],
-        created_at=asset.created_at,
-    )
+def assets_out(db: Session, actor: Actor, assets: Sequence[CatalogAsset]) -> list[AssetOut]:
+    """Assets with their files, as the Mac that asks sees them."""
+    links = link_ids(db, assets)
+    station = actor.workstation_id
+    mounts = {} if station is None else db.get_one(Workstation, station).mounts
+    return [
+        AssetOut(
+            id=asset.uuid,
+            type=asset.type,
+            name=asset.name,
+            status=asset.status,
+            belongs_to=asset.home.uuid if asset.home else None,
+            made_from=links.get((asset.id, CatalogLinkKind.MADE_FROM), []),
+            used_in=links.get((asset.id, CatalogLinkKind.USED_IN), []),
+            location=asset.location,
+            folder=asset.folder,
+            number=asset.number,
+            fields=asset.fields,
+            metadata=asset.details,
+            files=[_file_out(file, mounts) for file in asset.files],
+            created_at=asset.created_at,
+            version=asset.version,
+        )
+        for asset in assets
+    ]
 
 
 def _file_out(file: CatalogFile, mounts: dict[str, str]) -> FileOut:

@@ -1,6 +1,7 @@
-"""Recording assets and their files, and telling tools where files go."""
+"""Recording assets and their files, and listing them."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
@@ -8,29 +9,49 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset
+from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogLinkKind
 from wah_server.schemas.catalog import AssetDraft, AssetIn, PlaceOut
 from wah_server.services import audit
-from wah_server.services.catalog.drafts import Place, check_draft, find_place, refused
+from wah_server.services.catalog.drafts import check_draft, refused
 from wah_server.services.catalog.files import record_files
-from wah_server.services.catalog.patterns import Subject, compare_key
+from wah_server.services.catalog.links import set_links
+from wah_server.services.catalog.patterns import Subject
+from wah_server.services.catalog.places import Place, find_place, mounted
+from wah_server.services.catalog.roles import require_create
 from wah_server.services.catalog.schema_file import Schema
-from wah_server.services.catalog.schema_store import current_schema
+from wah_server.services.catalog.schema_store import current_schema, layout_for
+from wah_server.services.catalog.unique import check_unique, unique_key
 from wah_server.services.common import PageRequest
-from wah_server.services.storage_roots import get_active_root
-from wah_server.services.workstation_mounts import require_mount
+
+
+@dataclass(frozen=True)
+class NewAsset:
+    """A checked draft, ready to be saved."""
+
+    draft: AssetDraft
+    id: UUID
+    subject: Subject
+    place: Place
+    status: CatalogAssetStatus = CatalogAssetStatus.ACTIVE
+    count_key: str | None = None
+    number: int | None = None
+
+
+@dataclass(frozen=True)
+class AssetFilter:
+    type: str | None = None
+    belongs_to: UUID | None = None
+    status: CatalogAssetStatus = CatalogAssetStatus.ACTIVE
 
 
 def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
-    """Where new files of an asset go, on the Mac that asks. Can be refused."""
-    schema = current_schema(db)
-    place = find_place(schema, draft.type, check_draft(db, schema, draft))
+    """The folder where an asset's files go, on the Mac that asks. Can be refused."""
+    subject = check_draft(db, current_schema(db), draft)
+    _, schema = layout_for(db, subject.home)
+    place = find_place(schema, draft.type, subject)
     if place.location is None or place.folder is None:
         raise refused(f"{schema.types[draft.type].label} has no folder of its own.")
-    if actor.workstation_id is None:
-        raise AppError(409, "no_workstation", "The server doesn't know this Mac yet.")
-    mount = require_mount(db, actor.workstation_id, get_active_root(db, place.location))
-    absolute = f"{mount.rstrip('/')}/{place.folder}"
+    absolute = f"{mounted(db, actor, place.location)}/{place.folder}"
     return PlaceOut(location=place.location, folder=place.folder, absolute_folder=absolute)
 
 
@@ -39,13 +60,15 @@ def save_asset(db: Session, actor: Actor, message: AssetIn) -> tuple[CatalogAsse
 
     After the first time only files and metadata change: the server's name and fields count.
     """
-    asset = db.scalar(select(CatalogAsset).where(CatalogAsset.uuid == str(message.id)))
+    asset = find_sent(db, message.id, message.type)
     if asset is None:
-        asset = _create(db, actor, message)
+        subject = check_draft(db, current_schema(db), message)
+        _, schema = layout_for(db, subject.home)
+        place = _place_for(schema, message, subject)
+        asset = create_asset(db, actor, NewAsset(message, message.id, subject, place))
+        asset.details = message.metadata
         record_files(db, asset, message.files)
         return asset, True
-    if asset.type != message.type:
-        raise AppError(409, "id_taken", f"That id already belongs to '{asset.name}'.")
     changed = record_files(db, asset, message.files)
     if message.metadata and message.metadata != asset.details:
         asset.details = message.metadata
@@ -55,46 +78,71 @@ def save_asset(db: Session, actor: Actor, message: AssetIn) -> tuple[CatalogAsse
     return asset, False
 
 
+def find_sent(db: Session, asset_id: UUID, type_key: str) -> CatalogAsset | None:
+    """The asset a tool told the server about before, or 409 if its id is another type's."""
+    asset = db.scalar(select(CatalogAsset).where(CatalogAsset.uuid == str(asset_id)))
+    if asset is not None and asset.type != type_key:
+        raise AppError(409, "id_taken", f"That id already belongs to '{asset.name}'.")
+    return asset
+
+
+def create_asset(db: Session, actor: Actor, new: NewAsset) -> CatalogAsset:
+    """Save a new asset with its links."""
+    layout_id, schema = layout_for(db, new.subject.home)
+    type_key, subject = new.draft.type, new.subject
+    rule = schema.types[type_key]
+    require_create(db, actor, rule)
+    if subject.name is None:
+        raise refused(f"{rule.label} needs a name.")
+    key = unique_key(schema, type_key, subject)
+    check_unique(db, schema, type_key, key)
+    asset = CatalogAsset(
+        uuid=str(new.id),
+        type=type_key,
+        name=subject.name,
+        status=new.status,
+        home=subject.home,
+        schema_id=layout_id,
+        location=new.place.location,
+        folder=new.place.folder,
+        unique_key=key,
+        count_key=new.count_key,
+        number=new.number,
+        fields=subject.fields,
+        details={},
+    )
+    db.add(asset)
+    db.flush()
+    set_links(db, asset, CatalogLinkKind.MADE_FROM, subject.sources)
+    set_links(db, asset, CatalogLinkKind.USED_IN, subject.used_in)
+    after = {"type": asset.type, "name": asset.name, "folder": asset.folder, **asset.fields}
+    audit.record(db, actor, "catalog.asset.create", asset, audit.Change(after=after))
+    return asset
+
+
 def list_assets(
-    db: Session, type_key: str | None, belongs_to: UUID | None, page: PageRequest
+    db: Session, wanted: AssetFilter, page: PageRequest
 ) -> tuple[Sequence[CatalogAsset], str | None]:
-    """Assets, newest first; the cursor is the last row id."""
-    stmt = select(CatalogAsset).order_by(CatalogAsset.id.desc()).limit(page.limit + 1)
-    if type_key is not None:
-        stmt = stmt.where(CatalogAsset.type == type_key)
-    if belongs_to is not None:
-        home = select(CatalogAsset.id).where(CatalogAsset.uuid == str(belongs_to))
+    """Assets, newest first; the cursor is the last row id. Sidecars only when asked for."""
+    stmt = (
+        select(CatalogAsset)
+        .where(CatalogAsset.status == wanted.status)
+        .order_by(CatalogAsset.id.desc())
+        .limit(page.limit + 1)
+    )
+    if wanted.type is not None:
+        stmt = stmt.where(CatalogAsset.type == wanted.type)
+    else:
+        types = current_schema(db).types.items()
+        stmt = stmt.where(CatalogAsset.type.not_in([key for key, rule in types if rule.follows]))
+    if wanted.belongs_to is not None:
+        home = select(CatalogAsset.id).where(CatalogAsset.uuid == str(wanted.belongs_to))
         stmt = stmt.where(CatalogAsset.home_id == home.scalar_subquery())
     if page.cursor is not None and page.cursor.isdigit():
         stmt = stmt.where(CatalogAsset.id < int(page.cursor))
     rows = db.scalars(stmt).all()
     more = len(rows) > page.limit
     return rows[: page.limit], str(rows[page.limit - 1].id) if more else None
-
-
-def _create(db: Session, actor: Actor, message: AssetIn) -> CatalogAsset:
-    schema = current_schema(db)
-    subject = check_draft(db, schema, message)
-    if subject.name is None:
-        raise refused(f"{schema.types[message.type].label} needs a name.")
-    place = _place_for(schema, message, subject)
-    asset = CatalogAsset(
-        uuid=str(message.id),
-        type=message.type,
-        name=subject.name,
-        home=subject.home,
-        sources=subject.sources,
-        location=place.location,
-        folder=place.folder,
-        unique_key=_unique_key(db, schema, message.type, subject),
-        fields=subject.fields,
-        details=message.metadata,
-    )
-    db.add(asset)
-    db.flush()
-    after = {"type": asset.type, "name": asset.name, "folder": asset.folder, **asset.fields}
-    audit.record(db, actor, "catalog.asset.create", asset, audit.Change(after=after))
-    return asset
 
 
 def _place_for(schema: Schema, message: AssetIn, subject: Subject) -> Place:
@@ -105,23 +153,3 @@ def _place_for(schema: Schema, message: AssetIn, subject: Subject) -> Place:
         if message.files:
             return Place()
         raise
-
-
-def _unique_key(db: Session, schema: Schema, type_key: str, subject: Subject) -> str | None:
-    rule = schema.types[type_key]
-    if not rule.unique:
-        return None
-    home = subject.home.uuid if subject.home else ""
-    known = {"parent": home, "name": subject.name, **subject.fields}
-    for part in rule.unique:
-        if not known.get(part):
-            raise refused(f"{rule.label} needs a {part}.")
-    key = compare_key("/".join(str(known[part]) for part in rule.unique))
-    taken = select(CatalogAsset.name).where(
-        CatalogAsset.type == type_key, CatalogAsset.unique_key == key
-    )
-    name = db.scalar(taken)
-    if name is not None:
-        same = " and ".join(part for part in rule.unique if part != "parent")
-        raise AppError(409, "not_unique", f"'{name}' already has the same {same}.")
-    return key
