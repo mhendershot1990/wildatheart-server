@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from wah_server.admin_ui.asset_forms import FormField, form_fields, read_fields
+from wah_server.admin_ui.folder_tree import folder_trees
 from wah_server.admin_ui.rendering import build, checked, record_version, render, text
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
@@ -27,6 +28,7 @@ router = APIRouter(prefix="/assets")
 Manager = Annotated[UiUser, Depends(page("catalog.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("catalog.manage"))]
 SHOWN = 50
+SHOWN_INSIDE = 10  # on the first page, under each program
 
 
 class BrowseQuery(BaseModel):
@@ -37,7 +39,9 @@ class BrowseQuery(BaseModel):
     cursor: str | None = None
 
 
-def _groups(db: Session, schema: Schema, home: CatalogAsset | None, query: BrowseQuery) -> Any:
+def _groups(
+    db: Session, schema: Schema, home: CatalogAsset | None, query: BrowseQuery, limit: int = SHOWN
+) -> Any:
     """A list for each type that belongs here, with a form for the types that hold others."""
     holders = {other for rule in schema.types.values() for other in rule.belongs_to}
     here = [
@@ -48,7 +52,7 @@ def _groups(db: Session, schema: Schema, home: CatalogAsset | None, query: Brows
     ]
     for key in here:
         wanted = assets.AssetFilter(type=key, belongs_to=UUID(home.uuid) if home else None)
-        rows, more = assets.list_assets(db, wanted, PageRequest(SHOWN, query.cursor))
+        rows, more = assets.list_assets(db, wanted, PageRequest(limit, query.cursor))
         yield {
             "type": key,
             "label": schema.types[key].label,
@@ -59,13 +63,31 @@ def _groups(db: Session, schema: Schema, home: CatalogAsset | None, query: Brows
         }
 
 
+def _overview(db: Session, schema: Schema, query: BrowseQuery) -> Any:
+    """The top level, and under each asset the things in it that hold others."""
+    for group in _groups(db, schema, None, query):
+        inside = {
+            row.id: [
+                g
+                for g in _groups(db, schema, row, BrowseQuery(), SHOWN_INSIDE)
+                if g["fields"] is not None
+            ]
+            for row in group["rows"]
+        }
+        yield {**group, "inside": inside}
+
+
 def _browse(
     request: Request, me: UiUser, query: BrowseQuery, context: dict[str, Any], status: int = 200
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         schema = find_schema(db)
         home = get_by_uuid(db, CatalogAsset, str(query.home)) if query.home else None
-        groups = list(_groups(db, schema, home, query)) if schema else []
+        groups: list[Any] = []
+        if schema:
+            groups = list(
+                _groups(db, schema, home, query) if home else _overview(db, schema, query)
+            )
     full = {"has_schema": schema is not None, "groups": groups, "home": home, **context}
     return render(request, "assets.html", me, full, status)
 
@@ -77,13 +99,15 @@ def _asset_page(
         schema = current_schema(db)
         asset = get_by_uuid(db, CatalogAsset, uuid)
         kinds = {"Made from": CatalogLinkKind.MADE_FROM, "Used in": CatalogLinkKind.USED_IN}
+        folders = folders_of(db, asset)
         full = {
             "asset": asset,
             "label": schema.types[asset.type].label,
             "fields": form_fields(schema, asset.type, asset.fields),
             "name": asset.name,
             "links": {title: asset.linked(kind) for title, kind in kinds.items()},
-            "folders": folders_of(db, asset),
+            "folders": folders,
+            "trees": folder_trees(folders),
             "groups": list(_groups(db, schema, asset, BrowseQuery())),
             "is_removed": asset.status is CatalogAssetStatus.DELETED,
             **context,

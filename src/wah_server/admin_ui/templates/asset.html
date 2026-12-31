@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_assets.html" import inputs, lists %}
+{% from "_assets.html" import inputs, lists, tree %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block content %}
 <p>{% if asset.home %}<a href="/admin/assets/{{ asset.home.uuid }}">← {{ asset.home.name }}</a>{% else %}<a href="/admin/assets">← Assets</a>{% endif %}</p>
@@ -26,24 +26,16 @@
 
 {% if folders.lines %}
 <h2>Where its files go</h2>
-<p class="hint">Parts in <code>{ }</code> are filled in for each file.</p>
-<table>
-  <thead><tr><th>Type</th><th>Location</th><th>Folder</th><th>File name</th></tr></thead>
-  <tbody>
-  {% for f in folders.lines %}
-    <tr>
-      <td>{{ f.label }}{% if f.when %}<br><span class="hint">when {{ f.when }}</span>{% endif %}</td>
-      <td>{{ f.location }}</td>
-      <td><code class="small">{{ f.folder }}</code></td>
-      <td>{% if f.file %}<code class="small">{{ f.file }}</code>{% else %}<span class="hint">keeps its own</span>{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% endif %}
-{% if folders.starter %}
-<h2>Folders to start with</h2>
-<ul>{% for f in folders.starter %}<li><code class="small">{{ f }}</code></li>{% endfor %}</ul>
+<p class="hint">Parts in <code>{ }</code> are filled in for each file. Files without a name shown keep their own.</p>
+{% for location, root in trees.items() %}
+<section class="tree">
+  <h3>{{ location }}</h3>
+  {{ tree(root) }}
+</section>
+{% endfor %}
+{% for line in folders.lines if not line.location %}
+<p>{{ line.label }}: in the same folder as what they were made from.</p>
+{% endfor %}
 {% endif %}
 
 {% if asset.files %}
