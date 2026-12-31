@@ -1,26 +1,26 @@
-"""The admin menus, the All tokens page, and keys made from names."""
+"""The Settings page, the All tokens page, and keys made from names."""
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import make_user
 from tests.ui_helpers import ui_login
-from wah_server.admin_ui.navigation import MENUS
+from wah_server.admin_ui.navigation import SETTINGS
 from wah_server.db.engine import transaction
 from wah_server.models import AssetType, ProjectField, Role
 from wah_server.services.new_keys import free_key
 
-PAGES = [url for pages in MENUS.values() for url in pages]
 
-
-@pytest.mark.parametrize("url", PAGES)
-def test_every_menu_page_opens_and_is_marked(client: TestClient, url: str) -> None:
+@pytest.mark.parametrize("group", SETTINGS)
+def test_settings_links_to_pages_that_open(client: TestClient, group: str) -> None:
     make_user("root", Role.ADMIN)
     ui_login(client, "root")
-    page = client.get(url)
-    assert page.status_code == 200
-    assert page.text.count('aria-current="page"') == 1
-    assert f'<a href="{url}" aria-current="page">' in page.text
+    settings = client.get("/admin/settings").text
+    for url in SETTINGS[group]:
+        assert f'<a href="{url}">' in settings
+        page = client.get(url)
+        assert page.status_code == 200
+        assert '<a href="/admin/settings" aria-current="page">' in page.text
 
 
 def test_all_tokens_are_on_one_page(client: TestClient) -> None:

@@ -10,19 +10,12 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/admin">wah-server admin</a>
+    <a class="brand" href="/admin/assets">wah-server admin</a>
     {% if me and not me.principal.must_change_password %}
     <nav>
-      {% set here = request.url.path ~ "/" %}
-      <a href="/admin"{% if here == "/admin/" %} aria-current="page"{% endif %}>Dashboard</a>
-      {% for menu, pages in menus.items() %}
-      <details class="menu" name="menu">
-        <summary>{{ menu }}</summary>
-        <ul>
-          {% for url, title in pages.items() %}<li><a href="{{ url }}"{% if here.startswith(url ~ "/") %} aria-current="page"{% endif %}>{{ title }}</a></li>{% endfor %}
-        </ul>
-      </details>
-      {% endfor %}
+      {% set on_first = (request.url.path ~ "/").startswith("/admin/assets/") %}
+      <a href="/admin/assets"{% if on_first %} aria-current="page"{% endif %}>{{ main_title() }}</a>
+      <a href="/admin/settings"{% if not on_first %} aria-current="page"{% endif %}>Settings</a>
     </nav>
     {% endif %}
     {% if me %}

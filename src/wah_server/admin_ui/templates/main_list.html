@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_assets.html" import new_form %}
+{% block title %}{{ main_title() }}{% endblock %}
+{% block content %}
+{% for list in lists %}
+<h1>{{ list.title }}</h1>
+{% if list.homes or not list.home_types %}{{ new_form(list, none, retry, csrf_token, list.homes) }}{% endif %}
+{% if list.home_types %}
+<p>{% for key, label in list.home_types.items() %}<a href="/admin/assets?type={{ key }}">{{ label }}s</a>{% if not loop.last %} · {% endif %}{% endfor %}{% if not list.homes %} <span class="hint">Add one first, then you can add a {{ list.label }}.</span>{% endif %}</p>
+{% endif %}
+{% if list.rows %}
+<table>
+  <thead><tr><th>Name</th>{% if list.home_types %}<th>{{ list.home_types.values() | join(" or ") }}</th>{% endif %}<th>Date</th><th class="num">Items</th></tr></thead>
+  <tbody>
+  {% for row in list.rows %}
+    <tr>
+      <td><a href="/admin/assets/{{ row.asset.uuid }}">{{ row.asset.name }}</a></td>
+      {% if list.home_types %}<td>{{ row.asset.home.name }}</td>{% endif %}
+      <td>{{ row.day | day }}</td>
+      <td class="num">{{ row.items or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if list.more %}<p><a href="/admin/assets?cursor={{ list.more }}">Older ones</a></p>{% endif %}
+{% else %}<p class="hint">Nothing yet.</p>{% endif %}
+{% else %}
+<h1>{{ main_title() }}</h1>
+<p>No schema is loaded yet. On the server, run <code>wah-server schema load schema.yml</code>.</p>
+{% endfor %}
+{% endblock %}
