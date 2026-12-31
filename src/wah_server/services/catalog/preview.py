@@ -14,7 +14,7 @@ from wah_server.services.catalog.schema_store import current_id, schema_at
 @dataclass(frozen=True)
 class FolderLine:
     label: str
-    location: str
+    location: str  # "" is beside what it was made from
     folder: str
     file: str = ""
     when: str = ""
@@ -24,6 +24,7 @@ class FolderLine:
 class Folders:
     lines: list[FolderLine] = field(default_factory=list)
     starter: list[str] = field(default_factory=list)
+    location: str = ""  # where the starter folders are
     is_old_layout: bool = False
 
 
@@ -40,7 +41,8 @@ def folders_of(db: Session, asset: CatalogAsset) -> Folders:
     ]
     starter = [f"{asset.folder}/{folder}" for folder in own.starter_folders] if own else []
     is_old = bool(asset.folder) and asset.schema_id != current_id(db)
-    return Folders(lines, starter, is_old)
+    known = schema.locations.get(asset.location or "")
+    return Folders(lines, starter, known.label if known else "", is_old)
 
 
 def _line(schema: Schema, asset: CatalogAsset, key: str, rule: PathRule) -> FolderLine:
@@ -53,7 +55,7 @@ def _line(schema: Schema, asset: CatalogAsset, key: str, rule: PathRule) -> Fold
     known = schema.locations.get(location or "")
     return FolderLine(
         label=schema.types[key].label,
-        location=known.label if known else "beside what it was made from",
+        location=known.label if known else "",
         folder=fill(rule.folder or "", shown),
         file=fill(rule.file or "", shown),
         when=", ".join(f"{name} is {value}" for name, value in rule.when.items()),

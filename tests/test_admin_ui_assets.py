@@ -32,7 +32,10 @@ def test_add_a_program_and_a_project_and_see_every_folder(admin: TestClient) -> 
     assert made.status_code == 303
     html = admin.get(made.headers["location"]).text
     folder = "01_EVENTS/RET/2026/2026-03-14_RET_Mens-Retreat"
-    assert f"{folder}/ORIGINALS/{{day}}/{{session}}/{{roll}}" in html
+    assert f"<code>{folder}</code>" in html, "the project's folder is the top of the tree"
+    assert "<code>ORIGINALS/{day}/{session}/{roll}</code>" in html
+    first = admin.get(PAGE).text
+    assert "Men&#39;s Retreat</a>" in first, "projects are listed under their program"
     assert "RET_Mens-Retreat_{name}_v{version}" in html
 
     close = add(admin, page, **{**form, "name": "Mens Retreat"}, **values)
@@ -62,9 +65,9 @@ def test_switch_a_project_to_the_new_layout(
 ) -> None:
     load(EVENTS.replace('"{parent.folder}/REVIEW"', '"{parent.folder}/CUTS"'))
     page = f"{PAGE}/{project['id']}"
-    assert "/REVIEW</code>" in admin.get(page).text
+    assert "<code>REVIEW</code>" in admin.get(page).text
     moved = post_form(admin, page, f"{page}/new-layout", {"version": str(project["version"])})
-    assert "/CUTS</code>" in moved.text
+    assert "<code>CUTS</code>" in moved.text
     assert "keeps its earlier folders" not in moved.text
 
 
