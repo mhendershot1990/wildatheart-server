@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Schema{% endblock %}
+{% macro names(keys) %}{{ keys | join(", ") or "—" }}{% endmacro %}
+{% block content %}
+<h1>Schema</h1>
+<p class="hint">To read only. It changes in the studio's <code>schema.yml</code>, loaded on the server with <code>wah-server schema load</code>.</p>
+{% if not schema %}
+<p>No schema is loaded yet.</p>
+{% else %}
+<h2>Types</h2>
+<table>
+  <thead><tr><th>Type</th><th>Belongs to</th><th>Made from</th><th>Used in</th><th>Fields</th><th>Who adds it</th></tr></thead>
+  <tbody>
+  {% for key, t in schema.types.items() %}
+    <tr>
+      <td>{{ t.label }}<br><code class="small hint">{{ key }}</code></td>
+      <td>{{ names(t.belongs_to) }}</td>
+      <td>{{ names(t.made_from) }}{% if t.follows %}<br><span class="hint">goes along with it</span>{% endif %}</td>
+      <td>{{ names(t.used_in) }}</td>
+      <td>{{ names(t.fields) }}{% if t.unique %}<br><span class="hint">can't repeat: {{ names(t.unique) }}</span>{% endif %}</td>
+      <td>{{ t.create or "anyone who can write" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h2>Paths</h2>
+<table>
+  <thead><tr><th>Type</th><th>Location</th><th>Folder</th><th>File name</th></tr></thead>
+  <tbody>
+  {% for key, rules in schema.paths.items() %}{% for r in rules %}
+    <tr>
+      <td>{{ schema.types[key].label }}{% if r.when %}<br><span class="hint">when {% for k, v in r.when.items() %}{{ k }} is {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}</td>
+      <td>{{ {"parent": "same as its home", "source": "same as what it was made from"}.get(r.location) or schema.locations[r.location].label }}</td>
+      <td>{% if r.folder %}<code class="small">{{ r.folder }}</code>{% else %}—{% endif %}</td>
+      <td>{% if r.file %}<code class="small">{{ r.file }}</code>{% else %}<span class="hint">keeps its own</span>{% endif %}</td>
+    </tr>
+  {% endfor %}{% endfor %}
+  </tbody>
+</table>
+<h2>Fields</h2>
+<table>
+  <thead><tr><th>Field</th><th>Kind</th><th>Choices</th></tr></thead>
+  <tbody>
+  {% for key, f in schema.fields.items() %}<tr><td><code>{{ key }}</code></td><td>{{ f.kind | replace("_", " or ") }}</td><td>{{ f.choices | join(", ") }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<h2>Counters</h2>
+<table>
+  <thead><tr><th>Counter</th><th>Counts within the same</th><th>Starts at</th></tr></thead>
+  <tbody>
+  {% for key, c in schema.counters.items() %}<tr><td><code>{{ key }}</code></td><td>{{ names(c.within) }}</td><td>{{ c.start }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<h2>Roles</h2>
+<table>
+  <thead><tr><th>Role</th><th>Can</th></tr></thead>
+  <tbody>
+    <tr><td>admin</td><td>everything (built in)</td></tr>
+  {% for key, r in schema.roles.items() %}<tr><td>{{ key }}</td><td>{{ names(r.can) | replace("_", " ") }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<h2>Locations</h2>
+<table>
+  <thead><tr><th>Location</th><th>Files</th></tr></thead>
+  <tbody>
+  {% for key, l in schema.locations.items() %}<tr><td>{{ l.label }}<br><code class="small hint">{{ key }}</code></td><td>{{ "yes" if l.has_files else "no, kept by another system" }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -17,9 +17,10 @@ from wah_server.admin_ui.rendering import (
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import Role, User
+from wah_server.models import User
 from wah_server.schemas.users import UserCreate, UserUpdate
 from wah_server.services import users
+from wah_server.services.catalog.roles import role_names
 from wah_server.services.common import get_by_uuid
 
 router = APIRouter(prefix="/users")
@@ -33,8 +34,8 @@ def _list_page(
     request: Request, me: UiUser, context: dict[str, Any] | None = None, status: int = 200
 ) -> HTMLResponse:
     with transaction(write=False) as db:
-        rows = users.list_users(db)
-    full = {"users": rows, "roles": list(Role), "values": {"role": "viewer"}, **(context or {})}
+        rows, roles = users.list_users(db), role_names(db)
+    full = {"users": rows, "roles": roles, "values": {"role": "viewer"}, **(context or {})}
     return render(request, "users.html", me, full, status)
 
 
@@ -42,15 +43,15 @@ def _edit_page(
     request: Request, me: UiUser, uuid: str, context: dict[str, Any], status: int = 200
 ) -> HTMLResponse:
     with transaction(write=False) as db:
-        user = get_by_uuid(db, User, uuid)
+        user, roles = get_by_uuid(db, User, uuid), role_names(db)
     defaults = {
         "display_name": user.display_name,
         "email": user.email or "",
-        "role": user.role.value,
+        "role": user.role,
         "is_active": user.is_active,
         "version": str(user.version),
     }
-    full = {"user": user, "roles": list(Role), "values": defaults, **context}
+    full = {"user": user, "roles": roles, "values": defaults, **context}
     return render(request, "user_edit.html", me, full, status)
 
 

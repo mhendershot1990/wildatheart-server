@@ -28,14 +28,15 @@ class Rule:
     roles: frozenset[Role] = frozenset()
     scopes: frozenset[str] = frozenset()  # an API key needs at least one of these
     any_key: bool = False  # any valid API key may use it
+    any_user: bool = False  # anyone signed in, whatever roles schema.yml has
 
 
 ADMIN_ONLY = Rule(roles=frozenset({Role.ADMIN}))
 PRODUCERS = frozenset({Role.PRODUCER, Role.ADMIN})
 
 CAPABILITIES: dict[str, Rule] = {
-    "me": Rule(roles=ALL_ROLES, any_key=True),
-    "session.self": Rule(roles=ALL_ROLES),
+    "me": Rule(any_user=True, any_key=True),
+    "session.self": Rule(any_user=True),
     "users.manage": ADMIN_ONLY,
     "api_keys.manage": ADMIN_ONLY,
     "workstations.manage": ADMIN_ONLY,
@@ -58,9 +59,9 @@ CAPABILITIES: dict[str, Rule] = {
     "issues.accept": Rule(roles=PRODUCERS),
     "clips.edit": Rule(roles=PRODUCERS | {Role.EDITOR}),
     # Software distribution (dev-docs/07): any user or tool may ask what to install.
-    "software.read": Rule(roles=ALL_ROLES, any_key=True),
+    "software.read": Rule(any_user=True, any_key=True),
     # The live event stream: anyone signed in; each event is filtered by what they may read.
-    "events.read": Rule(roles=ALL_ROLES, any_key=True),
+    "events.read": Rule(any_user=True, any_key=True),
     "software.sync": Rule(roles=frozenset({Role.ADMIN}), scopes=frozenset({"admin:backup"})),
     "software.manage": ADMIN_ONLY,
     "issues.ignore": ADMIN_ONLY,
@@ -84,25 +85,31 @@ CAPABILITIES: dict[str, Rule] = {
     "render_presets.read": Rule(
         roles=ALL_ROLES, scopes=frozenset({"projects:read", "resolve:work", "proxy:work"})
     ),
-    # The generic asset system (dev-docs/17). Roles from schema.yml come later.
-    "catalog.read": Rule(roles=ALL_ROLES),
-    "catalog.write": Rule(roles=ALL_ROLES - {Role.VIEWER}),
+    # Admin pages of the generic asset system. Its API uses the roles in schema.yml instead
+    # (services/catalog/roles.py).
+    "catalog.manage": ADMIN_ONLY,
 }
 
 # The only things a user who must change their password may do.
 ALLOWED_BEFORE_PASSWORD_CHANGE = frozenset({"me", "session.self"})
 
 
+def check_password_set(principal: Principal) -> None:
+    """Raise 403 for someone who still has to set their own password."""
+    if principal.must_change_password:
+        raise AppError(403, "password_change_required", "Change your password first.")
+
+
 def is_allowed(principal: Principal, capability: str) -> bool:
     rule = CAPABILITIES[capability]
     if principal.is_user:
-        return principal.role in rule.roles
+        return rule.any_user or principal.role in rule.roles
     return rule.any_key or bool(rule.scopes & principal.scopes)
 
 
 def check(principal: Principal, capability: str) -> None:
     """Raise 403 unless the principal may use the capability."""
-    if principal.must_change_password and capability not in ALLOWED_BEFORE_PASSWORD_CHANGE:
-        raise AppError(403, "password_change_required", "Change your password first.")
+    if capability not in ALLOWED_BEFORE_PASSWORD_CHANGE:
+        check_password_set(principal)
     if not is_allowed(principal, capability):
         raise AppError(403, "forbidden", "Not allowed.", {"required": capability})

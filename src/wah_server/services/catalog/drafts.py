@@ -1,6 +1,6 @@
-"""Checking what a tool says about an asset, and working out its folder."""
+"""Checking what a tool or person says about an asset."""
 
-from dataclasses import dataclass
+from dataclasses import replace
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -9,17 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset
-from wah_server.paths import UnsafePathError, normalize_relative_path
+from wah_server.models import CatalogAsset, CatalogAssetStatus
 from wah_server.schemas.catalog import AssetDraft
 from wah_server.services.catalog.patterns import BlankTokenError, Subject, fill, path_safe
-from wah_server.services.catalog.schema_file import FieldRule, PathRule, Schema, TypeRule
-
-
-@dataclass(frozen=True)
-class Place:
-    location: str | None = None
-    folder: str | None = None
+from wah_server.services.catalog.schema_file import FieldRule, Schema, TypeRule
 
 
 def refused(message: str) -> AppError:
@@ -40,6 +33,7 @@ def check_draft(db: Session, schema: Schema, draft: AssetDraft) -> Subject:
         home=home[0] if home else None,
         sources=_related(db, draft.made_from, rule.made_from, rule),
         fields=_check_fields(schema, rule, draft.fields),
+        used_in=_related(db, draft.used_in, rule.used_in, rule),
     )
     return _with_defaults(rule, subject)
 
@@ -48,7 +42,10 @@ def _related(
     db: Session, ids: list[UUID], allowed: list[str], rule: TypeRule
 ) -> list[CatalogAsset]:
     keys = {str(i) for i in ids}
-    rows = list(db.scalars(select(CatalogAsset).where(CatalogAsset.uuid.in_(keys))))
+    stmt = select(CatalogAsset).where(
+        CatalogAsset.uuid.in_(keys), CatalogAsset.status != CatalogAssetStatus.DELETED
+    )
+    rows = list(db.scalars(stmt))
     if len(rows) != len(keys):
         raise refused("It is linked to something the server doesn't have.")
     for row in rows:
@@ -62,12 +59,13 @@ def _check_fields(schema: Schema, rule: TypeRule, given: dict[str, Any]) -> dict
     for key, value in fields.items():
         if key not in rule.fields:
             raise refused(f"{rule.label} has no field '{key}'.")
-        if not _fits(schema.fields[key], value):
+        if not fits(schema.fields[key], value):
             raise refused(f"'{value}' can't be used for {key}.")
     return fields
 
 
-def _fits(rule: FieldRule, value: Any) -> bool:
+def fits(rule: FieldRule, value: Any) -> bool:
+    """Whether a field may have this value."""
     if rule.kind == "yes_no":
         return isinstance(value, bool)
     if not isinstance(value, str):
@@ -91,7 +89,7 @@ def _with_defaults(rule: TypeRule, subject: Subject) -> Subject:
         found = subject.value(token)
         return path_safe(found) if token.endswith("name") and found else found
 
-    known = {"name": subject.name, **subject.fields}
+    known = subject.known
     for key, pattern in rule.defaults.items():
         if known.get(key) is not None:
             continue
@@ -102,35 +100,4 @@ def _with_defaults(rule: TypeRule, subject: Subject) -> Subject:
         except ValueError as error:
             raise refused(str(error)) from error
     name = known.pop("name")
-    return Subject(name=name, home=subject.home, sources=subject.sources, fields=known)
-
-
-def find_place(schema: Schema, type_key: str, subject: Subject) -> Place:
-    """Where the asset's files go; blank for a type without a path. 422 if a value is missing."""
-    rule = _path_rule(schema, type_key, subject)
-    if rule is None:
-        return Place()
-    try:
-        folder = normalize_relative_path(fill(rule.folder, subject.value)) if rule.folder else None
-    except BlankTokenError as error:
-        label = schema.types[type_key].label
-        raise refused(f"{label} needs a value for '{error.token}' to know its folder.") from error
-    except (UnsafePathError, ValueError) as error:
-        raise refused(f"That doesn't make a usable folder: {error}.") from error
-    return Place(_location(rule, subject), folder)
-
-
-def _path_rule(schema: Schema, type_key: str, subject: Subject) -> PathRule | None:
-    known = {"name": subject.name, **subject.fields}
-    for rule in schema.paths.get(type_key, []):
-        if all(known.get(key) == value for key, value in rule.when.items()):
-            return rule
-    return None
-
-
-def _location(rule: PathRule, subject: Subject) -> str | None:
-    if rule.location == "parent":
-        return subject.home.location if subject.home else None
-    if rule.location == "source":
-        return subject.sources[0].location if len(subject.sources) == 1 else None
-    return rule.location
+    return replace(subject, name=name, fields=known)

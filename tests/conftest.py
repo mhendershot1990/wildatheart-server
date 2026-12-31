@@ -22,6 +22,8 @@ from wah_server.schemas.assets import AssetTypeCreate
 from wah_server.schemas.users import UserCreate
 from wah_server.services import asset_types, users
 
+pytest_plugins = ["tests.catalog_helpers"]  # the `events` and `project` fixtures
+
 PASSWORD = "correct-horse-battery-staple"
 
 
@@ -65,7 +67,7 @@ def client() -> Iterator[TestClient]:
         yield test_client
 
 
-def make_user(username: str, role: Role = Role.VIEWER, *, must_change: bool = False) -> User:
+def make_user(username: str, role: str = Role.VIEWER, *, must_change: bool = False) -> User:
     with transaction(write=True) as db:
         data = UserCreate(
             username=username, display_name=username.title(), role=role, password=PASSWORD

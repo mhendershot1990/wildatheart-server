@@ -14,7 +14,7 @@
   <label>Email <input name="email" type="email" value="{{ values.email }}"></label>
   <label>Role
     <select name="role">
-      {% for role in roles %}<option value="{{ role.value }}" {% if values.role == role.value %}selected{% endif %}>{{ role.value }}</option>{% endfor %}
+      {% for role in roles %}<option value="{{ role }}" {% if values.role == role %}selected{% endif %}>{{ role }}</option>{% endfor %}
     </select>
   </label>
   <label>Initial password <input name="password" type="password" autocomplete="new-password" required></label>
@@ -30,7 +30,7 @@
       <td>{{ u.username }}</td>
       <td>{{ u.display_name }}</td>
       <td>{{ u.email or "" }}</td>
-      <td>{{ u.role.value }}</td>
+      <td>{{ u.role }}</td>
       <td>{% if not u.is_active %}<span class="bad">inactive</span>{% elif u.must_change_password %}must change password{% else %}active{% endif %}</td>
       <td>{{ u.last_login_at | when }}</td>
       <td><a href="/admin/users/{{ u.uuid }}">Edit</a></td>

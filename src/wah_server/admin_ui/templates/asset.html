@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_assets.html" import inputs, lists %}
+{% block title %}{{ asset.name }}{% endblock %}
+{% block content %}
+<p>{% if asset.home %}<a href="/admin/assets/{{ asset.home.uuid }}">← {{ asset.home.name }}</a>{% else %}<a href="/admin/assets">← Assets</a>{% endif %}</p>
+<h1>{{ asset.name }}</h1>
+<dl class="facts">
+  <dt>Type</dt><dd>{{ label }}</dd>
+  {% if asset.status != "active" %}<dt>Status</dt><dd><span class="bad">{{ "removed" if is_removed else "path held, no file yet" }}</span></dd>{% endif %}
+  {% if asset.folder %}<dt>Folder</dt><dd><code>{{ asset.location }}: {{ asset.folder }}</code></dd>{% endif %}
+  {% if asset.number is not none %}<dt>Number</dt><dd>{{ asset.number }}</dd>{% endif %}
+  {% for title, others in links.items() if others %}
+  <dt>{{ title }}</dt><dd>{% for a in others %}<a href="/admin/assets/{{ a.uuid }}">{{ a.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+  {% endfor %}
+</dl>
+{% if folders.is_old_layout %}
+<form method="post" action="/admin/assets/{{ asset.uuid }}/new-layout" class="message notice">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ asset.version }}">
+  <p>The schema changed after this was made, so it keeps its earlier folders.</p>
+  <button type="submit">Use the new layout for new files</button>
+</form>
+{% endif %}
+
+{{ lists(groups, asset, retry, csrf_token) }}
+
+{% if folders.lines %}
+<h2>Where its files go</h2>
+<p class="hint">Parts in <code>{ }</code> are filled in for each file.</p>
+<table>
+  <thead><tr><th>Type</th><th>Location</th><th>Folder</th><th>File name</th></tr></thead>
+  <tbody>
+  {% for f in folders.lines %}
+    <tr>
+      <td>{{ f.label }}{% if f.when %}<br><span class="hint">when {{ f.when }}</span>{% endif %}</td>
+      <td>{{ f.location }}</td>
+      <td><code class="small">{{ f.folder }}</code></td>
+      <td>{% if f.file %}<code class="small">{{ f.file }}</code>{% else %}<span class="hint">keeps its own</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if folders.starter %}
+<h2>Folders to start with</h2>
+<ul>{% for f in folders.starter %}<li><code class="small">{{ f }}</code></li>{% endfor %}</ul>
+{% endif %}
+
+{% if asset.files %}
+<h2>Files</h2>
+<table>
+  <thead><tr><th>Location</th><th>Path</th><th>Status</th><th>Verified</th></tr></thead>
+  <tbody>
+  {% for f in asset.files %}
+    <tr>
+      <td>{{ f.location }}</td>
+      <td><code class="small">{{ f.path }}</code></td>
+      <td>{{ f.status.value }}{% if f.outside_layout %}, outside the layout{% endif %}</td>
+      <td>{{ f.verified_at | when }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if asset.details %}
+<h2>Metadata</h2>
+<dl class="facts">{% for key, value in asset.details.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+{% endif %}
+
+{% if not is_removed %}
+<h2>Correct it</h2>
+<p class="hint">The name can change any time. A code is in the paths, so it is fixed once something is in here.</p>
+<form method="post" action="/admin/assets/{{ asset.uuid }}" class="grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ asset.version }}">
+  <label>Name <input name="name" value="{{ name }}" required></label>
+  {{ inputs(fields) }}
+  <button type="submit">Save</button>
+</form>
+<h2>Added by mistake?</h2>
+<p class="hint">Only possible while it has no files and nothing is in it.</p>
+<form method="post" action="/admin/assets/{{ asset.uuid }}/remove">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ asset.version }}">
+  <button type="submit" class="danger">Remove</button>
+</form>
+{% endif %}
+{% endblock %}
