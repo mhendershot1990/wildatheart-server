@@ -53,6 +53,28 @@ def layout_for(db: Session, home: CatalogAsset | None) -> tuple[int, Schema]:
     return current_id(db), schema
 
 
+def has_old_layout(db: Session, asset: CatalogAsset) -> bool:
+    """Whether new files in it would go elsewhere under the schema in use."""
+    schema = current_schema(db)
+    if not schema.types[asset.type].keeps_layout:
+        return False
+    kept = schema_at(db, asset.schema_id).paths
+    return any(kept.get(key) != schema.paths.get(key) for key in _inside(schema, asset.type))
+
+
+def _inside(schema: Schema, type_key: str) -> set[str]:
+    """Every type that can be somewhere in this one."""
+    found: set[str] = set()
+    wanted = {type_key}
+    while wanted:
+        homes, wanted = wanted, set()
+        for key, rule in schema.types.items():
+            if key not in found and homes.intersection(rule.belongs_to):
+                wanted.add(key)
+        found |= wanted
+    return found
+
+
 def save_schema(db: Session, actor: Actor, schema: Schema) -> None:
     """Start using a schema whose changes were checked."""
     found = problems(schema)

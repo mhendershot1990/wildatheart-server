@@ -1,6 +1,6 @@
-{# A form for something new, closed behind a button. #}
-{% macro add_form(title, open=false) %}
-<details class="add"{% if open %} open{% endif %}>
+{# A form closed behind a button. `kind` is add (with a +) or edit. #}
+{% macro add_form(title, open=false, kind="add") %}
+<details class="add {{ kind }}"{% if open %} open{% endif %}>
   <summary>{{ title }}</summary>
   {{ caller() }}
 </details>
