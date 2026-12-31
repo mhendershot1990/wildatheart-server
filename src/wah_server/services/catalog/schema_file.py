@@ -44,6 +44,7 @@ class TypeRule(Part):
     create: str | None = None
     unique: list[str] = []
     follows: Literal["made_from"] | None = None
+    keeps_layout: bool = False  # what is in it keeps the paths it started with
 
 
 class Counter(Part):

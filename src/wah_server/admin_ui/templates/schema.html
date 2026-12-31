@@ -15,7 +15,7 @@
     <tr>
       <td>{{ t.label }}<br><code class="small hint">{{ key }}</code></td>
       <td>{{ names(t.belongs_to) }}</td>
-      <td>{{ names(t.made_from) }}{% if t.follows %}<br><span class="hint">goes along with it</span>{% endif %}</td>
+      <td>{{ names(t.made_from) }}{% if t.follows %}<br><span class="hint">goes along with it</span>{% endif %}{% if t.keeps_layout %}<br><span class="hint">keeps its folders when the schema changes</span>{% endif %}</td>
       <td>{{ names(t.used_in) }}</td>
       <td>{{ names(t.fields) }}{% if t.unique %}<br><span class="hint">can't repeat: {{ names(t.unique) }}</span>{% endif %}</td>
       <td>{{ t.create or "anyone who can write" }}</td>
