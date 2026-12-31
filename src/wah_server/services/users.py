@@ -10,6 +10,7 @@ from wah_server.errors import AppError
 from wah_server.models import Role, User
 from wah_server.schemas.users import UserCreate, UserUpdate
 from wah_server.services import audit
+from wah_server.services.catalog.roles import check_role
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.sessions import revoke_user_sessions
 
@@ -25,7 +26,8 @@ def create_user(db: Session, actor: Actor, data: UserCreate, action: str = "user
     username = data.username.lower()
     if db.scalar(select(User.id).where(User.username == username)) is not None:
         raise AppError(409, "username_taken", "That username is already in use.")
-    validate_password(data.password, username=username, is_admin=data.role is Role.ADMIN)
+    check_role(db, data.role)
+    validate_password(data.password, username=username, is_admin=data.role == Role.ADMIN)
     user = User(
         username=username,
         display_name=data.display_name,
@@ -49,6 +51,7 @@ def update_user(
     before = audit.snapshot(user, AUDITED_FIELDS)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(user, field, value)
+    check_role(db, user.role)
     _ensure_an_admin_remains(db, user)
     db.flush()
     if not user.is_active:

@@ -7,47 +7,9 @@ from uuid import uuid7
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.catalog_helpers import Studio, studio
 from tests.conftest import login, make_user
-from tests.test_catalog_schema import SCHEMAS, load
 from wah_server.models import Role
-
-
-class Studio:
-    """A signed-in Mac that has the studio's drives."""
-
-    def __init__(self, client: TestClient, headers: dict[str, str]) -> None:
-        self.client, self.headers = client, headers
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        return self.client.post(f"/api/v2/{path}", json=body, headers=self.headers)
-
-    def add(self, type_key: str, home: str | None = None, **body: Any) -> dict[str, Any]:
-        response = self.post(
-            "assets", {"id": str(uuid7()), "type": type_key, "belongs_to": home, **body}
-        )
-        assert response.status_code == 201, response.text
-        return response.json()
-
-
-def studio(client: TestClient, headers: dict[str, str], schema: str, drive: str) -> Studio:
-    load((SCHEMAS / schema).read_text(encoding="utf-8"))
-    body = {"hostname": "mac", "display_name": "Mac", "os": "macos", "mounts": {drive: "/V/Drive"}}
-    station = client.post("/api/v1/admin/workstations", json=body, headers=headers)
-    assert station.status_code == 201, station.text
-    return Studio(client, headers | {"X-WAH-Workstation": station.json()["uuid"]})
-
-
-@pytest.fixture
-def events(client: TestClient, admin_headers: dict[str, str]) -> Studio:
-    return studio(client, admin_headers, "events-studio.yml", "video_server")
-
-
-@pytest.fixture
-def project(events: Studio) -> dict[str, Any]:
-    program = events.add("program", name="Retreats", fields={"code": "RET"})
-    fields = {"category": "01_EVENTS", "date": "2026-03-14"}
-    return events.add("project", program["id"], name="Men's Retreat", fields=fields)
-
 
 ROLL = {"day": "01", "session": "S01", "roll": "A002"}
 

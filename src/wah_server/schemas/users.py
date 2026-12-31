@@ -4,8 +4,6 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from wah_server.models.enums import Role
-
 USERNAME = Field(pattern=r"^[a-z0-9._-]{2,32}$")
 PASSWORD = Field(min_length=1, max_length=256)
 
@@ -21,7 +19,7 @@ class UserOut(BaseModel):
     username: str
     display_name: str
     email: str | None
-    role: Role
+    role: str
     is_active: bool
     must_change_password: bool
     last_login_at: datetime | None
@@ -33,14 +31,14 @@ class UserCreate(Strict):
     username: str = USERNAME
     display_name: str = Field(min_length=1, max_length=100)
     email: str | None = Field(default=None, max_length=254)
-    role: Role
+    role: str
     password: str = PASSWORD
 
 
 class UserUpdate(Strict):
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
     email: str | None = Field(default=None, max_length=254)
-    role: Role | None = None
+    role: str | None = None
     is_active: bool | None = None
 
 

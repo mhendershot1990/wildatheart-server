@@ -1,4 +1,4 @@
-"""Loading schema.yml, and the accepted copy the server runs on."""
+"""Loading schema.yml, and the accepted copies the server runs on."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -9,13 +9,49 @@ from wah_server.models import CatalogAsset, CatalogSchema, StorageRoot
 from wah_server.schemas.storage import StorageRootCreate
 from wah_server.services import audit, storage_roots
 from wah_server.services.catalog.schema_checks import problems
-from wah_server.services.catalog.schema_file import Schema, bad_schema, parse_schema
+from wah_server.services.catalog.schema_file import Schema, bad_schema
 
 
-def load_schema(db: Session, actor: Actor, text: str) -> Schema:
-    """Check a schema.yml and start using it: all of it, or nothing."""
-    schema = parse_schema(text)
-    found = problems(schema) + _still_used(db, schema)
+def find_schema(db: Session) -> Schema | None:
+    """The schema in use, if one was loaded."""
+    row = _newest(db)
+    return Schema.model_validate(row.body) if row else None
+
+
+def current_schema(db: Session) -> Schema:
+    """The schema in use, or 409 when none was loaded."""
+    return schema_at(db, current_id(db))
+
+
+def current_id(db: Session) -> int:
+    """Which accepted copy is in use, or 409."""
+    row = _newest(db)
+    if row is None:
+        raise AppError(409, "no_schema", "No schema is loaded on the server yet.")
+    return row.id
+
+
+def schema_at(db: Session, layout_id: int) -> Schema:
+    """The schema in use, with the paths and counters of the copy an asset started with."""
+    newest = _newest(db)
+    if newest is None or newest.id == layout_id:
+        return Schema.model_validate(db.get_one(CatalogSchema, layout_id).body)
+    old = Schema.model_validate(db.get_one(CatalogSchema, layout_id).body)
+    schema = Schema.model_validate(newest.body)
+    schema.paths |= old.paths
+    schema.counters |= old.counters
+    return schema
+
+
+def layout_for(db: Session, home: CatalogAsset | None) -> tuple[int, Schema]:
+    """What something new in `home` uses: a home with a folder keeps the layout it started with."""
+    layout_id = home.schema_id if home is not None and home.folder else current_id(db)
+    return layout_id, schema_at(db, layout_id)
+
+
+def save_schema(db: Session, actor: Actor, schema: Schema) -> None:
+    """Start using a schema whose changes were checked."""
+    found = problems(schema)
     if found:
         raise bad_schema(found)
     _add_locations(db, actor, schema)
@@ -23,20 +59,10 @@ def load_schema(db: Session, actor: Actor, text: str) -> Schema:
     db.add(row)
     db.flush()
     audit.record(db, actor, "catalog.schema.load", row)
-    return schema
 
 
-def current_schema(db: Session) -> Schema:
-    """The schema in use, or 409 when none was loaded."""
-    row = db.scalar(select(CatalogSchema).order_by(CatalogSchema.id.desc()).limit(1))
-    if row is None:
-        raise AppError(409, "no_schema", "No schema is loaded on the server yet.")
-    return Schema.model_validate(row.body)
-
-
-def _still_used(db: Session, schema: Schema) -> list[str]:
-    used = db.scalars(select(CatalogAsset.type).distinct().order_by(CatalogAsset.type))
-    return [f"{t}: can't be removed, assets still use it" for t in used if t not in schema.types]
+def _newest(db: Session) -> CatalogSchema | None:
+    return db.scalar(select(CatalogSchema).order_by(CatalogSchema.id.desc()).limit(1))
 
 
 def _add_locations(db: Session, actor: Actor, schema: Schema) -> None:

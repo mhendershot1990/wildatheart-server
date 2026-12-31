@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_assets.html" import lists %}
+{% block title %}Assets{% endblock %}
+{% block content %}
+{% if home %}<p><a href="/admin/assets/{{ home.uuid }}">← {{ home.name }}</a></p>{% endif %}
+<h1>Assets</h1>
+{% if has_schema %}
+<p class="hint">Open one to see what is in it, and every folder its files go to.</p>
+{{ lists(groups, home, retry, csrf_token) }}
+{% else %}
+<p>No schema is loaded yet. On the server, run <code>wah-server schema load schema.yml</code>.</p>
+{% endif %}
+{% endblock %}

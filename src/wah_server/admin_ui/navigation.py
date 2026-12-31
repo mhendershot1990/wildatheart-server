@@ -1,6 +1,11 @@
 """The menus at the top of every admin page."""
 
 MENUS = {
+    "Assets": {
+        "/admin/assets": "Browse and add",
+        "/admin/files-to-check": "Files to check",
+        "/admin/schema": "Schema",
+    },
     "Variables": {
         "/admin/project-fields": "Project fields",
         "/admin/project-code": "Project code and folder name",

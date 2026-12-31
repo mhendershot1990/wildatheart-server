@@ -267,6 +267,19 @@ class SoftwareStatus(StrEnum):
     RETIRED = "retired"
 
 
+class CatalogLinkKind(StrEnum):
+    MADE_FROM = "made_from"
+    USED_IN = "used_in"
+
+
+class CatalogAssetStatus(StrEnum):
+    RESERVED = "reserved"  # a tool asked for its path and hasn't written the file yet
+    ACTIVE = "active"
+    DELETED = "deleted"
+
+
 class CatalogFileStatus(StrEnum):
+    RESERVED = "reserved"  # a tool is about to write it
     PRESENT = "present"
     DISPUTED = "disputed"  # another asset already has a file at this path
+    DELETED = "deleted"
