@@ -21,13 +21,26 @@
 {% endfor %}
 {% endmacro %}
 
-{% macro new_form(group, home, retry, csrf_token) %}
+{# `homes`: on the first page, where what it belongs to is picked from a list. #}
+{% macro new_form(group, home, retry, csrf_token, homes=none) %}
 {% set again = retry if retry and retry.type == group.type else none %}
-{% call add_form("Add " ~ group.label, again) %}
+{% call add_form("New " ~ group.label, again) %}
 <form method="post" action="/admin/assets" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="type" value="{{ group.type }}">
+  {% if homes is none %}
   <input type="hidden" name="home" value="{{ home.uuid if home else '' }}">
+  {% else %}
+  <input type="hidden" name="on_drive_page" value="1">
+  {% if group.home_label %}
+  <label>{{ group.home_label }}
+    <select name="home" required>
+      <option value="">—</option>
+      {% for id, name in homes %}<option value="{{ id }}"{% if again and again.home == id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% endif %}
   <label>Name <input name="name" value="{{ again.name if again else '' }}" required></label>
   {{ inputs(again.fields if again and again.fields else group.fields) }}
   {% if again and again.similar %}
@@ -42,31 +55,6 @@
 {% endcall %}
 {% endmacro %}
 
-{# The first page: each top-level asset with what it holds under it. #}
-{% macro overview(groups, retry, csrf_token) %}
-{% for g in groups %}
-<h2>{{ g.label }}</h2>
-{% if g.fields is not none %}{{ new_form(g, none, retry, csrf_token) }}{% endif %}
-{% for a in g.rows %}
-<section class="holder">
-  <h3><a href="/admin/assets/{{ a.uuid }}">{{ a.name }}</a>{% for c in g.codes if a.fields[c] %} <code class="small hint">{{ a.fields[c] }}</code>{% endfor %}</h3>
-  {% if a.folder %}<p><code class="small hint">{{ a.folder }}</code></p>{% endif %}
-  {% for inner in g.inside[a.id] %}
-  <ul class="inside">
-    {% for b in inner.rows %}<li><a href="/admin/assets/{{ b.uuid }}">{{ b.name }}</a>{% if b.folder %} <code class="small hint">{{ b.folder }}</code>{% endif %}</li>
-    {% else %}<li class="hint">{{ inner.label }}: none yet</li>{% endfor %}
-    {% if inner.more %}<li><a href="/admin/assets/{{ a.uuid }}">Show all</a></li>{% endif %}
-  </ul>
-  {{ new_form(inner, a, none, csrf_token) }}
-  {% endfor %}
-</section>
-{% else %}
-<p class="hint">None yet.</p>
-{% endfor %}
-{% if g.more %}<p><a href="/admin/assets?type={{ g.type }}&amp;cursor={{ g.more }}">Older ones</a></p>{% endif %}
-{% endfor %}
-{% endmacro %}
-
 {# One folder with everything in it. #}
 {% macro tree(node) %}
 <ul>
@@ -78,6 +66,20 @@
   {% endfor %}
 </ul>
 {% endmacro %}
+
+{# What is on a drive; a folder that belongs to something shows its name. #}
+{% macro drive(folder) %}
+<ul>
+  {% for name, inner in folder.folders.items() %}
+  <li>
+    {% if inner.folders %}
+    <details open><summary>{{ drive_line(name, inner) }}</summary>{{ drive(inner) }}</details>
+    {% else %}{{ drive_line(name, inner) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+{% macro drive_line(name, folder) %}<span class="folder"><code>{{ name }}</code></span>{% for a in folder.assets %} <a href="/admin/assets/{{ a.uuid }}">{{ a.name }}</a>{% endfor %}{% endmacro %}
 
 {% macro lists(groups, home, retry, csrf_token) %}
 {% for g in groups %}

@@ -1,8 +1,8 @@
 """The menus at the top of every admin page."""
 
 MENUS = {
-    "Assets": {
-        "/admin/assets": "Browse and add",
+    "Folders": {
+        "/admin/assets": "Folders",
         "/admin/files-to-check": "Files to check",
         "/admin/schema": "Schema",
     },

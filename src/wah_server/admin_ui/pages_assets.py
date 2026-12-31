@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from wah_server.admin_ui.asset_forms import FormField, form_fields, read_fields
+from wah_server.admin_ui.drive_view import drive_view
 from wah_server.admin_ui.folder_tree import folder_trees
 from wah_server.admin_ui.rendering import build, checked, record_version, render, text
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
@@ -28,7 +29,6 @@ router = APIRouter(prefix="/assets")
 Manager = Annotated[UiUser, Depends(page("catalog.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("catalog.manage"))]
 SHOWN = 50
-SHOWN_INSIDE = 10  # on the first page, under each program
 
 
 class BrowseQuery(BaseModel):
@@ -39,9 +39,7 @@ class BrowseQuery(BaseModel):
     cursor: str | None = None
 
 
-def _groups(
-    db: Session, schema: Schema, home: CatalogAsset | None, query: BrowseQuery, limit: int = SHOWN
-) -> Any:
+def _groups(db: Session, schema: Schema, home: CatalogAsset | None, query: BrowseQuery) -> Any:
     """A list for each type that belongs here, with a form for the types that hold others."""
     holders = {other for rule in schema.types.values() for other in rule.belongs_to}
     here = [
@@ -52,7 +50,7 @@ def _groups(
     ]
     for key in here:
         wanted = assets.AssetFilter(type=key, belongs_to=UUID(home.uuid) if home else None)
-        rows, more = assets.list_assets(db, wanted, PageRequest(limit, query.cursor))
+        rows, more = assets.list_assets(db, wanted, PageRequest(SHOWN, query.cursor))
         yield {
             "type": key,
             "label": schema.types[key].label,
@@ -63,33 +61,23 @@ def _groups(
         }
 
 
-def _overview(db: Session, schema: Schema, query: BrowseQuery) -> Any:
-    """The top level, and under each asset the things in it that hold others."""
-    for group in _groups(db, schema, None, query):
-        inside = {
-            row.id: [
-                g
-                for g in _groups(db, schema, row, BrowseQuery(), SHOWN_INSIDE)
-                if g["fields"] is not None
-            ]
-            for row in group["rows"]
-        }
-        yield {**group, "inside": inside}
-
-
-def _browse(
-    request: Request, me: UiUser, query: BrowseQuery, context: dict[str, Any], status: int = 200
+def _drive_page(
+    request: Request, me: UiUser, context: dict[str, Any], status: int = 200
 ) -> HTMLResponse:
     with transaction(write=False) as db:
         schema = find_schema(db)
+        view = drive_view(db, schema) if schema else None
+        return render(request, "drive.html", me, {"view": view, **context}, status)
+
+
+def _list_page(
+    request: Request, me: UiUser, query: BrowseQuery, context: dict[str, Any], status: int = 200
+) -> HTMLResponse:
+    """One type's list, e.g. every program."""
+    with transaction(write=False) as db:
         home = get_by_uuid(db, CatalogAsset, str(query.home)) if query.home else None
-        groups: list[Any] = []
-        if schema:
-            groups = list(
-                _groups(db, schema, home, query) if home else _overview(db, schema, query)
-            )
-    full = {"has_schema": schema is not None, "groups": groups, "home": home, **context}
-    return render(request, "assets.html", me, full, status)
+        groups = list(_groups(db, current_schema(db), home, query))
+    return render(request, "assets.html", me, {"groups": groups, "home": home, **context}, status)
 
 
 def _asset_page(
@@ -121,15 +109,15 @@ def _refilled(fields: list[FormField], values: dict[str, Any]) -> list[FormField
 
 @router.get("")
 def browse(request: Request, me: Manager, query: Annotated[BrowseQuery, Query()]) -> HTMLResponse:
-    return _browse(request, me, query, {})
+    return _list_page(request, me, query, {}) if query.type else _drive_page(request, me, {})
 
 
 @router.post("")
 def add(request: Request, post: ManagerPost) -> Any:
     """Add an asset; close matches are shown first."""
     type_key, name, home = (text(post.form, key) for key in ("type", "name", "home"))
-    query = BrowseQuery(home=UUID(home) if home else None)
-    retry: dict[str, Any] = {"type": type_key, "name": name}
+    query = BrowseQuery(type=type_key, home=UUID(home) if home else None)
+    retry: dict[str, Any] = {"type": type_key, "name": name, "home": home}
     try:
         with transaction(write=True) as db:
             values = read_fields(current_schema(db), type_key, post.form)
@@ -147,19 +135,19 @@ def add(request: Request, post: ManagerPost) -> Any:
                 made, _ = assets.save_asset(db, post.user.actor, build(AssetIn, message))
                 return RedirectResponse(f"/admin/assets/{made.uuid}", status_code=303)
     except AppError as error:
-        return _add_again(request, post.user, query, {"error": error, "retry": retry})
-    return _add_again(request, post.user, query, {"retry": retry})
+        return _add_again(request, post, query, {"error": error, "retry": retry})
+    return _add_again(request, post, query, {"retry": retry})
 
 
-def _add_again(
-    request: Request, me: UiUser, query: BrowseQuery, context: dict[str, Any]
-) -> HTMLResponse:
+def _add_again(request: Request, post: UiPost, query: BrowseQuery, context: Any) -> HTMLResponse:
     """The page the form was on, with what was typed."""
     error = context.get("error")
     status = error.status if error else 409
+    if checked(post.form, "on_drive_page"):
+        return _drive_page(request, post.user, context, status)
     if query.home:
-        return _asset_page(request, me, str(query.home), context, status)
-    return _browse(request, me, query, context, status)
+        return _asset_page(request, post.user, str(query.home), context, status)
+    return _list_page(request, post.user, query, context, status)
 
 
 @router.get("/{uuid}")
