@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.catalog_helpers import EVENTS, Studio, load
+from tests.catalog_helpers import EVENTS, Studio, load, studio
 from tests.conftest import make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.models import Role
@@ -24,18 +24,17 @@ def add(admin: TestClient, page: str, **fields: str) -> Any:
 
 
 def test_add_a_program_and_a_project_and_see_every_folder(admin: TestClient) -> None:
-    program = add(admin, PAGE, type="program", name="Retreats", **{"field-code": "RET"})
+    programs = f"{PAGE}?type=program"
+    program = add(admin, programs, type="program", name="Retreats", **{"field-code": "RET"})
     page = program.headers["location"]
     form = {"type": "project", "home": page.rpartition("/")[2], "name": "Men's Retreat"}
     values = {"field-category": "01_EVENTS", "field-date": "2026-03-14"}
-    made = add(admin, page, **form, **values)
+    made = add(admin, PAGE, on_drive_page="1", **form, **values)
     assert made.status_code == 303
     html = admin.get(made.headers["location"]).text
     folder = "01_EVENTS/RET/2026/2026-03-14_RET_Mens-Retreat"
     assert f"<code>{folder}</code>" in html, "the project's folder is the top of the tree"
     assert "<code>ORIGINALS/{day}/{session}/{roll}</code>" in html
-    first = admin.get(PAGE).text
-    assert "Men&#39;s Retreat</a>" in first, "projects are listed under their program"
     assert "RET_Mens-Retreat_{name}_v{version}" in html
 
     close = add(admin, page, **{**form, "name": "Mens Retreat"}, **values)
@@ -43,6 +42,34 @@ def test_add_a_program_and_a_project_and_see_every_folder(admin: TestClient) -> 
     assert "nearly the same name" in close.text
     again = add(admin, page, **form, **values, add_anyway="1")
     assert "already has the same code" in again.text
+
+
+def test_the_first_page_looks_like_the_drives(admin: TestClient, project: dict[str, Any]) -> None:
+    html = admin.get(PAGE).text
+    order = ["Video server", "01_EVENTS", "RET", "2026", "Men&#39;s Retreat</a>", "Podcast storage"]
+    places = [html.index(text, html.index("<section")) for text in order]
+    assert places == sorted(places)
+    assert "Nothing yet." in html[places[-1] :]
+
+    form = {"type": "project", "home": project["belongs_to"], "name": "Mens Retreat"}
+    close = add(admin, PAGE, on_drive_page="1", **form)
+    assert "nearly the same name" in close.text
+    assert f'value="{project["belongs_to"]}" selected' in close.text
+    assert "<h1>Folders</h1>" in close.text
+
+
+def test_the_first_page_of_another_studio(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    other = studio(client, admin_headers, "episodic-test.yml", "work")
+    show = other.add("show", name="Northstar", fields={"code": "NS"})
+    episode = other.add("episode", show["id"], name="Pilot", fields={"code": "E101"})
+    other.add("shot", episode["id"], name="Opening", fields={"code": "SH010"})
+    ui_login(client, "admin")
+    html = client.get(PAGE).text
+    assert "New Shot" in html
+    assert "Northstar / Pilot</option>" in html
+    assert html.index("Pilot</a>") < html.index("Opening</a>")
 
 
 def test_correct_and_remove(admin: TestClient, project: dict[str, Any]) -> None:
