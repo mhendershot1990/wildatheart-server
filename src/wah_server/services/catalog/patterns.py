@@ -1,5 +1,6 @@
 """Filling the patterns in schema.yml, e.g. `{parent.folder}/VIDEO/{day}/{session?}`."""
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable
@@ -7,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from wah_server.models import CatalogAsset
+from wah_server.models import CatalogAsset, CatalogLinkKind
 
 TOKEN = re.compile(r"\{([a-z0-9_]+(?:\.[a-z0-9_]+)?)(\?)?(?::(\d+))?\}")
 
@@ -28,6 +29,28 @@ class Subject:
     home: CatalogAsset | None
     sources: list[CatalogAsset]
     fields: dict[str, Any] = field(default_factory=dict)
+    used_in: list[CatalogAsset] = field(default_factory=list)
+    numbers: dict[str, int] = field(default_factory=dict)  # from counters, e.g. its version
+
+    @classmethod
+    def of(cls, asset: CatalogAsset) -> Subject:
+        """An asset that already exists."""
+        numbers = {}
+        if asset.count_key is not None and asset.number is not None:
+            numbers = {json.loads(asset.count_key)[0]: asset.number}
+        return cls(
+            name=asset.name,
+            home=asset.home,
+            sources=asset.linked(CatalogLinkKind.MADE_FROM),
+            fields=asset.fields,
+            used_in=asset.linked(CatalogLinkKind.USED_IN),
+            numbers=numbers,
+        )
+
+    @property
+    def known(self) -> dict[str, Any]:
+        """Its name and fields."""
+        return {"name": self.name, **self.fields}
 
     def value(self, token: str) -> Any:
         """What a token stands for, or None."""
@@ -40,7 +63,7 @@ class Subject:
             return date.today().isoformat()
         if rest == "year":
             return (self.fields.get(head) or "")[:4]
-        return self.name if token == "name" else self.fields.get(token)  # noqa: S105
+        return self.numbers.get(token, self.known.get(token))
 
 
 def _of(asset: CatalogAsset | None, key: str) -> Any:

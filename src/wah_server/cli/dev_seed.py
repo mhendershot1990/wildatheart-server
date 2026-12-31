@@ -25,7 +25,7 @@ from wah_server.db.engine import dispose_engine, transaction
 from wah_server.db.lock import LockHeldError, ServerLock
 from wah_server.db.migrate import upgrade_to_head
 from wah_server.errors import AppError
-from wah_server.services.catalog.schema_store import load_schema
+from wah_server.services.catalog.schema_load import load_schema
 from wah_server.services.pipeline_config.importer import run_import
 from wah_server.services.pipeline_config.yaml_io import parse_yaml
 

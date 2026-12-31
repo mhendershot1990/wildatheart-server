@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Files to check{% endblock %}
+{% macro answer(file, key, title, kind="secondary") %}
+<form method="post" action="/admin/files-to-check/{{ file.id }}/{{ key }}" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="{{ kind }}">{{ title }}</button>
+</form>
+{% endmacro %}
+{% macro owner(file) %}<a href="/admin/assets/{{ file.asset.uuid }}">{{ file.asset.name }}</a>{% if file.asset.home %}<br><span class="hint">{{ file.asset.home.name }}</span>{% endif %}{% endmacro %}
+{% macro path(file) %}<code class="small">{{ file.location }}: {{ file.path }}</code>{% endmacro %}
+{% block content %}
+<h1>Files to check</h1>
+<p class="hint">Your answer only changes what the server knows. It never moves or deletes a file.</p>
+
+<h2>Two assets, one path</h2>
+{% if claims %}
+<table>
+  <thead><tr><th>Path</th><th>Asset</th><th>Now</th><th></th></tr></thead>
+  <tbody>
+  {% for f in claims %}
+    <tr>
+      <td>{{ path(f) }}</td><td>{{ owner(f) }}</td>
+      <td>{{ "also claims it" if f.status == "disputed" else "has it" }}</td>
+      <td class="buttons">{% if f.status == "disputed" %}{{ answer(f, "give", "The file is this one's") }}{{ answer(f, "reject", "It isn't") }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>None.</p>{% endif %}
+
+<h2>Outside the layout</h2>
+{% if outside %}
+<table>
+  <thead><tr><th>Path</th><th>Asset</th><th>Should be in</th><th></th></tr></thead>
+  <tbody>
+  {% for f in outside %}
+    <tr>
+      <td>{{ path(f) }}</td><td>{{ owner(f) }}</td>
+      <td>{% if f.asset.folder %}<code class="small">{{ f.asset.folder }}</code>{% else %}<span class="hint">unknown: a field is missing</span>{% endif %}</td>
+      <td>{{ answer(f, "accept", "It can stay there") }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>None.</p>{% endif %}
+
+<h2>Held, but not written yet</h2>
+<p class="hint">A tool asked for these and hasn't finished. Let go of one only if its export failed.</p>
+{% if reserved %}
+<table>
+  <thead><tr><th>Path</th><th>Asset</th><th>Since</th><th></th></tr></thead>
+  <tbody>
+  {% for f in reserved %}
+    <tr>
+      <td>{{ path(f) }}</td><td>{{ owner(f) }}</td><td>{{ f.created_at | when }}</td>
+      <td>{{ answer(f, "release", "Let go") }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>None.</p>{% endif %}
+{% endblock %}

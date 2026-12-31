@@ -33,7 +33,7 @@ def _is_usable_admin(username: str, password: str) -> bool:
         verify_password(None, password)  # same timing as a real check
         return False
     locked = user.locked_until is not None and user.locked_until > utcnow()
-    usable = user.role is Role.ADMIN and user.is_active and not user.must_change_password
+    usable = user.role == Role.ADMIN and user.is_active and not user.must_change_password
     return verify_password(user.password_hash, password) and usable and not locked
 
 

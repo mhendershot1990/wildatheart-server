@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 from wah_server.db.types import str_enum
-from wah_server.models.enums import Role, TokenKind, WorkstationOS
+from wah_server.models.enums import TokenKind, WorkstationOS
 
 
 class Workstation(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
@@ -36,7 +36,7 @@ class User(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     display_name: Mapped[str] = mapped_column(String(100))
     email: Mapped[str | None] = mapped_column(String(254))
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[Role] = mapped_column(str_enum(Role))
+    role: Mapped[str] = mapped_column(String(64))  # `admin`, or a role from schema.yml
     is_active: Mapped[bool] = mapped_column(default=True)
     must_change_password: Mapped[bool] = mapped_column(default=False)
     failed_logins: Mapped[int] = mapped_column(default=0)

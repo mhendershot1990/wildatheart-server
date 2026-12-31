@@ -1,22 +1,12 @@
 """Loading schema.yml: both studios' files, and what is refused."""
 
-from pathlib import Path
-
 import pytest
 
-from wah_server.auth.principal import Actor
+from tests.catalog_helpers import EVENTS, SCHEMAS, load
 from wah_server.cli import main
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.services.catalog.schema_store import current_schema, load_schema
-
-SCHEMAS = Path(__file__).parents[1] / "examples" / "schema"
-EVENTS = (SCHEMAS / "events-studio.yml").read_text(encoding="utf-8")
-
-
-def load(text: str) -> None:
-    with transaction(write=True) as db:
-        load_schema(db, Actor.system("test"), text)
+from wah_server.services.catalog.schema_store import current_schema
 
 
 @pytest.mark.parametrize("name", ["events-studio.yml", "episodic-test.yml"])

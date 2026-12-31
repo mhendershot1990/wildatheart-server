@@ -120,7 +120,7 @@ def test_last_admin_cannot_be_demoted(admin: TestClient) -> None:
     response = post_form(admin, page, page, form)
     assert response.status_code == 409
     assert "last active admin" in response.text
-    assert _one(User, username="admin").role is Role.ADMIN
+    assert _one(User, username="admin").role == Role.ADMIN
 
 
 def test_reset_password_shows_the_temporary_password_once(admin: TestClient) -> None:

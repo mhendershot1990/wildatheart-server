@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from wah_server.models import CatalogFileStatus
+from wah_server.models import CatalogAssetStatus, CatalogFileStatus
 from wah_server.schemas.users import Strict
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -19,7 +19,26 @@ class AssetDraft(Strict):
     belongs_to: UUID | None = None
     name: Name | None = None
     made_from: list[UUID] = Field(default=[], max_length=1000)
+    used_in: list[UUID] = Field(default=[], max_length=1000)
     fields: dict[str, Any] = Field(default={})
+
+
+class ReserveIn(AssetDraft):
+    """Asking for paths before writing. The schema may name the file; its ending is kept."""
+
+    id: UUID = Field(description="Made by the tool; the finished file is sent with the same id.")
+    file_names: list[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = Field(
+        min_length=1, max_length=1000
+    )
+
+
+class AssetEdit(Strict):
+    """A correction. What is left out stays the same; a field set to null is cleared."""
+
+    name: Name | None = None
+    fields: dict[str, Any] = Field(default={})
+    made_from: list[UUID] | None = Field(default=None, max_length=1000)
+    used_in: list[UUID] | None = Field(default=None, max_length=1000)
 
 
 class PlaceOut(Strict):
@@ -46,7 +65,7 @@ class FileOut(Strict):
     location: str
     path: str
     absolute_path: str | None  # None when the asking Mac doesn't have this location
-    size: int
+    size: int | None  # None until it is written
     checksum: str | None
     verified_at: dt.datetime | None
     status: CatalogFileStatus
@@ -57,11 +76,15 @@ class AssetOut(Strict):
     id: str
     type: str
     name: str
+    status: CatalogAssetStatus
     belongs_to: str | None
     made_from: list[str]
+    used_in: list[str]
     location: str | None
     folder: str | None
+    number: int | None  # from a counter, e.g. its version
     fields: dict[str, Any]
     metadata: dict[str, Any]
     files: list[FileOut]
     created_at: dt.datetime
+    version: int  # of this record; send it back as If-Match when correcting it
