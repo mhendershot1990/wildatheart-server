@@ -1,0 +1,83 @@
+"""Filling the patterns in schema.yml, e.g. `{parent.folder}/VIDEO/{day}/{session?}`."""
+
+import re
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from wah_server.models import CatalogAsset
+
+TOKEN = re.compile(r"\{([a-z0-9_]+(?:\.[a-z0-9_]+)?)(\?)?(?::(\d+))?\}")
+
+
+class BlankTokenError(ValueError):
+    """A pattern needs a value that isn't there."""
+
+    def __init__(self, token: str) -> None:
+        super().__init__(token)
+        self.token = token
+
+
+@dataclass(frozen=True)
+class Subject:
+    """The asset a pattern is filled for; it may not exist yet."""
+
+    name: str | None
+    home: CatalogAsset | None
+    sources: list[CatalogAsset]
+    fields: dict[str, Any] = field(default_factory=dict)
+
+    def value(self, token: str) -> Any:
+        """What a token stands for, or None."""
+        head, _, rest = token.partition(".")
+        if head == "parent":
+            return _of(self.home, rest)
+        if head == "source":
+            return _of(self.sources[0], rest) if len(self.sources) == 1 else None
+        if token == "today":  # noqa: S105 — a pattern token, not a password
+            return date.today().isoformat()
+        if rest == "year":
+            return (self.fields.get(head) or "")[:4]
+        return self.name if token == "name" else self.fields.get(token)  # noqa: S105
+
+
+def _of(asset: CatalogAsset | None, key: str) -> Any:
+    if asset is None:
+        return None
+    return getattr(asset, key) if key in {"name", "folder"} else asset.fields.get(key)
+
+
+def tokens(pattern: str) -> list[str]:
+    """Every token in a pattern."""
+    return [match[1] for match in TOKEN.finditer(pattern)]
+
+
+def fill(pattern: str, value: Callable[[str], Any]) -> str:
+    """The pattern with every token replaced. A blank `{token?}` leaves its folder out."""
+
+    def replace(match: re.Match[str]) -> str:
+        token, optional, digits = match.groups()
+        found = value(token)
+        if found in (None, ""):
+            if optional:
+                return ""
+            raise BlankTokenError(token)
+        text = str(found)
+        if "/" in text and not token.endswith(".folder"):
+            raise ValueError(f"'{text}' can't be used in a path because of the /")
+        return text.zfill(int(digits or 0))
+
+    return re.sub(r"/{2,}", "/", TOKEN.sub(replace, pattern)).strip("/")
+
+
+def path_safe(name: str) -> str:
+    """A name as it is used in codes: "Men's Retreat" becomes "Mens-Retreat"."""
+    kept = re.sub(r"['\u2019]", "", unicodedata.normalize("NFC", name))
+    return re.sub(r"[^\w-]+", "-", kept).strip("-")
+
+
+def compare_key(text: str) -> str:
+    """The way the drives compare: ignoring case and how accents are stored."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())

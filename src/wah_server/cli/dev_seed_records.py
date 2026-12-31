@@ -3,6 +3,7 @@
 import datetime as dt
 from dataclasses import dataclass, replace
 from pathlib import Path
+from uuid import uuid7
 
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from wah_server.models import (
     WorkstationOS,
 )
 from wah_server.schemas.admin import ApiKeyCreate, WorkstationCreate
+from wah_server.schemas.catalog import AssetIn
 from wah_server.schemas.projects import ProjectCreate
 from wah_server.schemas.resolve_projects import ResolveProjectCreate
 from wah_server.schemas.users import UserCreate
@@ -30,9 +32,16 @@ from wah_server.services import (
     users,
     workstations,
 )
+from wah_server.services.catalog.assets import save_asset
 
-# Storage root key -> test folder under the seed's root (roots come from the playbook).
-MOUNT_FOLDERS = {PRIMARY_ROOT: "NAS", "lucid": "LUCID", "archive": "ARCHIVE"}
+# Storage root key -> test folder under the seed's root (roots come from the playbook and schema).
+MOUNT_FOLDERS = {
+    PRIMARY_ROOT: "NAS",
+    "lucid": "LUCID",
+    "archive": "ARCHIVE",
+    "video_server": "NAS",  # this and the next: from schema.yml
+    "podcast_storage": "NAS",
+}
 PROJECT_CODE = "CAP"
 PROJECT_NAME = "WAH Test"
 SHORT_TITLE = "WAH-Test"
@@ -44,6 +53,7 @@ class SeedRequest:
     password: str
     hostname: str
     mounts: dict[str, Path]  # root key -> folder on this Mac
+    schema: str  # the text of a schema.yml
 
 
 @dataclass(frozen=True)
@@ -53,6 +63,7 @@ class Seeded:
     workstation_uuid: str
     project_uuid: str
     project_folder: str  # "<root key>:<path>"
+    catalog_folder: str  # the same, for the project in the generic asset system
     resolve_project_name: str
     skeleton_folders: list[str]  # "<root key>:<path>", new or already there
     copy_agent_key: str
@@ -78,6 +89,7 @@ def seed_records(db: Session, actor: Actor, request: SeedRequest) -> Seeded:
     return Seeded(
         workstation_uuid=station.uuid,
         project_uuid=project.uuid,
+        catalog_folder=create_catalog_project(db, as_admin),
         project_folder=f"{project.storage_root.key}:{project.root_path}",
         resolve_project_name=resolve_projects.resolve_project_name(db, reference),
         skeleton_folders=created.created + created.existing,
@@ -121,6 +133,23 @@ def create_test_project(db: Session, actor: Actor) -> Project:
         },
     )
     return projects.create_project(db, actor, data)
+
+
+def create_catalog_project(db: Session, actor: Actor) -> str:
+    """A program and an events project under it."""
+    program = AssetIn(
+        id=uuid7(), type="program", name="Test Program", fields={"code": PROJECT_CODE}
+    )
+    project = AssetIn(
+        id=uuid7(),
+        type="project",
+        belongs_to=program.id,
+        name=PROJECT_NAME,
+        fields={"category": "01_EVENTS"},
+    )
+    save_asset(db, actor, program)
+    asset, _ = save_asset(db, actor, project)
+    return f"{asset.location}:{asset.folder}"
 
 
 def _local_resolve_project() -> ResolveProjectCreate:

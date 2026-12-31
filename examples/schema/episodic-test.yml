@@ -1,0 +1,91 @@
+# A made-up studio with shows, episodes and shots. The server's tests run against this file and
+# events-studio.yml, so one studio's rules can't slip into the code.
+
+locations:
+  work: {label: Work drive}
+  delivery: {label: Delivery drive}
+
+fields:
+  code: {kind: text}
+  kind: {kind: choice, choices: [character, prop, environment]}
+  step: {kind: choice, choices: [anim, light, comp]}
+  approved: {kind: date}
+  date: {kind: date}
+
+# Who can do what. `admin` is built in: it can do everything, and is the only one that manages
+# people and Macs. Actions: read, write (add and correct assets), confirm_moves.
+# `create` on a type names the role it needs; admin always can.
+roles:
+  viewer: {can: [read]}
+  artist: {can: [read, write]}
+  coordinator: {can: [read, write, confirm_moves]}
+
+# What exists, and how it relates.
+#   belongs_to: its one home. made_from: what it came from, any number.
+#   used_in: other places that use it, any number.
+types:
+  show:
+    label: Show
+    fields: [code]
+    create: admin
+    unique: [code]
+  episode:
+    label: Episode
+    belongs_to: [show]
+    fields: [code]
+  shot:
+    label: Shot
+    belongs_to: [episode]
+    fields: [code]
+    create: coordinator
+    unique: [parent, code]
+  build:
+    label: Asset                           # the studio's word; the code's name for it is build
+    belongs_to: [show]
+    fields: [kind]
+  plate:
+    label: Plate
+    belongs_to: [shot]
+  version:
+    label: Version
+    belongs_to: [shot, build]
+    made_from: [plate, version]
+    fields: [step, approved]
+  delivery:
+    label: Delivery
+    belongs_to: [episode]
+    made_from: [version]
+    fields: [date]
+    defaults: {date: "{today}"}
+
+# Numbers the server hands out. A counter counts within everything listed under `within`.
+# A number is reserved when a tool asks for it, and is never used twice.
+counters:
+  version: {within: [parent, step], start: 1}
+
+# Where files go. Separate from the types: changing a path never changes what a thing is.
+# A type can have several paths; the first whose `when` matches is used. location: parent
+# means wherever its home is. A token ending in ? may be blank, and its folder is left out.
+paths:
+  show:
+    location: work
+    folder: "{code}"
+  episode:
+    location: parent
+    folder: "{parent.folder}/{code}"
+  shot:
+    location: parent
+    folder: "{parent.folder}/{code}"
+  build:
+    location: parent
+    folder: "{parent.folder}/assets/{kind}/{name}"
+  plate:
+    location: parent
+    folder: "{parent.folder}/plates/{name}"
+  version:
+    location: parent
+    folder: "{parent.folder}/versions/{step}/v{version:03}"
+    file: "{name}_{step}_v{version:03}"
+  delivery:
+    location: delivery
+    folder: "DELIVERIES/{parent.folder}/{date}"

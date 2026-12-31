@@ -84,6 +84,9 @@ CAPABILITIES: dict[str, Rule] = {
     "render_presets.read": Rule(
         roles=ALL_ROLES, scopes=frozenset({"projects:read", "resolve:work", "proxy:work"})
     ),
+    # The generic asset system (dev-docs/17). Roles from schema.yml come later.
+    "catalog.read": Rule(roles=ALL_ROLES),
+    "catalog.write": Rule(roles=ALL_ROLES - {Role.VIEWER}),
 }
 
 # The only things a user who must change their password may do.

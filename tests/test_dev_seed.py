@@ -43,6 +43,8 @@ def test_seed_gives_a_ready_to_use_setup(
         "primary": str(isolated_db / "data" / "NAS"),
         "lucid": str(isolated_db / "data" / "LUCID"),
         "archive": str(isolated_db / "data" / "ARCHIVE"),
+        "video_server": str(isolated_db / "data" / "NAS"),
+        "podcast_storage": str(isolated_db / "data" / "NAS"),
     }
     assert project.json()["root_path"].startswith("02_PODCASTS/CAP/")
     assert all(Path(f["absolute_path"]).is_dir() for f in folders.json())
