@@ -20,6 +20,7 @@ roles:
   editor: {can: [read, write, confirm_moves]}
 
 # belongs_to: its one home. made_from: what it came from, any number.
+# keeps_layout: what is in it keeps the paths it started with when this file changes.
 types:
   program:
     label: Program
@@ -29,6 +30,7 @@ types:
   project:
     label: Project
     belongs_to: [program]
+    keeps_layout: true
     fields: [code, category, date]
     defaults: {code: "{parent.code}_{name}", date: "{today}"}
     create: editor
