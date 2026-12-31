@@ -18,7 +18,6 @@ from wah_server.services.catalog.links import set_links
 from wah_server.services.catalog.patterns import Subject
 from wah_server.services.catalog.places import Place, find_place, mounted
 from wah_server.services.catalog.roles import require_create
-from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.schema_store import current_schema, layout_for
 from wah_server.services.catalog.unique import check_unique, unique_key
 from wah_server.services.common import PageRequest
@@ -48,6 +47,7 @@ def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
     """The folder where an asset's files go, on the Mac that asks. Can be refused."""
     subject = check_draft(db, current_schema(db), draft)
     _, schema = layout_for(db, subject.home)
+    require_create(db, actor, schema.types[draft.type])
     place = find_place(schema, draft.type, subject)
     if place.location is None or place.folder is None:
         raise refused(f"{schema.types[draft.type].label} has no folder of its own.")
@@ -55,16 +55,18 @@ def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
     return PlaceOut(location=place.location, folder=place.folder, absolute_folder=absolute)
 
 
-def save_asset(db: Session, actor: Actor, message: AssetIn) -> tuple[CatalogAsset, bool]:
+def save_asset(
+    db: Session, actor: Actor, message: AssetIn, place: Place | None = None
+) -> tuple[CatalogAsset, bool]:
     """Record an asset and its files; True if it is new. Sending it again adds nothing twice.
 
     After the first time only files and metadata change: the server's name and fields count.
+    `place`: where its files belong, when that isn't up to its own type.
     """
     asset = find_sent(db, message.id, message.type)
     if asset is None:
         subject = check_draft(db, current_schema(db), message)
-        _, schema = layout_for(db, subject.home)
-        place = _place_for(schema, message, subject)
+        place = place or place_for(db, message, subject)
         asset = create_asset(db, actor, NewAsset(message, message.id, subject, place))
         asset.details = message.metadata
         record_files(db, asset, message.files)
@@ -145,8 +147,9 @@ def list_assets(
     return rows[: page.limit], str(rows[page.limit - 1].id) if more else None
 
 
-def _place_for(schema: Schema, message: AssetIn, subject: Subject) -> Place:
+def place_for(db: Session, message: AssetIn, subject: Subject) -> Place:
     """Files that already exist are recorded even when their folder can't be worked out."""
+    _, schema = layout_for(db, subject.home)
     try:
         return find_place(schema, message.type, subject)
     except AppError:

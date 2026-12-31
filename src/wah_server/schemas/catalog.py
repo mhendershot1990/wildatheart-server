@@ -1,7 +1,7 @@
 """Messages of /api/v2, the generic asset system (dev-docs/17 "What a tool sends")."""
 
 import datetime as dt
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints
@@ -47,12 +47,43 @@ class PlaceOut(Strict):
     absolute_folder: str
 
 
+class HomeChoice(Strict):
+    id: str
+    name: str
+    folder: str | None
+
+
+class FieldChoice(Strict):
+    key: str
+    label: str
+    kind: Literal["text", "choice", "date", "yes_no"]
+    choices: list[str]
+    required: bool  # the folder can't be worked out without it
+    names_folder: bool  # the files' own folder is named after it
+    known: list[str]  # what is already used in the same home
+
+
+class TypeChoice(Strict):
+    key: str
+    label: str
+    fields: list[FieldChoice]
+
+
+class CopyChoices(Strict):
+    """What to choose next: something inside `home`, or what the files are."""
+
+    homes_label: str | None  # None when there is nothing further to choose
+    homes: list[HomeChoice]
+    types: list[TypeChoice]
+
+
 class FileIn(Strict):
     location: str
     path: str = Field(min_length=1, max_length=1024)
     size: int = Field(ge=0)
     checksum: str | None = Field(default=None, max_length=128, description="e.g. `xxh64:9f…`")
     verified_at: AwareDatetime | None = None
+    sidecar: bool = Field(default=False, description="Describes the clip; filed as its own asset.")
 
 
 class AssetIn(AssetDraft):

@@ -41,6 +41,15 @@ types:
     label: Original camera files
     belongs_to: [project]
     fields: [day, session, camera, roll]
+  sidecar:
+    label: Sidecars
+    belongs_to: [project]
+    made_from: [ocf]
+    follows: made_from
+    fields: [roll]
+  graphic:
+    label: Graphics
+    belongs_to: [project]
   edit:
     label: Edit
     belongs_to: [project]
@@ -67,6 +76,12 @@ paths:
   ocf:
     location: parent
     folder: "{parent.folder}/ORIGINALS/{day}/{session?}/{roll}"
+  sidecar:
+    location: source
+    folder: "{source.folder}"
+  graphic:
+    location: parent
+    folder: "{parent.folder}/GRAPHICS"
   review:
     location: parent
     folder: "{parent.folder}/REVIEW"

@@ -77,6 +77,11 @@ def tokens(pattern: str) -> list[str]:
     return [match[1] for match in TOKEN.finditer(pattern)]
 
 
+def needed_tokens(pattern: str) -> set[str]:
+    """The tokens that can't be blank."""
+    return {match[1] for match in TOKEN.finditer(pattern) if not match[2]}
+
+
 def fill(pattern: str, value: Callable[[str], Any]) -> str:
     """The pattern with every token replaced. A blank `{token?}` leaves its folder out."""
 
