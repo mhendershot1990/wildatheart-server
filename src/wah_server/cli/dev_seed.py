@@ -25,10 +25,13 @@ from wah_server.db.engine import dispose_engine, transaction
 from wah_server.db.lock import LockHeldError, ServerLock
 from wah_server.db.migrate import upgrade_to_head
 from wah_server.errors import AppError
+from wah_server.services.catalog.schema_store import load_schema
 from wah_server.services.pipeline_config.importer import run_import
 from wah_server.services.pipeline_config.yaml_io import parse_yaml
 
-PLAYBOOK = Path(__file__).resolve().parents[3] / "examples/pipeline/wah-playbook-v1.yaml"
+EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
+PLAYBOOK = EXAMPLES / "pipeline/wah-playbook-v1.yaml"
+SCHEMA = EXAMPLES / "schema/events-studio.yml"
 DEV_PASSWORD = "wah-dev-seed-password"  # noqa: S105 — printed on purpose, dev only
 SERVER_URL = "http://127.0.0.1:8000"
 SAFE_PARENT = Path("/tmp").resolve()  # noqa: S108 — only a path check; /private/tmp on macOS
@@ -43,6 +46,7 @@ def add_commands(sub: Any) -> None:
     p.add_argument(
         "--root", type=Path, help="test folders (NAS, LUCID, ARCHIVE) go here; default: DB folder"
     )
+    p.add_argument("--schema", type=Path, default=SCHEMA, help="the schema.yml to load")
     p.add_argument("--force", action="store_true", help="allow a database outside /tmp")
     p.set_defaults(run=dev_seed)
 
@@ -56,6 +60,7 @@ def dev_seed(args: argparse.Namespace) -> int:
         password=args.password,
         hostname=socket.gethostname(),
         mounts=mount_folders(root),
+        schema=args.schema.read_text(encoding="utf-8"),
     )
     for folder in request.mounts.values():
         folder.mkdir(parents=True, exist_ok=True)
@@ -92,6 +97,7 @@ def rebuild(db_path: Path, request: SeedRequest) -> Seeded:
     config = parse_yaml(PLAYBOOK.read_text(encoding="utf-8"))
     run_import(actor, config, dry_run=False, archive=False)
     with transaction(write=True) as db:
+        load_schema(db, actor, request.schema)
         return seed_records(db, actor, request)
 
 
@@ -102,6 +108,7 @@ def print_summary(db_path: Path, request: SeedRequest, seeded: Seeded) -> None:
     print(f"  workstation      {request.hostname} ({seeded.workstation_uuid})")
     for key, path in mounts.items():
         print(f"    mount {key:<10} {path}")
+    print(f"  new system       {seeded.catalog_folder}")
     print(f"  project          {PROJECT_CODE} {PROJECT_NAME!r} ({seeded.project_uuid})")
     print(f"    folder         {seeded.project_folder}")
     print(f"    resolve        {seeded.resolve_project_name}")

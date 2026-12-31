@@ -1,0 +1,93 @@
+"""Checks that the parts of a schema.yml fit together."""
+
+from collections.abc import Iterator
+
+from wah_server.services.catalog.patterns import TOKEN, tokens
+from wah_server.services.catalog.schema_file import PathRule, Schema, TypeRule
+
+RELATIONS = ("belongs_to", "made_from", "used_in")
+
+
+def problems(schema: Schema) -> list[str]:
+    """Every mistake, in everyday words; empty when the schema can be used."""
+    found: list[str] = []
+    for key, rule in schema.types.items():
+        found += [f"{key}: {p}" for p in _type_problems(schema, key, rule)]
+    for key, rules in schema.paths.items():
+        if key not in schema.types:
+            found.append(f"paths: there is no type '{key}'")
+            continue
+        for rule in rules:
+            found += [f"{key} path: {p}" for p in _path_problems(schema, key, rule)]
+    return found
+
+
+def _type_problems(schema: Schema, key: str, rule: TypeRule) -> Iterator[str]:
+    yield from _relation_problems(schema, rule)
+    for name in rule.fields:
+        if name not in schema.fields:
+            yield f"'{name}' isn't in fields"
+    if rule.create and rule.create != "admin" and rule.create not in schema.roles:
+        yield f"create names '{rule.create}', which isn't a role"
+    for name in [*rule.defaults, *(u for u in rule.unique if u != "parent")]:
+        if not _has(schema, key, name):
+            yield f"it has no '{name}'"
+    for pattern in rule.defaults.values():
+        yield from _token_problems(schema, key, pattern)
+
+
+def _relation_problems(schema: Schema, rule: TypeRule) -> Iterator[str]:
+    for relation in RELATIONS:
+        for other in getattr(rule, relation):
+            if other not in schema.types:
+                yield f"{relation} names '{other}', which isn't a type"
+
+
+def _path_problems(schema: Schema, key: str, rule: PathRule) -> Iterator[str]:
+    if rule.location not in {*schema.locations, "parent", "source"}:
+        yield f"there is no location '{rule.location}'"
+    for name in rule.when:
+        if not _has(schema, key, name):
+            yield f"'when' uses '{name}', which it doesn't have"
+    for pattern in (rule.folder, rule.file):
+        yield from _token_problems(schema, key, pattern or "")
+    if rule.folder and not _starts_at_home(schema, key, rule):
+        yield "the folder must be inside what it belongs to"
+
+
+def _token_problems(schema: Schema, key: str, pattern: str) -> Iterator[str]:
+    if "{" in TOKEN.sub("", pattern) or "}" in TOKEN.sub("", pattern):
+        yield f"'{pattern}' has a token that can't be read"
+    rule = schema.types[key]
+    for token in tokens(pattern):
+        head, _, rest = token.partition(".")
+        if head in {"parent", "source"}:
+            others = rule.belongs_to if head == "parent" else rule.made_from
+            missing = [o for o in others if o in schema.types and not _has(schema, o, rest)]
+            if missing or not others:
+                yield f"{{{token}}} doesn't exist on {', '.join(missing) or 'anything'}"
+        elif not _own_token(schema, key, head, rest):
+            yield f"{{{token}}} isn't one of its fields"
+
+
+def _own_token(schema: Schema, key: str, head: str, rest: str) -> bool:
+    if rest:
+        return rest == "year" and _has(schema, key, head) and schema.fields[head].kind == "date"
+    return head in {"today", *schema.counters} or _has(schema, key, head)
+
+
+def _has(schema: Schema, key: str, name: str) -> bool:
+    if name == "folder":
+        return any(rule.folder for rule in schema.paths.get(key, []))
+    return name == "name" or name in schema.types[key].fields
+
+
+def _starts_at_home(schema: Schema, key: str, rule: PathRule) -> bool:
+    homes = [h for h in schema.types[key].belongs_to if h in schema.types]
+    if not homes or rule.location == "source":
+        return True
+    if not any(_has(schema, home, "folder") for home in homes):
+        return "{parent." in (rule.folder or "")
+    if rule.location == "parent":
+        return (rule.folder or "").startswith("{parent.folder}")
+    return "{parent.folder}" in (rule.folder or "")

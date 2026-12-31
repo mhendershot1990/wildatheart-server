@@ -265,3 +265,8 @@ class SoftwareStatus(StrEnum):
     AVAILABLE = "available"
     PROMOTED = "promoted"
     RETIRED = "retired"
+
+
+class CatalogFileStatus(StrEnum):
+    PRESENT = "present"
+    DISPUTED = "disputed"  # another asset already has a file at this path

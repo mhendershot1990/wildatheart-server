@@ -5,6 +5,7 @@ from sqlalchemy.orm import column_property
 
 from wah_server.models.assets import AssetType
 from wah_server.models.audit import AuditLog
+from wah_server.models.catalog import CatalogAsset, CatalogFile, CatalogLink, CatalogSchema
 from wah_server.models.config import Config
 from wah_server.models.config_kinds import (
     AppSetting,
@@ -20,6 +21,7 @@ from wah_server.models.enums import (
     AssetStatus,
     CardFormat,
     CardStatus,
+    CatalogFileStatus,
     CopyStatus,
     DestinationState,
     FieldType,
@@ -97,6 +99,11 @@ __all__ = [
     "Camera",
     "CardFormat",
     "CardStatus",
+    "CatalogAsset",
+    "CatalogFile",
+    "CatalogFileStatus",
+    "CatalogLink",
+    "CatalogSchema",
     "CloudSyncMode",
     "Config",
     "CopyJob",

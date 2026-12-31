@@ -1,0 +1,71 @@
+# A made-up studio that films events and podcasts. `wah-server dev-seed` and the tests use it.
+# A real studio's schema.yml lives in its own private repo.
+
+locations:
+  video_server: {label: Video server}
+  podcast_storage: {label: Podcast storage}
+
+fields:
+  code: {kind: text}
+  category: {kind: choice, choices: [01_EVENTS, 02_PODCASTS]}
+  date: {kind: date}
+  day: {kind: text}
+  session: {kind: text}
+  camera: {kind: text}
+  roll: {kind: text}
+
+# `admin` is built in: it can do everything.
+roles:
+  viewer: {can: [read]}
+  editor: {can: [read, write, confirm_moves]}
+
+# belongs_to: its one home. made_from: what it came from, any number.
+types:
+  program:
+    label: Program
+    fields: [code]
+    create: admin
+    unique: [code]
+  project:
+    label: Project
+    belongs_to: [program]
+    fields: [code, category, date]
+    defaults: {code: "{parent.code}_{name}", date: "{today}"}
+    create: editor
+    unique: [code]
+  library:
+    label: Asset library
+  ocf:
+    label: Original camera files
+    belongs_to: [project]
+    fields: [day, session, camera, roll]
+  edit:
+    label: Edit
+    belongs_to: [project]
+    made_from: [ocf]
+  review:
+    label: Review
+    belongs_to: [project]
+    made_from: [edit]
+
+counters:
+  version: {within: [type, parent, name], start: 1}
+
+# The first path whose `when` matches is used. A token ending in ? may be blank.
+paths:
+  project:
+    - when: {category: 02_PODCASTS}
+      location: podcast_storage
+      folder: &project "{category}/{parent.code}/{date.year}/{date}_{code}"
+    - location: video_server
+      folder: *project
+  library:
+    location: video_server
+    folder: "LIBRARY/{name}"
+  ocf:
+    location: parent
+    folder: "{parent.folder}/ORIGINALS/{day}/{session?}/{roll}"
+  review:
+    location: parent
+    folder: "{parent.folder}/REVIEW"
+    file: "{parent.code}_{name}_v{version:02}"
