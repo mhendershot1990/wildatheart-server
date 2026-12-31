@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<div class="settings">
+{% for group, pages in groups.items() %}
+<section>
+  <h2>{{ group }}</h2>
+  <ul>{% for url, title in pages.items() %}<li><a href="{{ url }}">{{ title }}</a></li>{% endfor %}</ul>
+</section>
+{% endfor %}
+</div>
+{% endblock %}

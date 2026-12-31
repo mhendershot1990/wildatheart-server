@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_assets.html" import lists %}
-{% block title %}{{ groups[0].label if groups else "Folders" }}{% endblock %}
+{% block title %}{{ groups[0].label if groups else "Assets" }}{% endblock %}
 {% block content %}
-<p>{% if home %}<a href="/admin/assets/{{ home.uuid }}">← {{ home.name }}</a>{% else %}<a href="/admin/assets">← Folders</a>{% endif %}</p>
+<p>{% if home %}<a href="/admin/assets/{{ home.uuid }}">← {{ home.name }}</a>{% else %}<a href="/admin/assets">← {{ main_title() }}</a>{% endif %}</p>
 {{ lists(groups, home, retry, csrf_token) }}
 {% endblock %}

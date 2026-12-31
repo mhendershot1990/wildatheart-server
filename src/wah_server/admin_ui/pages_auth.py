@@ -25,6 +25,7 @@ from wah_server.errors import AppError
 from wah_server.schemas.users import LoginRequest
 from wah_server.services import sessions
 
+FIRST_PAGE = "/admin/assets"
 router = APIRouter()
 SignedIn = Annotated[UiUser, Depends(signed_in)]
 SignedInPost = Annotated[UiPost, Depends(form(None))]
@@ -84,7 +85,7 @@ def login(
         token = _start_session(request, username, password)
     except AppError as error:
         return _login_page(request, error, username)
-    response = RedirectResponse("/admin", status_code=303)
+    response = RedirectResponse(FIRST_PAGE, status_code=303)
     set_session_cookie(response, token)
     response.delete_cookie(
         csrf.LOGIN_COOKIE, path=LOGIN_URL, secure=is_secure(), httponly=True, samesite="strict"
@@ -123,4 +124,4 @@ def change_password(request: Request, post: SignedInPost) -> Response:
             sessions.change_password(db, post.user.actor, _session_id(post.user), (current, new))
     except AppError as error:
         return render(request, "password.html", post.user, {"error": error}, error.status)
-    return RedirectResponse("/admin", status_code=303)
+    return RedirectResponse(FIRST_PAGE, status_code=303)

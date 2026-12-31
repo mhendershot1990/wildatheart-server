@@ -34,7 +34,7 @@ def test_login_sets_a_strict_http_only_cookie(client: TestClient) -> None:
     make_user("admin", Role.ADMIN)
     response = ui_login(client, "admin")
     assert response.status_code == 303
-    assert response.headers["location"] == "/admin"
+    assert response.headers["location"] == "/admin/assets"
     cookie = response.headers["set-cookie"]
     assert cookie.startswith("wah_session=")
     for flag in ("HttpOnly", "SameSite=strict", "Path=/"):

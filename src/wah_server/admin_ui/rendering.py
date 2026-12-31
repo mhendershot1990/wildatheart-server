@@ -1,6 +1,6 @@
 """Jinja2 templates, and turning submitted form fields into the API's request models."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ValidationError
 from starlette.datastructures import FormData
 
-from wah_server.admin_ui.navigation import MENUS
+from wah_server.admin_ui.navigation import main_title
 from wah_server.admin_ui.session import UiUser
 from wah_server.errors import AppError
 
@@ -23,8 +23,13 @@ def format_when(value: datetime | None) -> str:
     return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
+def format_day(value: date) -> str:
+    return f"{value:%b} {value.day}, {value.year}"
+
+
 TEMPLATES.env.filters["when"] = format_when
-TEMPLATES.env.globals["menus"] = MENUS
+TEMPLATES.env.filters["day"] = format_day
+TEMPLATES.env.globals["main_title"] = main_title
 
 
 def render(
