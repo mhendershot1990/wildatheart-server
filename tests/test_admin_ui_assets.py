@@ -90,8 +90,10 @@ def test_correct_and_remove(admin: TestClient, project: dict[str, Any]) -> None:
 def test_switch_a_project_to_the_new_layout(
     admin: TestClient, events: Studio, project: dict[str, Any]
 ) -> None:
-    load(EVENTS.replace('"{parent.folder}/REVIEW"', '"{parent.folder}/CUTS"'))
     page = f"{PAGE}/{project['id']}"
+    load(EVENTS.replace("label: Asset library", "label: Library"))
+    assert "keeps its earlier folders" not in admin.get(page).text, "its folders didn't change"
+    load(EVENTS.replace('"{parent.folder}/REVIEW"', '"{parent.folder}/CUTS"'))
     assert "<code>REVIEW</code>" in admin.get(page).text
     moved = post_form(admin, page, f"{page}/new-layout", {"version": str(project["version"])})
     assert "<code>CUTS</code>" in moved.text

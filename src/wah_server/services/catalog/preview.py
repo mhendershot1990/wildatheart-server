@@ -1,6 +1,6 @@
 """Every folder an asset's files and the things in it go to, with samples left as `{day}`."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy.orm import Session
 
@@ -30,7 +30,12 @@ class Folders:
 
 def folders_of(db: Session, asset: CatalogAsset) -> Folders:
     """Where everything that can belong to this asset goes."""
-    schema = schema_at(db, asset.schema_id)
+    folders = _folders(schema_at(db, asset.schema_id), asset)
+    newest = _folders(schema_at(db, current_id(db)), asset)
+    return replace(folders, is_old_layout=bool(asset.folder) and folders != newest)
+
+
+def _folders(schema: Schema, asset: CatalogAsset) -> Folders:
     own = path_rule(schema, asset.type, Subject.of(asset))
     lines = [
         _line(schema, asset, key, rule)
@@ -40,9 +45,8 @@ def folders_of(db: Session, asset: CatalogAsset) -> Folders:
         if rule.folder
     ]
     starter = [f"{asset.folder}/{folder}" for folder in own.starter_folders] if own else []
-    is_old = bool(asset.folder) and asset.schema_id != current_id(db)
     known = schema.locations.get(asset.location or "")
-    return Folders(lines, starter, known.label if known else "", is_old)
+    return Folders(lines, starter, known.label if known else "")
 
 
 def _line(schema: Schema, asset: CatalogAsset, key: str, rule: PathRule) -> FolderLine:
