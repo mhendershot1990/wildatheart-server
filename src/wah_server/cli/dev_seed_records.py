@@ -33,6 +33,7 @@ from wah_server.services import (
     workstations,
 )
 from wah_server.services.catalog.assets import save_asset
+from wah_server.services.catalog.schema_store import current_schema
 
 # Storage root key -> test folder under the seed's root (roots come from the playbook and schema).
 MOUNT_FOLDERS = {
@@ -137,15 +138,21 @@ def create_test_project(db: Session, actor: Actor) -> Project:
 
 def create_catalog_project(db: Session, actor: Actor) -> str:
     """A program and an events project under it."""
+    types = current_schema(db).types
+    category = {"category": "01_EVENTS"}  # a studio has it on its programs or its projects
+    on_program = category if "category" in types["program"].fields else {}
     program = AssetIn(
-        id=uuid7(), type="program", name="Test Program", fields={"code": PROJECT_CODE}
+        id=uuid7(),
+        type="program",
+        name="Test Program",
+        fields={"code": PROJECT_CODE, **on_program},
     )
     project = AssetIn(
         id=uuid7(),
         type="project",
         belongs_to=program.id,
         name=PROJECT_NAME,
-        fields={"category": "01_EVENTS"},
+        fields={} if on_program else category,
     )
     save_asset(db, actor, program)
     asset, _ = save_asset(db, actor, project)

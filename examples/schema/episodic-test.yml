@@ -26,6 +26,7 @@ roles:
 types:
   show:
     label: Show
+    keeps_layout: true                     # its folders stay as they are when this file changes
     fields: [code]
     create: admin
     unique: [code]

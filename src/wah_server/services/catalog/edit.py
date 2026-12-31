@@ -23,7 +23,7 @@ from wah_server.services.catalog.patterns import Subject
 from wah_server.services.catalog.places import find_place
 from wah_server.services.catalog.roles import require_create
 from wah_server.services.catalog.schema_file import Schema
-from wah_server.services.catalog.schema_store import current_schema, layout_for, schema_at
+from wah_server.services.catalog.schema_store import current_schema, layout_for
 from wah_server.services.catalog.unique import check_unique, unique_key
 from wah_server.services.common import ensure_version, get_by_uuid
 
@@ -35,7 +35,7 @@ def edit_asset(
 ) -> CatalogAsset:
     """Correct a name, fields or links. Its folder only follows while nothing is in it."""
     asset = _open(db, uuid, expected_version)
-    schema = schema_at(db, asset.schema_id)
+    _, schema = layout_for(db, asset)
     subject = check_draft(db, schema, _edited(asset, edit))
     before = audit.snapshot(asset, AUDITED)
     settled = _has_files(asset, but=CatalogFileStatus.DELETED) or _has_children(db, asset)
