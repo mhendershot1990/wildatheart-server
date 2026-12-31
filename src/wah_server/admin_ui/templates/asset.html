@@ -2,7 +2,7 @@
 {% from "_assets.html" import inputs, lists, tree %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block content %}
-<p>{% if asset.home %}<a href="/admin/assets/{{ asset.home.uuid }}">← {{ asset.home.name }}</a>{% else %}<a href="/admin/assets">← Assets</a>{% endif %}</p>
+<p>{% if asset.home %}<a href="/admin/assets/{{ asset.home.uuid }}">← {{ asset.home.name }}</a>{% else %}<a href="/admin/assets">← Folders</a>{% endif %}</p>
 <h1>{{ asset.name }}</h1>
 <dl class="facts">
   <dt>Type</dt><dd>{{ label }}</dd>
