@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogFile, CatalogFileStatus
-from wah_server.schemas.catalog import ReserveIn
+from wah_server.schemas.catalog import ReserveIn, ReservePreview
 from wah_server.services.catalog.assets import NewAsset, create_asset, find_sent
 from wah_server.services.catalog.drafts import check_draft, check_required, refused
 from wah_server.services.catalog.files import LIVE
-from wah_server.services.catalog.patterns import Subject, compare_key
+from wah_server.services.catalog.patterns import compare_key
 from wah_server.services.catalog.places import counter_of, file_paths, mounted, path_rule
-from wah_server.services.catalog.schema_file import Schema
+from wah_server.services.catalog.roles import require_create
 from wah_server.services.catalog.schema_store import current_schema, layout_for
 from wah_server.services.catalog.unique import count_key, next_number
 
@@ -26,10 +26,7 @@ def reserve(db: Session, actor: Actor, message: ReserveIn) -> CatalogAsset:
         if known.status is CatalogAssetStatus.DELETED:
             raise AppError(409, "released", "Those paths were released. Ask with a new id.")
         return known
-    subject = check_draft(db, current_schema(db), message)
-    _, schema = layout_for(db, subject.home)
-    check_required(schema.types[message.type], subject)
-    new, paths = _next_free(db, schema, message, subject)
+    new, paths = _next_free(db, message)
     mounted(db, actor, new.place.location or "")
     asset = create_asset(db, actor, new)
     asset.files = [
@@ -45,10 +42,19 @@ def reserve(db: Session, actor: Actor, message: ReserveIn) -> CatalogAsset:
     return asset
 
 
-def _next_free(
-    db: Session, schema: Schema, message: ReserveIn, subject: Subject
-) -> tuple[NewAsset, list[str]]:
+def preview(db: Session, actor: Actor, message: ReserveIn) -> ReservePreview:
+    """The paths it would get right now, refused for the same reasons. Holds nothing."""
+    new, paths = _next_free(db, message)
+    require_create(db, actor, current_schema(db).types[message.type])
+    root = mounted(db, actor, new.place.location or "")
+    return ReservePreview(paths=[f"{root}/{path}" for path in paths])
+
+
+def _next_free(db: Session, message: ReserveIn) -> tuple[NewAsset, list[str]]:
     """The asset with its paths. With a counter: the next number whose paths are free."""
+    subject = check_draft(db, current_schema(db), message)
+    _, schema = layout_for(db, subject.home)
+    check_required(schema.types[message.type], subject)
     held = CatalogAssetStatus.RESERVED
     counter = counter_of(schema, path_rule(db, schema, message.type, subject))
     if counter is None:
