@@ -45,7 +45,7 @@ def edit_asset(
     key = unique_key(schema, asset.type, subject)
     check_unique(db, schema, asset.type, key, but=asset.id)
     if not settled:
-        place = find_place(schema, asset.type, subject)
+        place = find_place(db, schema, asset.type, subject)
         asset.location, asset.folder = place.location, place.folder
         asset.path_name = subject.path_name
     asset.name = subject.name or asset.name

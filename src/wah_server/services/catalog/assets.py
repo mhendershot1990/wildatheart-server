@@ -49,7 +49,7 @@ def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
     _, schema = layout_for(db, subject.home)
     require_create(db, actor, schema.types[draft.type])
     check_required(schema.types[draft.type], subject)
-    place = find_place(schema, draft.type, subject)
+    place = find_place(db, schema, draft.type, subject)
     if place.location is None or place.folder is None:
         raise refused(f"{schema.types[draft.type].label} has no folder of its own.")
     absolute = f"{mounted(db, actor, place.location)}/{place.folder}"
@@ -156,7 +156,7 @@ def place_for(db: Session, message: AssetIn, subject: Subject) -> Place:
     """Files that already exist are recorded even when their folder can't be worked out."""
     _, schema = layout_for(db, subject.home)
     try:
-        return find_place(schema, message.type, subject)
+        return find_place(db, schema, message.type, subject)
     except AppError:
         if message.files:
             return Place()

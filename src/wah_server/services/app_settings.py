@@ -18,7 +18,10 @@ PROJECT_CODE_TEMPLATE = "project_code_template"
 PROJECT_FOLDER = "project_folder"  # key of the path template naming new project folders
 AUTOMATIC_TAGS = "automatic_tags"  # rows of match → tag (services/automatic_tags.py)
 RESOLVE_PROJECT = "resolve_project"  # what a project's first Resolve project looks like
-KEYS = frozenset({PROJECT_CODE_TEMPLATE, PROJECT_FOLDER, AUTOMATIC_TAGS, RESOLVE_PROJECT})
+CATALOG_PATHS = "catalog_paths"  # paths people made, by type and name (services/catalog/presets.py)
+KEYS = frozenset(
+    {PROJECT_CODE_TEMPLATE, PROJECT_FOLDER, AUTOMATIC_TAGS, RESOLVE_PROJECT, CATALOG_PATHS}
+)
 
 
 def get_row(db: Session, key: str) -> AppSetting | None:

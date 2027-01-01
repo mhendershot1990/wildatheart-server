@@ -27,7 +27,10 @@ def test_it_offers_one_step_at_a_time(events: Studio, project: dict[str, Any]) -
     fields = {f["key"]: f for f in inside["types"][0]["fields"]}
     (standard,) = inside["types"][0]["paths"]
     assert (standard["name"], standard["required"]) == (None, ["day", "roll"])
-    assert (standard["folder"], standard["shared"]) == ("ORIGINALS/{day}/{session?}/{roll}", False)
+    assert (standard["folder"], standard["shared"]) == (
+        "{project.folder}/ORIGINALS/{day}/{session?}/{roll}",
+        False,
+    )
     assert inside["types"][1]["paths"][0]["shared"] is True
     assert [key for key, field in fields.items() if field["names_folder"]] == ["roll"]
     assert fields["day"]["known"] == ["01"]

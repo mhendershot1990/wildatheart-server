@@ -18,7 +18,7 @@ from wah_server.models import (
 )
 from wah_server.services.catalog.drafts import fits
 from wah_server.services.catalog.patterns import Subject
-from wah_server.services.catalog.presets import preset_problems, presets_on
+from wah_server.services.catalog.presets import all_presets, preset_problems
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.unique import unique_key
 
@@ -112,14 +112,10 @@ def _fields(db: Session, old: Schema, new: Schema) -> Iterator[str]:
 
 def _presets(db: Session, new: Schema) -> Iterator[str]:
     """Paths people made that use something the new schema doesn't have."""
-    stmt = select(CatalogAsset).where(EXISTS, CatalogAsset.paths.is_not(None))
-    saved = [
-        (key, p) for a in db.scalars(stmt) for key in a.paths or {} for p in presets_on(a, key)
-    ]
-    for key, preset in saved:
-        holder = preset.saved_on
-        for problem in preset_problems(new, holder.type, key, preset.rule):
-            yield f"{key}: the path '{preset.name}' of '{holder.name}': {problem}"
+    for key, named in all_presets(db).items():
+        for name, preset in named.items():
+            for problem in preset_problems(new, key, preset):
+                yield f"{key}: the path '{name}': {problem}"
 
 
 def _fields_differ(old: Schema, new: Schema, key: str) -> bool:

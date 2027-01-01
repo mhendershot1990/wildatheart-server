@@ -24,6 +24,7 @@ class AssetDraft(Strict):
     used_in: list[UUID] = Field(default=[], max_length=1000)
     fields: dict[str, Any] = Field(default={})
     path_name: PathName | None = Field(default=None, description="Blank: the standard path.")
+    location: str | None = Field(default=None, description="Blank: where the schema says.")
 
 
 class ReserveIn(AssetDraft):
@@ -70,8 +71,7 @@ class PathChoice(Strict):
     """A way to file the type: the standard path, or one people made."""
 
     name: str | None  # None for the standard path
-    saved_on: str | None
-    folder: str  # its pattern, inside the home
+    folder: str  # its pattern
     required: list[str]  # the fields a person has to fill in
     shared: bool  # more than one folder of files can go here, so each keeps its own inside it
 
@@ -81,9 +81,8 @@ class Variable(Strict):
     label: str
 
 
-class SaveChoice(Strict):
-    id: str
-    name: str
+class LocationChoice(Strict):
+    key: str
     label: str
 
 
@@ -101,11 +100,13 @@ class CopyChoices(Strict):
     homes_label: str | None  # None when there is nothing further to choose
     homes: list[HomeChoice]
     types: list[TypeChoice]
-    save_on: list[SaveChoice]  # where this person can save a path
+    location: str | None  # where the files go unless someone chooses; None when that varies
+    locations: list[LocationChoice]  # that one, and the others this Mac has
+    can_edit_paths: bool
 
 
 class PathBody(Strict):
-    """A path someone is making. The folder starts inside the home."""
+    """A path someone is making, e.g. `{project.folder}/VIDEO/{day}/{roll}`."""
 
     type: str
     folder: str = Field(min_length=1, max_length=512)

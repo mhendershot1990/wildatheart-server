@@ -33,17 +33,16 @@ def require_action(db: Session, role: str | None, action: Action) -> None:
         raise AppError(403, "forbidden", "Not allowed.", {"required": action})
 
 
-def may_create(db: Session, actor: Actor, rule: TypeRule) -> bool:
-    """Whether the person may add assets of this type."""
-    return rule.create is None or _role_of(db, actor) in {ADMIN, rule.create}
-
-
-def require_create(
-    db: Session, actor: Actor, rule: TypeRule, action: str = "add or remove"
-) -> None:
+def require_create(db: Session, actor: Actor, rule: TypeRule) -> None:
     """403 unless the person may add assets of this type."""
-    if not may_create(db, actor, rule):
-        raise AppError(403, "forbidden", f"Only {rule.create} can {action} a {rule.label}.")
+    if rule.create is None or _role_of(db, actor) in {ADMIN, rule.create}:
+        return
+    raise AppError(403, "forbidden", f"Only {rule.create} can add or remove a {rule.label}.")
+
+
+def is_admin(db: Session, actor: Actor) -> bool:
+    """Whether this is an admin, or a command on the server itself."""
+    return _role_of(db, actor) == ADMIN
 
 
 def _role_of(db: Session, actor: Actor) -> str | None:

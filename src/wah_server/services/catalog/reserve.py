@@ -50,9 +50,9 @@ def _next_free(
 ) -> tuple[NewAsset, list[str]]:
     """The asset with its paths. With a counter: the next number whose paths are free."""
     held = CatalogAssetStatus.RESERVED
-    counter = counter_of(schema, path_rule(schema, message.type, subject))
+    counter = counter_of(schema, path_rule(db, schema, message.type, subject))
     if counter is None:
-        place, paths = file_paths(schema, message.type, subject, message.file_names)
+        place, paths = file_paths(db, schema, message.type, subject, message.file_names)
         owner = _owner(db, place.location, paths)
         if owner is not None:
             raise AppError(409, "path_taken", f"'{owner.name}' already has a file there.")
@@ -61,7 +61,7 @@ def _next_free(
     number = next_number(db, key, schema.counters[counter].start)
     while True:
         counted = replace(subject, numbers={counter: number})
-        place, paths = file_paths(schema, message.type, counted, message.file_names)
+        place, paths = file_paths(db, schema, message.type, counted, message.file_names)
         if _owner(db, place.location, paths) is None:
             return NewAsset(message, message.id, counted, place, held, key, number), paths
         number += 1

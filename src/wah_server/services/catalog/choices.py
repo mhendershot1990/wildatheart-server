@@ -6,15 +6,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
-from wah_server.models import CatalogAsset, CatalogAssetStatus
-from wah_server.schemas.catalog import CopyChoices, FieldChoice, HomeChoice, TypeChoice
+from wah_server.models import CatalogAsset, CatalogAssetStatus, Workstation
+from wah_server.schemas.catalog import (
+    CopyChoices,
+    FieldChoice,
+    HomeChoice,
+    LocationChoice,
+    TypeChoice,
+)
 from wah_server.services.catalog.copy_paths import (
     is_plain,
     named_after,
     path_choices,
-    save_choices,
     variables,
 )
+from wah_server.services.catalog.roles import is_admin
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.schema_store import layout_for
 from wah_server.services.common import get_by_uuid
@@ -26,25 +32,47 @@ def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> CopyChoices
     _, schema = layout_for(db, home)
     copied = _copied_types(schema)
     inside = [key for key in _homes_of(schema, copied) if _fits_in(schema, key, home)]
+    types = [key for key in copied if home and _fits_in(schema, key, home)]
+    usual = _usual_location(schema, types, home) if home else None
     return CopyChoices(
         homes_label=" / ".join(schema.types[key].label for key in inside) or None,
         homes=_homes(db, home, inside),
-        types=_types(db, schema, copied, home) if home else [],
-        save_on=save_choices(db, actor, schema, home) if home else [],
+        types=_types(db, schema, types, home) if home else [],
+        location=usual,
+        locations=_locations(db, actor, schema, usual) if home else [],
+        can_edit_paths=is_admin(db, actor),
     )
 
 
-def _types(db: Session, schema: Schema, copied: list[str], home: CatalogAsset) -> list[TypeChoice]:
+def _usual_location(schema: Schema, types: list[str], home: CatalogAsset) -> str | None:
+    """Where the schema puts all of these, if that is one place."""
+    rules = [rule for key in types for rule in schema.paths[key]]
+    found = {home.location if rule.location == "parent" else rule.location for rule in rules}
+    return found.pop() if len(found) == 1 else None
+
+
+def _locations(
+    db: Session, actor: Actor, schema: Schema, usual: str | None
+) -> list[LocationChoice]:
+    station = actor.workstation_id
+    mounts = {} if station is None else db.get_one(Workstation, station).mounts
+    return [
+        LocationChoice(key=key, label=location.label)
+        for key, location in schema.locations.items()
+        if location.has_files and (key in mounts or key == usual)
+    ]
+
+
+def _types(db: Session, schema: Schema, types: list[str], home: CatalogAsset) -> list[TypeChoice]:
     return [
         TypeChoice(
             key=key,
             label=schema.types[key].label,
             fields=_fields(db, schema, key, home),
-            paths=path_choices(schema, key, home),
+            paths=path_choices(db, schema, key),
             variables=variables(schema, key, home),
         )
-        for key in copied
-        if _fits_in(schema, key, home)
+        for key in types
     ]
 
 
