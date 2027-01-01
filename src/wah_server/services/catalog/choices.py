@@ -1,4 +1,4 @@
-"""What a tool can offer: where files can belong, what they can be, and their fields."""
+"""What a tool can ask for: where files can belong, what they can be, and their fields."""
 
 from uuid import UUID
 
@@ -14,108 +14,69 @@ from wah_server.schemas.catalog import (
     LocationChoice,
     TypeChoice,
 )
-from wah_server.services.catalog.copy_paths import (
-    Usable,
-    export_variables,
-    has_folder,
-    is_plain,
-    named_after,
-    path_choices,
-    variables,
-)
-from wah_server.services.catalog.roles import is_admin
+from wah_server.services.catalog.copy_paths import named_after, path_choices, variables
+from wah_server.services.catalog.roles import can_write, is_admin
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.schema_store import layout_for
 from wah_server.services.common import get_by_uuid
 
 
-def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
-    """For copying: types whose files keep their names and go in a plain folder."""
-    return _choices(db, actor, home_id, is_plain)
-
-
-def export_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
-    """For a tool that makes new files: every type that has a folder."""
-    return _choices(db, actor, home_id, has_folder)
-
-
-def browse_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
-    """For finding files that are already there: every type, without paths."""
-    return _choices(db, actor, home_id, None)
-
-
-def _choices(db: Session, actor: Actor, home_id: UUID | None, usable: Usable | None) -> Choices:
-    """What can be chosen inside `home`, or at the top without one."""
+def choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
+    """What can be chosen inside `home`, or at the top without one. The same for every tool."""
     home = get_by_uuid(db, CatalogAsset, str(home_id)) if home_id else None
     _, schema = layout_for(db, home)
-    offered = _offered_types(schema, usable)
-    inside = [key for key in _homes_of(schema, offered) if _fits_in(schema, key, home)]
-    types = [key for key in offered if home and _fits_in(schema, key, home)]
-    usual = _usual_location(schema, types, home) if home else None
+    with_files = _types_with_files(schema)
+    inside = [key for key in _homes_of(schema, with_files) if _fits_in(schema, key, home)]
+    types = [key for key in with_files if home and _fits_in(schema, key, home)]
     return Choices(
         homes_label=" / ".join(schema.types[key].label for key in inside) or None,
         homes=_homes(db, home, inside),
-        types=[_type(db, schema, key, home, usable) for key in types] if home else [],
-        location=usual,
-        locations=_locations(db, actor, schema, usual) if home else [],
+        types=[_type(db, schema, key, home) for key in types] if home else [],
+        locations=_locations(db, actor, schema),
+        can_write=can_write(db, actor),
         can_edit_paths=is_admin(db, actor),
     )
 
 
-def _usual_location(schema: Schema, types: list[str], home: CatalogAsset) -> str | None:
-    """Where the schema puts all of these, if that is one place."""
-    rules = [rule for key in types for rule in schema.paths.get(key, [])]
-    found = {home.location if rule.location == "parent" else rule.location for rule in rules}
-    return found.pop() if len(found) == 1 else None
-
-
-def _locations(
-    db: Session, actor: Actor, schema: Schema, usual: str | None
-) -> list[LocationChoice]:
+def _locations(db: Session, actor: Actor, schema: Schema) -> list[LocationChoice]:
     station = actor.workstation_id
     mounts = {} if station is None else db.get_one(Workstation, station).mounts
     return [
-        LocationChoice(key=key, label=location.label)
+        LocationChoice(key=key, label=location.label, on_this_mac=key in mounts)
         for key, location in schema.locations.items()
-        if location.has_files and (key in mounts or key == usual)
+        if location.has_files
     ]
 
 
-def _type(
-    db: Session, schema: Schema, key: str, home: CatalogAsset, usable: Usable | None
-) -> TypeChoice:
-    offer = export_variables if usable is has_folder else variables
+def _type(db: Session, schema: Schema, key: str, home: CatalogAsset) -> TypeChoice:
     return TypeChoice(
         key=key,
         label=schema.types[key].label,
         fields=_fields(db, schema, key, home),
         made_from=schema.types[key].made_from,
-        paths=path_choices(db, schema, key, usable) if usable else [],
-        variables=offer(schema, key, home) if usable else [],
+        location=_usual_location(schema, key, home),
+        paths=path_choices(db, schema, key),
+        variables=variables(schema, key, home),
     )
 
 
-def _offered_types(schema: Schema, usable: Usable | None) -> list[str]:
-    """Types with files of their own: nothing is in them, and the tool can use their paths."""
-    homes = {home for rule in schema.types.values() for home in rule.belongs_to}
-    return [
-        key
-        for key, rule in schema.types.items()
-        if key not in homes and not rule.follows and _has_path(schema, key, usable)
-    ]
-
-
-def _has_path(schema: Schema, key: str, usable: Usable | None) -> bool:
-    if usable is None:
-        return True
+def _usual_location(schema: Schema, key: str, home: CatalogAsset) -> str | None:
+    """Where the schema puts its files, if that is one place."""
     rules = schema.paths.get(key, [])
-    return bool(rules) and all(usable(schema, rule) for rule in rules)
+    found = {home.location if rule.location == "parent" else rule.location for rule in rules}
+    return found.pop() if len(found) == 1 and "source" not in found else None
 
 
-def _homes_of(schema: Schema, offered: list[str]) -> list[str]:
-    """Every type on the way down to something that is offered."""
+def _types_with_files(schema: Schema) -> list[str]:
+    """Nothing is in them, and they don't just go along with what they were made from."""
+    homes = {home for rule in schema.types.values() for home in rule.belongs_to}
+    return [key for key, rule in schema.types.items() if key not in homes and not rule.follows]
+
+
+def _homes_of(schema: Schema, types: list[str]) -> list[str]:
+    """Every type on the way down to one of these."""
     found: set[str] = set()
-    todo = set(offered)
+    todo = set(types)
     while todo:
         todo = {home for key in todo for home in schema.types[key].belongs_to} - found
         found |= todo

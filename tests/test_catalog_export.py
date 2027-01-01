@@ -10,19 +10,21 @@ from tests.conftest import login, make_user
 from tests.test_catalog_assets import clip
 
 
-def test_an_export_can_be_any_type_with_a_folder(events: Studio, project: dict[str, Any]) -> None:
-    assert [h["name"] for h in events.get("export-choices")["homes"]] == ["Retreats"]
-    program = events.get("export-choices", home=project["belongs_to"])
-    assert [h["id"] for h in program["homes"]] == [project["id"]]
-
-    inside = events.get("export-choices", home=project["id"])
-    assert [t["key"] for t in inside["types"]] == ["ocf", "graphic", "review"]
-    assert inside["location"] == "video_server"
-    (standard,) = inside["types"][2]["paths"]
+def test_every_tool_gets_the_same_answer(events: Studio, project: dict[str, Any]) -> None:
+    inside = events.get("choices", home=project["id"])
+    types = {t["key"]: t for t in inside["types"]}
+    assert list(types) == ["ocf", "graphic", "edit", "review"]
+    # A copying tool keeps to the plain ones: the files have their names already.
+    plain = {key: [p["plain"] for p in t["paths"]] for key, t in types.items()}
+    assert plain == {"ocf": [True], "graphic": [True], "edit": [], "review": [False]}
+    review = types["review"]
+    assert review["location"] == "video_server"
+    (standard,) = review["paths"]
     assert standard["folder"] == "{project.folder}/REVIEW"
     assert standard["file"] == "{project.code}_{name}_v{version:02}"
-    tokens = [v["token"] for v in inside["types"][2]["variables"]]
-    assert tokens[:3] == ["name", "version:02", "project.folder"]
+    tokens = {v["token"]: v["plain"] for v in review["variables"]}
+    assert list(tokens)[:3] == ["name", "version:02", "project.folder"]
+    assert [tokens[t] for t in ("name", "version:02", "project.folder")] == [False, False, True]
 
 
 def test_another_studio_exports_its_own_types(
@@ -30,10 +32,10 @@ def test_another_studio_exports_its_own_types(
 ) -> None:
     other = studio(client, admin_headers, "episodic-test.yml", "work")
     show = other.add("show", name="Northstar", fields={"code": "NS"})
-    steps = other.get("export-choices", home=show["id"])
+    steps = other.get("choices", home=show["id"])
     assert steps["homes_label"] == "Episode / Asset"
     build = other.add("build", show["id"], name="Robot", fields={"kind": "prop"})
-    (version,) = other.get("export-choices", home=build["id"])["types"]
+    (version,) = other.get("choices", home=build["id"])["types"]
     assert version["made_from"] == ["plate", "version"]
     assert (version["key"], version["paths"][0]["required"]) == ("version", ["step"])
 
@@ -44,20 +46,23 @@ def test_an_export_can_use_paths_people_made(events: Studio, project: dict[str, 
         body = {"type": "review", "name": name, "folder": "{project.folder}/SOCIAL", "file": file}
         saved = events.client.put("/api/v2/paths", json=body, headers=events.headers)
         assert saved.status_code == 204, saved.text
-    *_, review = events.get("export-choices", home=project["id"])["types"]
+    *_, review = events.get("choices", home=project["id"])["types"]
     found = [(p["name"], p["required"], p["needs_source"]) for p in review["paths"]]
     assert found == [(None, [], False), ("Social", ["day"], False), ("Cut", [], True)]
 
 
-def test_browsing_offers_every_type_to_a_viewer(events: Studio, project: dict[str, Any]) -> None:
+def test_a_viewer_sees_it_all_but_cant_write(events: Studio, project: dict[str, Any]) -> None:
     make_user("guest", "viewer")
     guest = Studio(events.client, events.headers | login(events.client, "guest"))
-    assert [h["name"] for h in guest.get("browse-choices")["homes"]] == ["Retreats"]
-    types = guest.get("browse-choices", home=project["id"])["types"]
-    assert [t["key"] for t in types] == ["ocf", "graphic", "edit", "review"]
-    assert [f["label"] for f in types[0]["fields"]] == ["Day", "Session", "Camera", "Roll"]
-    refused = guest.client.get("/api/v2/export-choices", headers=guest.headers)
-    assert refused.status_code == 403
+    mine, theirs = (s.get("choices", home=project["id"]) for s in (events, guest))
+    assert (mine["can_write"], theirs["can_write"]) == (True, False)
+    assert theirs["types"] == mine["types"]
+    assert [f["label"] for f in theirs["types"][0]["fields"]] == [
+        "Day",
+        "Session",
+        "Camera",
+        "Roll",
+    ]
 
 
 def test_a_preview_holds_nothing(events: Studio, project: dict[str, Any]) -> None:
@@ -89,10 +94,10 @@ def test_a_proxy_goes_where_its_clip_says(events: Studio, project: dict[str, Any
     fresh = events.add(
         "project", project["belongs_to"], name="Camp", fields={"category": "01_EVENTS"}
     )
-    offered = events.get("export-choices", home=fresh["id"])["types"]
+    offered = events.get("choices", home=fresh["id"])["types"]
     proxy = next(t for t in offered if t["key"] == "proxy")
     assert (proxy["made_from"], proxy["paths"][0]["needs_source"]) == (["ocf"], True)
-    assert {"token": "source.roll", "label": "Source roll"} in proxy["variables"]
+    assert {"token": "source.roll", "label": "Source roll", "plain": False} in proxy["variables"]
     made = clip(fresh["id"], f"{fresh['folder']}/A.braw")
     events.post("assets", made)
     alone = events.reserve("proxy", fresh["id"], "A", "A.mov")

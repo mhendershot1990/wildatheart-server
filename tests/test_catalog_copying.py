@@ -12,18 +12,18 @@ from wah_server.errors import AppError
 
 
 def test_it_offers_one_step_at_a_time(events: Studio, project: dict[str, Any]) -> None:
-    top = events.get("copy-choices")
+    top = events.get("choices")
     assert (top["homes_label"], [h["name"] for h in top["homes"]]) == ("Program", ["Retreats"])
     assert top["types"] == []
 
-    program = events.get("copy-choices", home=project["belongs_to"])
+    program = events.get("choices", home=project["belongs_to"])
     assert program["homes_label"] == "Project"
     assert [h["id"] for h in program["homes"]] == [project["id"]]
 
     events.post("assets", clip(project["id"], f"{project['folder']}/A.braw"))
-    inside = events.get("copy-choices", home=project["id"])
+    inside = events.get("choices", home=project["id"])
     assert (inside["homes_label"], inside["homes"]) == (None, [])
-    assert [t["key"] for t in inside["types"]] == ["ocf", "graphic"]
+    assert [t["key"] for t in inside["types"]] == ["ocf", "graphic", "edit", "review"]
     fields = {f["key"]: f for f in inside["types"][0]["fields"]}
     (standard,) = inside["types"][0]["paths"]
     assert (standard["name"], standard["required"]) == (None, ["day", "roll"])
@@ -43,8 +43,8 @@ def test_another_studio_gets_its_own_steps(
     other = studio(client, admin_headers, "episodic-test.yml", "work")
     show = other.add("show", name="Northstar", fields={"code": "NORTHSTAR"})
     other.add("episode", show["id"], name="Pilot", fields={"code": "E101"})
-    assert other.get("copy-choices")["homes_label"] == "Show"
-    assert [h["name"] for h in other.get("copy-choices", home=show["id"])["homes"]] == ["Pilot"]
+    assert other.get("choices")["homes_label"] == "Show"
+    assert [h["name"] for h in other.get("choices", home=show["id"])["homes"]] == ["Pilot"]
 
 
 def test_sidecars_become_their_own_asset(events: Studio, project: dict[str, Any]) -> None:
@@ -76,7 +76,7 @@ def test_a_required_field_is_asked_for_before_copying(
     events: Studio, project: dict[str, Any]
 ) -> None:
     load(EVENTS.replace("required: [day, roll]", "required: [day, roll, camera]"))
-    (ocf, _) = events.get("copy-choices", home=project["id"])["types"]
+    ocf, *_ = events.get("choices", home=project["id"])["types"]
     assert ocf["paths"][0]["required"] == ["day", "camera", "roll"]
     ask = {"type": "ocf", "belongs_to": project["id"], "fields": ROLL}
     refused = events.post("place", ask)

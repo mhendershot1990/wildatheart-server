@@ -88,25 +88,11 @@ def remove_asset(asset_id: UUID, writer: Writer, version: Version) -> None:
         edit.remove_asset(db, writer.actor, str(asset_id), version)
 
 
-@router.get("/copy-choices", response_model=Choices)
-def get_copy_choices(writer: Writer, home: UUID | None = None) -> Choices:
-    """For a copying tool: where files can go, one step at a time, and what they can be."""
+@router.get("/choices", response_model=Choices)
+def get_choices(reader: Reader, home: UUID | None = None) -> Choices:
+    """Where files can go, one step at a time, and everything they can be. For any tool."""
     with transaction(write=False) as db:
-        return choices.copy_choices(db, writer.actor, home)
-
-
-@router.get("/export-choices", response_model=Choices)
-def get_export_choices(writer: Writer, home: UUID | None = None) -> Choices:
-    """The same steps for a tool that makes new files: every type with a folder."""
-    with transaction(write=False) as db:
-        return choices.export_choices(db, writer.actor, home)
-
-
-@router.get("/browse-choices", response_model=Choices)
-def get_browse_choices(reader: Reader, home: UUID | None = None) -> Choices:
-    """The same steps for finding files: every type and its fields, without paths."""
-    with transaction(write=False) as db:
-        return choices.browse_choices(db, reader.actor, home)
+        return choices.choices(db, reader.actor, home)
 
 
 @router.post("/path-preview", response_model=PathPreviewOut)

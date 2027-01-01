@@ -24,12 +24,16 @@ def check_role(db: Session, role: str) -> None:
         raise AppError(422, "unknown_role", f"There is no role '{role}': {', '.join(known)}.")
 
 
+def _may(db: Session, role: str | None, action: Action) -> bool:
+    if role == ADMIN:
+        return True
+    rule = current_schema(db).roles.get(role or "")
+    return rule is not None and action in rule.can
+
+
 def require_action(db: Session, role: str | None, action: Action) -> None:
     """403 unless the role may do this."""
-    if role == ADMIN:
-        return
-    rule = current_schema(db).roles.get(role or "")
-    if rule is None or action not in rule.can:
+    if not _may(db, role, action):
         raise AppError(403, "forbidden", "Not allowed.", {"required": action})
 
 
@@ -38,6 +42,11 @@ def require_create(db: Session, actor: Actor, rule: TypeRule) -> None:
     if rule.create is None or _role_of(db, actor) in {ADMIN, rule.create}:
         return
     raise AppError(403, "forbidden", f"Only {rule.create} can add or remove a {rule.label}.")
+
+
+def can_write(db: Session, actor: Actor) -> bool:
+    """Whether the person may add assets."""
+    return _may(db, _role_of(db, actor), "write")
 
 
 def is_admin(db: Session, actor: Actor) -> bool:
