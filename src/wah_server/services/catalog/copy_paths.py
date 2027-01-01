@@ -31,10 +31,9 @@ def is_plain(schema: Schema, rule: PathRule) -> bool:
     return bool(rule.folder) and not rule.file and rule.location != "source" and not used & unknown
 
 
-def names_file(_: Schema, rule: PathRule) -> bool:
-    """Whether a new file can get this path: a folder, and a name, that need no source."""
-    used = {token.partition(".")[0] for token in tokens(f"{rule.folder or ''}/{rule.file or ''}")}
-    return bool(rule.folder and rule.file) and rule.location != "source" and "source" not in used
+def has_folder(_: Schema, rule: PathRule) -> bool:
+    """Whether a new file can get this path: it has a folder that isn't just its source's."""
+    return bool(rule.folder) and rule.location != "source"
 
 
 def named_after(schema: Schema, key: str) -> str | None:
@@ -78,6 +77,26 @@ def variables(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
     return found
 
 
+def export_variables(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
+    """For a new file also its name, the next number, and what it is made from."""
+    found = variables(schema, key, home)
+    if not found:
+        return []
+    sources = schema.types[key].made_from
+    of_source = _in_text(schema, sources[0]) if len(sources) == 1 else []
+    return [
+        *(
+            Variable(token=token, label=_label(token.partition(":")[0]))
+            for token in ["name", *(f"{counter}:02" for counter in schema.counters)]
+        ),
+        *found,
+        *(
+            Variable(token=f"source.{name}", label=f"Source {_label(name).lower()}")
+            for name in of_source
+        ),
+    ]
+
+
 def home_token(schema: Schema, key: str) -> str:
     """How a pattern names what the type belongs to: `project`, or `parent` if it varies."""
     homes = schema.types[key].belongs_to
@@ -93,16 +112,24 @@ def preview_path(db: Session, ask: PathPreviewIn) -> PathPreviewOut:
     """The folder a path that isn't saved yet would give. What is still blank shows as {day}."""
     home = get_by_uuid(db, CatalogAsset, str(ask.belongs_to))
     schema = current_schema(db)
-    pattern = checked_preset(schema, ask).folder
-    draft = AssetDraft(type=ask.type, belongs_to=UUID(home.uuid), fields=ask.fields)
+    preset = checked_preset(schema, ask)
+    draft = AssetDraft(type=ask.type, belongs_to=UUID(home.uuid), fields=ask.fields, name=ask.name)
     subject = check_draft(db, schema, draft)
-    needed = needed_tokens(pattern)
 
-    def value(token: str) -> object:
-        return subject.value(token) or (f"{{{token}}}" if token in needed else None)
+    def filled(pattern: str) -> str:
+        needed = needed_tokens(pattern)
+        return usable_folder(
+            lambda: fill(
+                pattern,
+                lambda token: subject.value(token) or (f"{{{token}}}" if token in needed else None),
+            )
+        )
 
-    folder = usable_folder(lambda: fill(pattern, value))
-    return PathPreviewOut(folder=folder, shared=_is_shared(schema, ask.type, pattern))
+    return PathPreviewOut(
+        folder=filled(preset.folder),
+        file=filled(preset.file) if preset.file else None,
+        shared=_is_shared(schema, ask.type, preset.folder),
+    )
 
 
 def _choice(
@@ -115,6 +142,10 @@ def _choice(
         folder=readable(schema, key, folder),
         required=[f for f in type_rule.fields if f in needed and f not in type_rule.defaults],
         shared=_is_shared(schema, key, folder),
+        file=readable(schema, key, rule.file) if rule.file else None,
+        needs_source=any(
+            token.startswith("source.") for token in needed_tokens(f"{folder}/{rule.file or ''}")
+        ),
     )
 
 

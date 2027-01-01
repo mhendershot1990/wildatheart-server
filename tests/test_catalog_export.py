@@ -7,17 +7,22 @@ from fastapi.testclient import TestClient
 
 from tests.catalog_helpers import EVENTS, Studio, load, studio
 from tests.conftest import login, make_user
+from tests.test_catalog_assets import clip
 
 
-def test_an_export_can_be_what_the_schema_names(events: Studio, project: dict[str, Any]) -> None:
+def test_an_export_can_be_any_type_with_a_folder(events: Studio, project: dict[str, Any]) -> None:
     assert [h["name"] for h in events.get("export-choices")["homes"]] == ["Retreats"]
     program = events.get("export-choices", home=project["belongs_to"])
     assert [h["id"] for h in program["homes"]] == [project["id"]]
 
     inside = events.get("export-choices", home=project["id"])
-    assert [t["key"] for t in inside["types"]] == ["review"]
+    assert [t["key"] for t in inside["types"]] == ["ocf", "graphic", "review"]
     assert inside["location"] == "video_server"
-    assert [p["folder"] for p in inside["types"][0]["paths"]] == ["{project.folder}/REVIEW"]
+    (standard,) = inside["types"][2]["paths"]
+    assert standard["folder"] == "{project.folder}/REVIEW"
+    assert standard["file"] == "{project.code}_{name}_v{version:02}"
+    tokens = [v["token"] for v in inside["types"][2]["variables"]]
+    assert tokens[:3] == ["name", "version:02", "project.folder"]
 
 
 def test_another_studio_exports_its_own_types(
@@ -29,6 +34,7 @@ def test_another_studio_exports_its_own_types(
     assert steps["homes_label"] == "Episode / Asset"
     build = other.add("build", show["id"], name="Robot", fields={"kind": "prop"})
     (version,) = other.get("export-choices", home=build["id"])["types"]
+    assert version["made_from"] == ["plate", "version"]
     assert (version["key"], version["paths"][0]["required"]) == ("version", ["step"])
 
 
@@ -38,9 +44,9 @@ def test_an_export_can_use_paths_people_made(events: Studio, project: dict[str, 
         body = {"type": "review", "name": name, "folder": "{project.folder}/SOCIAL", "file": file}
         saved = events.client.put("/api/v2/paths", json=body, headers=events.headers)
         assert saved.status_code == 204, saved.text
-    (review,) = events.get("export-choices", home=project["id"])["types"]
-    found = [(p["name"], p["required"]) for p in review["paths"]]
-    assert found == [(None, []), ("Social", ["day"])], "one that needs a source isn't offered"
+    *_, review = events.get("export-choices", home=project["id"])["types"]
+    found = [(p["name"], p["required"], p["needs_source"]) for p in review["paths"]]
+    assert found == [(None, [], False), ("Social", ["day"], False), ("Cut", [], True)]
 
 
 def test_browsing_offers_every_type_to_a_viewer(events: Studio, project: dict[str, Any]) -> None:
@@ -64,3 +70,49 @@ def test_a_preview_holds_nothing(events: Studio, project: dict[str, Any]) -> Non
     assert events.post("reserve-preview", ask).json()["paths"][0].endswith("_v02.mov")
     blank = events.post("reserve-preview", {**ask, "fields": {"day": "1"}})
     assert blank.status_code == 422
+
+
+PROXIES = EVENTS.replace(
+    "  edit:\n    label: Edit",
+    "  proxy:\n    label: Proxies\n    belongs_to: [project]\n    made_from: [ocf]\n"
+    "  edit:\n    label: Edit",
+).replace(
+    "  review:\n    location",
+    "  proxy:\n    location: video_server\n"
+    '    folder: "PROXIES/{parent.folder}/{source.day}/{source.roll}"\n'
+    "  review:\n    location",
+)
+
+
+def test_a_proxy_goes_where_its_clip_says(events: Studio, project: dict[str, Any]) -> None:
+    load(PROXIES)
+    fresh = events.add(
+        "project", project["belongs_to"], name="Camp", fields={"category": "01_EVENTS"}
+    )
+    offered = events.get("export-choices", home=fresh["id"])["types"]
+    proxy = next(t for t in offered if t["key"] == "proxy")
+    assert (proxy["made_from"], proxy["paths"][0]["needs_source"]) == (["ocf"], True)
+    assert {"token": "source.roll", "label": "Source roll"} in proxy["variables"]
+    made = clip(fresh["id"], f"{fresh['folder']}/A.braw")
+    events.post("assets", made)
+    alone = events.reserve("proxy", fresh["id"], "A", "A.mov")
+    assert "needs a value for 'source.day'" in alone.json()["error"]["message"]
+    linked = events.reserve("proxy", fresh["id"], "A", "A.mov", made_from=[made["id"]]).json()
+    assert linked["files"][0]["path"] == f"PROXIES/{fresh['folder']}/01/A002/A.mov"
+
+
+def test_a_file_can_keep_its_name(events: Studio, project: dict[str, Any]) -> None:
+    def ask() -> Any:
+        return events.reserve("review", project["id"], "Cut", "My cut.mov", keep_names=True)
+
+    first = ask().json()
+    assert first["files"][0]["path"] == f"{project['folder']}/REVIEW/My cut.mov"
+    assert first["number"] is None
+    assert ask().json()["error"]["code"] == "path_taken"
+
+
+def test_a_new_path_shows_its_file_name(events: Studio, project: dict[str, Any]) -> None:
+    ask = {"type": "review", "belongs_to": project["id"], "name": "Cut"}
+    ask |= {"folder": "{project.folder}/SOCIAL", "file": "{name}_v{version:02}"}
+    shown = events.post("path-preview", ask).json()
+    assert (shown["folder"], shown["file"]) == (f"{project['folder']}/SOCIAL", "Cut_v{version}")

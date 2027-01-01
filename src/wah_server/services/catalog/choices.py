@@ -16,9 +16,10 @@ from wah_server.schemas.catalog import (
 )
 from wah_server.services.catalog.copy_paths import (
     Usable,
+    export_variables,
+    has_folder,
     is_plain,
     named_after,
-    names_file,
     path_choices,
     variables,
 )
@@ -34,8 +35,8 @@ def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
 
 
 def export_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
-    """For a tool that makes new files: types whose files the schema names."""
-    return _choices(db, actor, home_id, names_file)
+    """For a tool that makes new files: every type that has a folder."""
+    return _choices(db, actor, home_id, has_folder)
 
 
 def browse_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
@@ -83,12 +84,14 @@ def _locations(
 def _type(
     db: Session, schema: Schema, key: str, home: CatalogAsset, usable: Usable | None
 ) -> TypeChoice:
+    offer = export_variables if usable is has_folder else variables
     return TypeChoice(
         key=key,
         label=schema.types[key].label,
         fields=_fields(db, schema, key, home),
+        made_from=schema.types[key].made_from,
         paths=path_choices(db, schema, key, usable) if usable else [],
-        variables=variables(schema, key, home) if usable else [],
+        variables=offer(schema, key, home) if usable else [],
     )
 
 

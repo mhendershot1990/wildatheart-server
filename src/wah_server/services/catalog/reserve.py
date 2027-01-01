@@ -13,7 +13,7 @@ from wah_server.services.catalog.assets import NewAsset, create_asset, find_sent
 from wah_server.services.catalog.drafts import check_draft, check_required, refused
 from wah_server.services.catalog.files import LIVE
 from wah_server.services.catalog.patterns import compare_key
-from wah_server.services.catalog.places import counter_of, file_paths, mounted, path_rule
+from wah_server.services.catalog.places import counter_of, file_paths, file_rule, mounted
 from wah_server.services.catalog.roles import require_create
 from wah_server.services.catalog.schema_store import current_schema, layout_for
 from wah_server.services.catalog.unique import count_key, next_number
@@ -56,9 +56,9 @@ def _next_free(db: Session, message: ReserveIn) -> tuple[NewAsset, list[str]]:
     _, schema = layout_for(db, subject.home)
     check_required(schema.types[message.type], subject)
     held = CatalogAssetStatus.RESERVED
-    counter = counter_of(schema, path_rule(db, schema, message.type, subject))
+    counter = counter_of(schema, file_rule(db, schema, message, subject))
     if counter is None:
-        place, paths = file_paths(db, schema, message.type, subject, message.file_names)
+        place, paths = file_paths(db, schema, message, subject)
         owner = _owner(db, place.location, paths)
         if owner is not None:
             raise AppError(409, "path_taken", f"'{owner.name}' already has a file there.")
@@ -67,7 +67,7 @@ def _next_free(db: Session, message: ReserveIn) -> tuple[NewAsset, list[str]]:
     number = next_number(db, key, schema.counters[counter].start)
     while True:
         counted = replace(subject, numbers={counter: number})
-        place, paths = file_paths(db, schema, message.type, counted, message.file_names)
+        place, paths = file_paths(db, schema, message, counted)
         if _owner(db, place.location, paths) is None:
             return NewAsset(message, message.id, counted, place, held, key, number), paths
         number += 1
