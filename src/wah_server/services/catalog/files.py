@@ -132,7 +132,7 @@ def _record_file(db: Session, asset: CatalogAsset, file: FileIn, *, released: bo
         row.status = CatalogFileStatus.PRESENT
     elif released and was is CatalogFileStatus.DELETED:
         row.status = _status(db, file.location, key)
-    known = {"size": file.size, "checksum": file.checksum, "verified_at": file.verified_at}
+    known = file.model_dump(include={"frames", "size", "checksum", "verified_at"})
     changed = {name: value for name, value in known.items() if getattr(row, name) != value}
     for name, value in changed.items():
         setattr(row, name, value)

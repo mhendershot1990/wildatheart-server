@@ -6,7 +6,7 @@ Built beside today's `assets` until the switch-over (dev-docs/18), hence the `ca
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import JSON, BigInteger, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
@@ -103,6 +103,8 @@ class CatalogFile(IdMixin, TimestampMixin, Base):
     location: Mapped[str] = mapped_column(String(32))
     path: Mapped[str] = mapped_column(String(1024))
     path_key: Mapped[str] = mapped_column(String(1024))  # how the drives compare paths
+    # An image sequence is one file: # in the path for each digit, and its frames here.
+    frames: Mapped[str | None] = mapped_column(Text)
     size: Mapped[int | None] = mapped_column(BigInteger)  # None until it is written
     checksum: Mapped[str | None] = mapped_column(String(128))
     verified_at: Mapped[datetime | None]
