@@ -1,6 +1,5 @@
-"""The paths a tool can offer for a type, and what a new one can be made of."""
+"""The paths a type can use, and what a new one can be made of."""
 
-from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -21,19 +20,12 @@ from wah_server.services.catalog.schema_file import PathRule, Schema
 from wah_server.services.catalog.schema_store import current_schema
 from wah_server.services.common import get_by_uuid
 
-Usable = Callable[[Schema, PathRule], bool]  # whether a tool can use a path
-
 
 def is_plain(schema: Schema, rule: PathRule) -> bool:
-    """Whether the folder is known before the files are: no new name, number or source."""
+    """Whether files keep their names, in a folder that needs no new name, number or source."""
     unknown = {"name", "source", *schema.counters}
     used = {token.partition(".")[0] for token in tokens(rule.folder or "")}
-    return bool(rule.folder) and not rule.file and rule.location != "source" and not used & unknown
-
-
-def has_folder(_: Schema, rule: PathRule) -> bool:
-    """Whether a new file can get this path: it has a folder that isn't just its source's."""
-    return bool(rule.folder) and rule.location != "source"
+    return not rule.file and not used & unknown
 
 
 def named_after(schema: Schema, key: str) -> str | None:
@@ -43,57 +35,55 @@ def named_after(schema: Schema, key: str) -> str | None:
     return next((name for name in fields if ends & {f"{{{name}}}", f"{{{name}?}}"}), None)
 
 
-def path_choices(db: Session, schema: Schema, key: str, usable: Usable) -> list[PathChoice]:
-    """The standard path first, then the ones people made."""
+def path_choices(db: Session, schema: Schema, key: str) -> list[PathChoice]:
+    """The standard path first, then the ones people made. None without a folder of its own."""
+    if not can_have_presets(schema, key):
+        return []
     standard = schema.paths[key][-1]
     required = schema.types[key].required
     found = [_choice(schema, key, None, standard, required)]
+    found[0].plain = all(is_plain(schema, rule) for rule in schema.paths[key])
     for name, preset in presets_for(db, key).items():
-        rule = preset.applied_to(standard)
-        if usable(schema, rule):
-            pattern = f"{preset.folder}/{preset.file or ''}"
-            needed = [token.partition(".")[0] for token in needed_tokens(pattern)]
-            found.append(_choice(schema, key, name, rule, [*required, *needed]))
+        pattern = f"{preset.folder}/{preset.file or ''}"
+        needed = [token.partition(".")[0] for token in needed_tokens(pattern)]
+        found.append(_choice(schema, key, name, preset.applied_to(standard), [*required, *needed]))
     return found
 
 
 def variables(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
-    """What a new path can be made of; nothing for a type that can only use the standard one.
-
-    Of what it sits under: its name, and what its own folder is made from.
-    """
+    """What a new path can be made of; nothing for a type that can't have one."""
     if not can_have_presets(schema, key):
         return []
-    found = [Variable(token=name, label=_label(name)) for name in _in_text(schema, key)]
+    return [*_of_the_file(schema), *_of_its_home(schema, key, home), *_of_its_source(schema, key)]
+
+
+def _of_the_file(schema: Schema) -> list[Variable]:
+    """Its new name, and the next number."""
+    found = ["name", *(f"{counter}:02" for counter in schema.counters)]
+    return [Variable(token=t, label=_label(t.partition(":")[0]), plain=False) for t in found]
+
+
+def _of_its_home(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
+    """Its own fields, and of what it sits under: the name, and what that folder is made from."""
+    found = [Variable(token=n, label=_label(n), plain=True) for n in _in_text(schema, key)]
     for asset in homes_of(home):
         head = home_token(schema, key) if asset is home else asset.type
         in_path = _in_own_path(schema, asset.type)
         names = [*(["folder"] if asset is home else []), "name", *in_path]
         label = schema.types[asset.type].label
         found += [
-            Variable(token=f"{head}.{name}", label=f"{label} {_label(name).lower()}")
+            Variable(token=f"{head}.{name}", label=f"{label} {_label(name).lower()}", plain=True)
             for name in names
         ]
     return found
 
 
-def export_variables(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
-    """For a new file also its name, the next number, and what it is made from."""
-    found = variables(schema, key, home)
-    if not found:
-        return []
+def _of_its_source(schema: Schema, key: str) -> list[Variable]:
     sources = schema.types[key].made_from
-    of_source = _in_text(schema, sources[0]) if len(sources) == 1 else []
+    names = _in_text(schema, sources[0]) if len(sources) == 1 else []
     return [
-        *(
-            Variable(token=token, label=_label(token.partition(":")[0]))
-            for token in ["name", *(f"{counter}:02" for counter in schema.counters)]
-        ),
-        *found,
-        *(
-            Variable(token=f"source.{name}", label=f"Source {_label(name).lower()}")
-            for name in of_source
-        ),
+        Variable(token=f"source.{name}", label=f"Source {_label(name).lower()}", plain=False)
+        for name in names
     ]
 
 
@@ -146,6 +136,7 @@ def _choice(
         needs_source=any(
             token.startswith("source.") for token in needed_tokens(f"{folder}/{rule.file or ''}")
         ),
+        plain=is_plain(schema, rule),
     )
 
 

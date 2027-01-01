@@ -85,16 +85,19 @@ class PathChoice(Strict):
     shared: bool  # more than one folder of files can go here, so each keeps its own inside it
     file: str | None  # the pattern of the file name; None when files keep their own
     needs_source: bool  # only for a file that is made from one other, such as a proxy
+    plain: bool  # files keep their names, and the folder is known before there are any
 
 
 class Variable(Strict):
     token: str
     label: str
+    plain: bool  # a path made of only these is plain
 
 
 class LocationChoice(Strict):
     key: str
     label: str
+    on_this_mac: bool  # the Mac that asks has a folder for it
 
 
 class TypeChoice(Strict):
@@ -102,18 +105,22 @@ class TypeChoice(Strict):
     label: str
     fields: list[FieldChoice]
     made_from: list[str]  # the types it can come from
-    paths: list[PathChoice]
+    location: str | None  # where its files usually go; None when that varies
+    paths: list[PathChoice]  # the standard one first; empty when it has no folder of its own
     variables: list[Variable]  # for a new path; empty when it can't have one
 
 
 class Choices(Strict):
-    """What to choose next: something inside `home`, or what the files are."""
+    """What there is inside `home`: what to choose next, and everything its files can be.
+
+    The same for every tool. Each picks what it can use.
+    """
 
     homes_label: str | None  # None when there is nothing further to choose
     homes: list[HomeChoice]
     types: list[TypeChoice]
-    location: str | None  # where the files go unless someone chooses; None when that varies
-    locations: list[LocationChoice]  # that one, and the others this Mac has
+    locations: list[LocationChoice]
+    can_write: bool  # whether this person may add files
     can_edit_paths: bool
 
 

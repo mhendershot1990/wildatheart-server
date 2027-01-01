@@ -30,7 +30,7 @@ def place(on: Studio, home: str, name: str | None, **fields: str) -> Any:
 
 
 def offered(on: Studio, home: str) -> dict[str | None, Any]:
-    (ocf, _) = on.get("copy-choices", home=home)["types"]
+    ocf, *_ = on.get("choices", home=home)["types"]
     return {path["name"]: path for path in ocf["paths"]}
 
 
@@ -59,7 +59,7 @@ def test_what_each_path_needs(events: Studio, project: dict[str, Any]) -> None:
     assert paths[None]["folder"] == "{project.folder}/ORIGINALS/{day}/{session?}/{roll}"
     assert paths["Multicam"]["required"] == ["day", "camera", "roll"]
     assert [paths[name]["shared"] for name in ("Multicam", "By camera")] == [False, True]
-    assert "Named" not in paths, "a copy asks for its folder before there are names"
+    assert (paths["Multicam"]["plain"], paths["Named"]["plain"]) == (True, False)
     refused = place(events, project["id"], "Multicam", camera="")
     assert "needs a value for 'camera'" in error(refused)
 
@@ -130,9 +130,10 @@ def test_a_copy_can_go_to_another_location(events: Studio, project: dict[str, An
         url = f"/api/v1/admin/workstations/{station}/mounts/{key}"
         sent = events.client.put(url, json={"mount_path": path}, headers=events.headers)
         assert sent.status_code == 200, sent.text
-    choices = events.get("copy-choices", home=project["id"])
-    assert choices["location"] == "video_server"
-    assert [location["key"] for location in choices["locations"]] == list(mounts)
+    choices = events.get("choices", home=project["id"])
+    assert choices["types"][0]["location"] == "video_server"
+    here = [location["key"] for location in choices["locations"] if location["on_this_mac"]]
+    assert here == list(mounts)
 
     ask = {"type": "ocf", "belongs_to": project["id"], "fields": FIELDS}
     there = events.post("place", {**ask, "location": "podcast_storage"}).json()
@@ -180,9 +181,7 @@ def test_only_an_admin_changes_paths(events: Studio, project: dict[str, Any]) ->
         assert refused.status_code == 403
         assert error(refused) == "Only an admin can change the paths."
     assert place(editor, project["id"], "Flat").status_code == 200
-    can_edit = [
-        s.get("copy-choices", home=project["id"])["can_edit_paths"] for s in (events, editor)
-    ]
+    can_edit = [s.get("choices", home=project["id"])["can_edit_paths"] for s in (events, editor)]
     assert can_edit == [True, False]
 
 
@@ -197,8 +196,8 @@ def test_a_preview_shows_what_is_still_blank(events: Studio, project: dict[str, 
 
 
 def test_a_new_path_is_made_of_what_names_folders(events: Studio, project: dict[str, Any]) -> None:
-    (ocf, _) = events.get("copy-choices", home=project["id"])["types"]
-    tokens = {v["token"]: v["label"] for v in ocf["variables"]}
+    ocf, *_ = events.get("choices", home=project["id"])["types"]
+    tokens = {v["token"]: v["label"] for v in ocf["variables"] if v["plain"]}
     assert list(tokens)[:4] == ["day", "session", "camera", "roll"]
     assert tokens["project.folder"] == "Project folder"
     assert {"project.code", "project.date", "program.name"} <= set(tokens)
