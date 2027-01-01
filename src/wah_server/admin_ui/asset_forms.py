@@ -6,12 +6,9 @@ from typing import Any
 from starlette.datastructures import FormData
 
 from wah_server.admin_ui.rendering import checked, text
-from wah_server.models import CatalogAsset
 from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import tokens
-from wah_server.services.catalog.presets import Preset, can_have_presets, presets_on
 from wah_server.services.catalog.schema_file import Schema
-from wah_server.services.catalog.schema_store import types_inside
 
 TODAY = "{today}"
 
@@ -52,25 +49,6 @@ def _path_fields(schema: Schema, type_key: str) -> set[str]:
     rules = schema.paths.get(type_key, [])
     used = {token.partition(".")[0] for rule in rules for token in tokens(rule.folder or "")}
     return used.union(*(rule.when for rule in rules))
-
-
-def path_types(schema: Schema, asset: CatalogAsset) -> dict[str, str]:
-    """The types in this asset that can have paths of their own, with their labels."""
-    inside = types_inside(schema, asset.type)
-    return {
-        key: rule.label
-        for key, rule in schema.types.items()
-        if key in inside and can_have_presets(schema, key)
-    }
-
-
-def saved_paths(schema: Schema, asset: CatalogAsset) -> list[tuple[str, str, Preset]]:
-    """Every path saved on this asset: its type, that type's label, and the path."""
-    return [
-        (key, schema.types[key].label, preset)
-        for key in asset.paths or {}
-        for preset in presets_on(asset, key)
-    ]
 
 
 def read_fields(schema: Schema, type_key: str, form: FormData) -> dict[str, Any]:

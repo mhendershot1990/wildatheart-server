@@ -1,4 +1,4 @@
-"""paths people make in a program or project, and the one an asset uses
+"""the path people made that an asset uses
 
 Revision ID: 000000000014
 Revises: 000000000013
@@ -17,10 +17,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column("catalog_assets", sa.Column("paths", sa.JSON()))
     op.add_column("catalog_assets", sa.Column("path_name", sa.String(64)))
 
 
 def downgrade() -> None:
     op.drop_column("catalog_assets", "path_name")
-    op.drop_column("catalog_assets", "paths")

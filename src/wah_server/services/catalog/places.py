@@ -10,7 +10,7 @@ from wah_server.errors import AppError
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import BlankTokenError, Subject, fill, tokens
-from wah_server.services.catalog.presets import preset_rule
+from wah_server.services.catalog.presets import find_preset
 from wah_server.services.catalog.schema_file import PathRule, Schema
 from wah_server.services.storage_roots import get_active_root
 from wah_server.services.workstation_mounts import require_mount
@@ -22,13 +22,13 @@ class Place:
     folder: str | None = None
 
 
-def path_rule(schema: Schema, type_key: str, subject: Subject) -> PathRule | None:
-    """The path it asks for by name, else the first of its type whose `when` fits."""
-    if subject.path_name:
-        return preset_rule(subject.home, type_key, subject.path_name)
+def path_rule(db: Session, schema: Schema, type_key: str, subject: Subject) -> PathRule | None:
+    """The first path of its type whose `when` fits, with the folders of a preset if it has one."""
     for rule in schema.paths.get(type_key, []):
         if all(subject.known.get(key) == value for key, value in rule.when.items()):
-            return rule
+            if subject.path_name is None:
+                return rule
+            return find_preset(db, type_key, subject.path_name).applied_to(rule)
     return None
 
 
@@ -38,9 +38,9 @@ def counter_of(schema: Schema, rule: PathRule | None) -> str | None:
     return next((token for token in used if token in schema.counters), None)
 
 
-def find_place(schema: Schema, type_key: str, subject: Subject) -> Place:
+def find_place(db: Session, schema: Schema, type_key: str, subject: Subject) -> Place:
     """The asset's folder; blank for a type without a path. 422 if a value is missing."""
-    rule = path_rule(schema, type_key, subject)
+    rule = path_rule(db, schema, type_key, subject)
     if rule is None:
         return Place()
     folder = _filled(schema, type_key, rule.folder, subject) if rule.folder else None
@@ -48,13 +48,13 @@ def find_place(schema: Schema, type_key: str, subject: Subject) -> Place:
 
 
 def file_paths(
-    schema: Schema, type_key: str, subject: Subject, names: list[str]
+    db: Session, schema: Schema, type_key: str, subject: Subject, names: list[str]
 ) -> tuple[Place, list[str]]:
     """The place, and a path for each file. The schema's `file` pattern replaces a given name."""
-    place = find_place(schema, type_key, subject)
+    place = find_place(db, schema, type_key, subject)
     if place.location is None or place.folder is None:
         raise refused(f"{schema.types[type_key].label} has no folder of its own.")
-    rule = path_rule(schema, type_key, subject)
+    rule = path_rule(db, schema, type_key, subject)
     if rule is not None and rule.file:
         stem = _filled(schema, type_key, rule.file, subject)
         names = [f"{stem}{_ending(name)}" for name in names]
@@ -99,6 +99,8 @@ def _ending(name: str) -> str:
 
 
 def _location(rule: PathRule, subject: Subject) -> str | None:
+    if subject.location is not None:
+        return subject.location
     if rule.location == "parent":
         return subject.home.location if subject.home else None
     if rule.location == "source":

@@ -80,7 +80,7 @@ def _sample(db: Session, key: str, rules: list[PathRule], new: Schema) -> str:
     try:
         # Its standard path, also when it uses one that people made.
         subject = replace(Subject.of(asset), path_name=None) if asset else None
-        folder = find_place(new, key, subject).folder if subject else None
+        folder = find_place(db, new, key, subject).folder if subject else None
     except AppError:
         folder = None
     return folder or next((rule.folder for rule in rules if rule.folder), "nowhere")

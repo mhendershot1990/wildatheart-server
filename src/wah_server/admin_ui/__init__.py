@@ -11,7 +11,6 @@ from fastapi.staticfiles import StaticFiles
 
 from wah_server.admin_ui import (
     handlers,
-    pages_asset_paths,
     pages_asset_types,
     pages_assets,
     pages_audit,
@@ -25,6 +24,7 @@ from wah_server.admin_ui import (
     pages_folder_check,
     pages_keys,
     pages_path_templates,
+    pages_paths,
     pages_project_code,
     pages_project_fields,
     pages_render_presets,
@@ -52,7 +52,6 @@ router = APIRouter(include_in_schema=False)
 for module in (
     pages_auth,
     pages_dashboard,
-    pages_asset_paths,
     pages_assets,
     pages_settings,
     pages_files_to_check,
@@ -68,6 +67,7 @@ for module in (
     pages_field_groups,
     pages_field_options,
     pages_path_templates,
+    pages_paths,
     pages_workflows,
     pages_project_code,
     pages_tokens,

@@ -66,9 +66,8 @@ class CatalogAsset(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     # Its number from a counter, e.g. its version, and what that was counted within.
     count_key: Mapped[str | None] = mapped_column(String(1024))
     number: Mapped[int | None]
-    # Paths people made for what is in it: {type: {name: {folder, file}}}.
-    paths: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    path_name: Mapped[str | None] = mapped_column(String(64))  # the one it uses itself
+    # The path people made that it uses; blank for the schema's own.
+    path_name: Mapped[str | None] = mapped_column(String(64))
     # Always replaced, never changed in place (SQLAlchemy wouldn't notice).
     fields: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     details: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, default=dict)

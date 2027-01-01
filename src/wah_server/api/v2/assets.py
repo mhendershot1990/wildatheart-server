@@ -101,18 +101,18 @@ def preview_path(body: PathPreviewIn, _: Writer) -> PathPreviewOut:
         return copy_paths.preview_path(db, body)
 
 
-@router.put("/assets/{asset_id}/paths", status_code=204)
-def save_path(asset_id: UUID, body: PresetIn, writer: Writer) -> None:
-    """Save a path for a type of thing in this asset, for everyone."""
+@router.put("/paths", status_code=204)
+def save_path(body: PresetIn, writer: Writer) -> None:
+    """Save a path for a type of thing, for everyone to use."""
     with transaction(write=True) as db:
-        presets.save_preset(db, writer.actor, str(asset_id), body)
+        presets.save_preset(db, writer.actor, body)
 
 
-@router.delete("/assets/{asset_id}/paths", status_code=204)
-def remove_path(asset_id: UUID, type: str, name: str, writer: Writer) -> None:
+@router.delete("/paths", status_code=204)
+def remove_path(type: str, name: str, writer: Writer) -> None:
     """Files already written there stay where they are."""
     with transaction(write=True) as db:
-        presets.remove_preset(db, writer.actor, str(asset_id), type, name)
+        presets.remove_preset(db, writer.actor, type, name)
 
 
 @router.post("/place", response_model=PlaceOut)

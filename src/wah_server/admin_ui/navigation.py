@@ -8,6 +8,7 @@ SETTINGS = {
     "Files": {
         "/admin/files-to-check": "Files to check",
         "/admin/storage-roots": "Locations",
+        "/admin/paths": "Paths",
         "/admin/schema": "Schema",
     },
     "People & Macs": {

@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "_forms.html" import add_form %}
 {% from "_assets.html" import inputs, lists %}
-{% from "_paths.html" import saved_paths %}
 {% block title %}{{ asset.name }}{% endblock %}
 {% block content %}
 <p>{% if asset.home and not is_main %}<a href="/admin/assets/{{ asset.home.uuid }}">← {{ asset.home.name }}</a>{% else %}<a href="/admin/assets">← {{ main_title() }}</a>{% endif %}</p>
@@ -18,7 +17,6 @@
   {% endfor %}
 </dl>
 {{ lists(groups, asset, retry, csrf_token) }}
-{% if not is_removed %}{{ saved_paths(asset, paths, path_types, path_retry, csrf_token) }}{% endif %}
 
 {% if asset.files %}
 <h2>Files</h2>

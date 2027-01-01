@@ -9,13 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from wah_server.admin_ui.asset_forms import (
-    FormField,
-    form_fields,
-    path_types,
-    read_fields,
-    saved_paths,
-)
+from wah_server.admin_ui.asset_forms import FormField, form_fields, read_fields
 from wah_server.admin_ui.main_list import SHOWN, main_list
 from wah_server.admin_ui.navigation import main_types
 from wah_server.admin_ui.rendering import build, checked, record_version, render, text
@@ -106,10 +100,8 @@ def asset_page(
             "is_main": asset.type in main_types(schema),
             "home_label": schema.types[asset.home.type].label if asset.home else "",
             "is_old_layout": has_old_layout(db, asset),
-            "path_names": [preset.name for preset in presets_for(asset.home, asset.type)],
+            "path_names": list(presets_for(db, asset.type)),
             "path_name": asset.path_name,
-            "paths": saved_paths(schema, asset),
-            "path_types": path_types(schema, asset),
             "groups": list(_groups(db, schema, asset, BrowseQuery())),
             "is_removed": asset.status is CatalogAssetStatus.DELETED,
             **context,

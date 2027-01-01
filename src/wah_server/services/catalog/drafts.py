@@ -35,8 +35,15 @@ def check_draft(db: Session, schema: Schema, draft: AssetDraft) -> Subject:
         fields=_check_fields(schema, rule, draft.fields),
         used_in=_related(db, draft.used_in, rule.used_in, rule),
         path_name=draft.path_name,
+        location=_checked_location(schema, draft.location),
     )
     return _with_defaults(rule, subject)
+
+
+def _checked_location(schema: Schema, key: str | None) -> str | None:
+    if key is not None and not (key in schema.locations and schema.locations[key].has_files):
+        raise refused(f"Files can't go to '{key}'.")
+    return key
 
 
 def check_required(rule: TypeRule, subject: Subject) -> None:

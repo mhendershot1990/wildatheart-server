@@ -32,6 +32,7 @@ class Subject:
     used_in: list[CatalogAsset] = field(default_factory=list)
     numbers: dict[str, int] = field(default_factory=dict)  # from counters, e.g. its version
     path_name: str | None = None  # a path people made, instead of the schema's
+    location: str | None = None  # where someone wants it, instead of where the schema says
 
     @classmethod
     def of(cls, asset: CatalogAsset) -> Subject:

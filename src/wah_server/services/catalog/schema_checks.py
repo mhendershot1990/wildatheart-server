@@ -19,6 +19,8 @@ def problems(schema: Schema) -> list[str]:
             continue
         for rule in rules:
             found += [f"{key} path: {p}" for p in path_problems(schema, key, rule)]
+            if rule.folder and not _starts_at_home(schema, key, rule):
+                found.append(f"{key} path: the folder must be inside what it belongs to")
     return found
 
 
@@ -72,8 +74,6 @@ def path_problems(schema: Schema, key: str, rule: PathRule) -> Iterator[str]:
     for pattern in (rule.folder, rule.file):
         yield from _token_problems(schema, key, pattern or "")
     yield from _counter_problems(schema, key, rule)
-    if rule.folder and not _starts_at_home(schema, key, rule):
-        yield "the folder must be inside what it belongs to"
 
 
 def _counter_problems(schema: Schema, key: str, rule: PathRule) -> Iterator[str]:
