@@ -69,8 +69,10 @@ def test_what_is_in_use_stays(
     if "nas:" not in new:
         text = EVENTS.replace(old, new)
     if "[code, date]" in new:
-        text = text.replace("{category}/", "").replace(
-            "    - when: {category: 02_PODCASTS}\n      location", "    - location"
+        text = (
+            text.replace("    required: [category]\n", "")
+            .replace("{category}/", "")
+            .replace("    - when: {category: 02_PODCASTS}\n      location", "    - location")
         )
     assert message in refusal(text)
 

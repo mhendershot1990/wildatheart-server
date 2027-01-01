@@ -16,7 +16,7 @@ from wah_server.models import (
 )
 from wah_server.schemas.catalog import AssetDraft, AssetEdit
 from wah_server.services import audit
-from wah_server.services.catalog.drafts import check_draft
+from wah_server.services.catalog.drafts import check_draft, check_required
 from wah_server.services.catalog.files import drop_file
 from wah_server.services.catalog.links import set_links
 from wah_server.services.catalog.patterns import Subject
@@ -37,6 +37,7 @@ def edit_asset(
     asset = _open(db, uuid, expected_version)
     _, schema = layout_for(db, asset)
     subject = check_draft(db, schema, _edited(asset, edit))
+    check_required(schema.types[asset.type], subject)
     before = audit.snapshot(asset, AUDITED)
     settled = _has_files(asset, but=CatalogFileStatus.DELETED) or _has_children(db, asset)
     if settled:

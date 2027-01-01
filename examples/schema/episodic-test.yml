@@ -23,27 +23,32 @@ roles:
 # What exists, and how it relates.
 #   belongs_to: its one home. made_from: what it came from, any number.
 #   used_in: other places that use it, any number.
+#   required: fields a person must fill in before anything is copied or added.
 types:
   show:
     label: Show
     keeps_layout: true                     # its folders stay as they are when this file changes
     fields: [code]
+    required: [code]
     create: admin
     unique: [code]
   episode:
     label: Episode
     belongs_to: [show]
     fields: [code]
+    required: [code]
   shot:
     label: Shot
     belongs_to: [episode]
     fields: [code]
+    required: [code]
     create: coordinator
     unique: [parent, code]
   build:
     label: Asset                           # the studio's word; the code's name for it is build
     belongs_to: [show]
     fields: [kind]
+    required: [kind]
   plate:
     label: Plate
     belongs_to: [shot]
@@ -52,6 +57,7 @@ types:
     belongs_to: [shot, build]
     made_from: [plate, version]
     fields: [step, approved]
+    required: [step]
   delivery:
     label: Delivery
     belongs_to: [episode]

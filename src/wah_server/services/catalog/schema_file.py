@@ -40,6 +40,7 @@ class TypeRule(Part):
     made_from: list[str] = []
     used_in: list[str] = []
     fields: list[str] = []
+    required: list[str] = []  # must be filled in before anything is copied or added
     defaults: dict[str, str] = {}
     create: str | None = None
     unique: list[str] = []

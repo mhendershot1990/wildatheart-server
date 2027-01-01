@@ -2,10 +2,12 @@
 
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
-from tests.catalog_helpers import Studio, studio
-from tests.test_catalog_assets import clip
+from tests.catalog_helpers import EVENTS, Studio, load, studio
+from tests.test_catalog_assets import ROLL, clip
+from wah_server.errors import AppError
 
 
 def test_it_offers_one_step_at_a_time(events: Studio, project: dict[str, Any]) -> None:
@@ -61,3 +63,22 @@ def test_a_cards_own_files_belong_to_the_project(events: Studio, project: dict[s
     assert (saved["type"], saved["made_from"]) == ("sidecar", [])
     assert (saved["folder"], saved["files"][0]["outside_layout"]) == (folder, False)
     assert events.get("assets", type="ocf")["items"] == []
+
+
+def test_a_required_field_is_asked_for_before_copying(
+    events: Studio, project: dict[str, Any]
+) -> None:
+    load(EVENTS.replace("required: [day, roll]", "required: [day, roll, camera]"))
+    (ocf, _) = events.get("copy-choices", home=project["id"])["types"]
+    assert [f["key"] for f in ocf["fields"] if f["required"]] == ["day", "camera", "roll"]
+    ask = {"type": "ocf", "belongs_to": project["id"], "fields": ROLL}
+    refused = events.post("place", ask)
+    assert "needs a value for 'camera'" in refused.json()["error"]["message"]
+
+    already_there = clip(project["id"], f"{project['folder']}/A.braw")
+    assert events.post("assets", already_there).status_code == 201
+
+
+def test_a_field_the_folder_needs_must_be_required() -> None:
+    with pytest.raises(AppError, match="its folder needs 'roll'"):
+        load(EVENTS.replace("required: [day, roll]", "required: [day]"))

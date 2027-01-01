@@ -20,7 +20,8 @@ class FormField:
     kind: str  # text, choice, date or yes_no
     choices: list[str]
     default: str  # the pattern used when it is left blank
-    is_main: bool  # needed for its folder, so asked for first
+    required: bool
+    is_main: bool  # required or used in its folder, so asked for first
     value: Any = None
 
 
@@ -35,7 +36,8 @@ def form_fields(schema: Schema, type_key: str, values: dict[str, Any]) -> list[F
             kind=schema.fields[key].kind,
             choices=schema.fields[key].choices,
             default=rule.defaults.get(key, ""),
-            is_main=key in in_path and rule.defaults.get(key) in {None, TODAY},
+            required=key in rule.required and key not in rule.defaults,
+            is_main=key in {*rule.required, *in_path} and rule.defaults.get(key) in {None, TODAY},
             value=values.get(key),
         )
         for key in rule.fields

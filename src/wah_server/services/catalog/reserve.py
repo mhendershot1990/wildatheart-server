@@ -10,7 +10,7 @@ from wah_server.errors import AppError
 from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogFile, CatalogFileStatus
 from wah_server.schemas.catalog import ReserveIn
 from wah_server.services.catalog.assets import NewAsset, create_asset, find_sent
-from wah_server.services.catalog.drafts import check_draft, refused
+from wah_server.services.catalog.drafts import check_draft, check_required, refused
 from wah_server.services.catalog.files import LIVE
 from wah_server.services.catalog.patterns import Subject, compare_key
 from wah_server.services.catalog.places import counter_of, file_paths, mounted, path_rule
@@ -28,6 +28,7 @@ def reserve(db: Session, actor: Actor, message: ReserveIn) -> CatalogAsset:
         return known
     subject = check_draft(db, current_schema(db), message)
     _, schema = layout_for(db, subject.home)
+    check_required(schema.types[message.type], subject)
     new, paths = _next_free(db, schema, message, subject)
     mounted(db, actor, new.place.location or "")
     asset = create_asset(db, actor, new)
