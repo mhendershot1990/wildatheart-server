@@ -43,6 +43,7 @@ def _file_out(file: CatalogFile, mounts: dict[str, str]) -> FileOut:
         location=file.location,
         path=file.path,
         absolute_path=f"{mount.rstrip('/')}/{file.path}" if mount else None,
+        frames=file.frames,
         size=file.size,
         checksum=file.checksum,
         verified_at=file.verified_at,

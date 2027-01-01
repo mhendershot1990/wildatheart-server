@@ -1,6 +1,7 @@
 """Jinja2 templates, and turning submitted form fields into the API's request models."""
 
 from datetime import UTC, date, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from wah_server.admin_ui.session import UiUser
 from wah_server.errors import AppError
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")  # autoescapes
+GAPS_SHOWN = 5
 
 
 def format_when(value: datetime | None) -> str:
@@ -27,7 +29,19 @@ def format_day(value: date) -> str:
     return f"{value:%b} {value.day}, {value.year}"
 
 
+def format_frames(frames: str) -> str:
+    """`1-99,101` becomes "100 frames, 1 to 101, missing 100"."""
+    spans = [[int(number) for number in span.split("-")] for span in frames.split(",")]
+    count = sum(span[-1] - span[0] + 1 for span in spans)
+    gaps = [(a[-1] + 1, b[0] - 1) for a, b in pairwise(spans)]
+    missing = ", ".join(f"{a} to {b}" if a < b else str(a) for a, b in gaps[:GAPS_SHOWN])
+    more = " and more" if len(gaps) > GAPS_SHOWN else ""
+    line = f"{count:,} frames, {spans[0][0]} to {spans[-1][-1]}"
+    return f"{line}, missing {missing}{more}" if gaps else line
+
+
 TEMPLATES.env.filters["when"] = format_when
+TEMPLATES.env.filters["frames"] = format_frames
 TEMPLATES.env.filters["day"] = format_day
 TEMPLATES.env.globals["main_title"] = main_title
 

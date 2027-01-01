@@ -20,12 +20,13 @@
 {% if asset.files %}
 <h2>Files</h2>
 <table>
-  <thead><tr><th>Location</th><th>Path</th><th>Status</th><th>Verified</th></tr></thead>
+  <thead><tr><th>Location</th><th>Path</th><th>Size</th><th>Status</th><th>Verified</th></tr></thead>
   <tbody>
   {% for f in asset.files %}
     <tr>
       <td>{{ f.location }}</td>
-      <td><code class="small">{{ f.path }}</code></td>
+      <td><code class="small">{{ f.path }}</code>{% if f.frames %}<br><span class="hint">{{ f.frames | frames }}</span>{% endif %}</td>
+      <td class="num">{{ f.size | filesizeformat if f.size is not none else "—" }}</td>
       <td>{{ f.status.value }}{% if f.outside_layout %}, outside the layout{% endif %}</td>
       <td>{{ f.verified_at | when }}</td>
     </tr>

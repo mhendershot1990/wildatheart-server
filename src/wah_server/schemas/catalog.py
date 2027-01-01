@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from wah_server.models import CatalogAssetStatus, CatalogFileStatus
 from wah_server.schemas.users import Strict
 
+FRAMES = r"^\d+(-\d+)?(,\d+(-\d+)?)*$"
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
@@ -78,10 +79,20 @@ class CopyChoices(Strict):
 
 
 class FileIn(Strict):
+    """A file, or a whole image sequence: `A001.####.dpx` with its `frames`."""
+
     location: str
     path: str = Field(min_length=1, max_length=1024)
-    size: int = Field(ge=0)
-    checksum: str | None = Field(default=None, max_length=128, description="e.g. `xxh64:9f…`")
+    frames: str | None = Field(
+        default=None, pattern=FRAMES, max_length=1_000_000, description="e.g. `1001-1100,1102`"
+    )
+    size: int = Field(ge=0, description="Of all frames together, for a sequence.")
+    checksum: str | None = Field(
+        default=None,
+        max_length=128,
+        description="e.g. `xxh64:9f…`. For a sequence `frames-sha256:…`: the SHA-256 of a line"
+        " `<file name> <xxh64>` per frame, in order.",
+    )
     verified_at: AwareDatetime | None = None
     sidecar: bool = Field(default=False, description="Describes the clip; filed as its own asset.")
 
@@ -96,6 +107,7 @@ class FileOut(Strict):
     location: str
     path: str
     absolute_path: str | None  # None when the asking Mac doesn't have this location
+    frames: str | None  # only for an image sequence
     size: int | None  # None until it is written
     checksum: str | None
     verified_at: dt.datetime | None

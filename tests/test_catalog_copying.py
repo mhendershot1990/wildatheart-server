@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from tests.catalog_helpers import EVENTS, Studio, load, studio
 from tests.test_catalog_assets import ROLL, clip
+from wah_server.admin_ui.rendering import format_frames
 from wah_server.errors import AppError
 
 
@@ -82,3 +83,27 @@ def test_a_required_field_is_asked_for_before_copying(
 def test_a_field_the_folder_needs_must_be_required() -> None:
     with pytest.raises(AppError, match="its folder needs 'roll'"):
         load(EVENTS.replace("required: [day, roll]", "required: [day]"))
+
+
+def test_an_image_sequence_is_one_file(events: Studio, project: dict[str, Any]) -> None:
+    path = f"{project['folder']}/ORIGINALS/01/S01/A002/C001.####.arx"
+    message = clip(project["id"], path)
+    message["files"][0]["frames"] = "1001-1098"
+    events.post("assets", message)
+    message["files"][0]["frames"] = "1001-1098,1100"  # the last one arrived later
+    (file,) = events.post("assets", message).json()["files"]
+    assert (file["path"], file["frames"]) == (path, "1001-1098,1100")
+    message["files"][0]["frames"] = "1001..1100"
+    assert events.post("assets", message).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("frames", "shown"),
+    [
+        ("1001-3000", "2,000 frames, 1001 to 3000"),
+        ("1-5,7,10-11", "8 frames, 1 to 11, missing 6, 8 to 9"),
+        ("1,3,5,7,9,11,13", "7 frames, 1 to 13, missing 2, 4, 6, 8, 10 and more"),
+    ],
+)
+def test_admin_says_which_frames_are_missing(frames: str, shown: str) -> None:
+    assert format_frames(frames) == shown
