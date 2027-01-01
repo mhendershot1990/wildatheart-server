@@ -129,4 +129,6 @@ def test_another_studios_versions_and_roles(client: Any, admin_headers: dict[str
     ]
     folder = "NS/E101/SH010/versions/comp"
     assert paths == [f"{folder}/v00{n}/SH010_comp_v00{n}.exr" for n in (1, 2)]
-    assert "needs a step" in artist.reserve("version", shot["id"], "SH010", "x.exr").text
+    assert (
+        "needs a value for 'step'" in artist.reserve("version", shot["id"], "SH010", "x.exr").text
+    )

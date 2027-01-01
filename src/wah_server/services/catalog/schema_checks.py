@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from wah_server.services.catalog.patterns import TOKEN, tokens
+from wah_server.services.catalog.patterns import TOKEN, needed_tokens, tokens
 from wah_server.services.catalog.schema_file import PathRule, Schema, TypeRule
 
 RELATIONS = ("belongs_to", "made_from", "used_in")
@@ -24,6 +24,7 @@ def problems(schema: Schema) -> list[str]:
 
 def _type_problems(schema: Schema, key: str, rule: TypeRule) -> Iterator[str]:
     yield from _relation_problems(schema, rule)
+    yield from _required_problems(schema, key, rule)
     for name in rule.fields:
         if name not in schema.fields:
             yield f"'{name}' isn't in fields"
@@ -34,6 +35,24 @@ def _type_problems(schema: Schema, key: str, rule: TypeRule) -> Iterator[str]:
             yield f"it has no '{name}'"
     for pattern in rule.defaults.values():
         yield from _token_problems(schema, key, pattern)
+
+
+def _required_problems(schema: Schema, key: str, rule: TypeRule) -> Iterator[str]:
+    for name in rule.required:
+        if name not in rule.fields:
+            yield f"required names '{name}', which isn't one of its fields"
+        elif name in schema.fields and schema.fields[name].kind == "yes_no":
+            yield f"'{name}' is yes or no, so it can't be required"
+    for name in rule.fields:
+        if name in rule.required or name in rule.defaults:
+            continue
+        paths = schema.paths.get(key, [])
+        if paths and all(name in _needed(path) for path in paths):
+            yield f"its folder needs '{name}', so list it under required"
+
+
+def _needed(path: PathRule) -> set[str]:
+    return {token.partition(".")[0] for token in needed_tokens(path.folder or "")}
 
 
 def _relation_problems(schema: Schema, rule: TypeRule) -> Iterator[str]:

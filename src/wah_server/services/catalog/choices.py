@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.models import CatalogAsset, CatalogAssetStatus
 from wah_server.schemas.catalog import CopyChoices, FieldChoice, HomeChoice, TypeChoice
-from wah_server.services.catalog.patterns import needed_tokens, tokens
+from wah_server.services.catalog.patterns import tokens
 from wah_server.services.catalog.schema_file import PathRule, Schema
 from wah_server.services.catalog.schema_store import layout_for
 from wah_server.services.common import get_by_uuid
@@ -88,16 +88,12 @@ def _fields(db: Session, schema: Schema, key: str, home: CatalogAsset) -> list[F
             label=name.replace("_", " ").capitalize(),
             kind=schema.fields[name].kind,
             choices=schema.fields[name].choices,
-            required=name not in rule.defaults and all(_needs(path, name) for path in paths),
+            required=name in rule.required and name not in rule.defaults,
             names_folder=any(_names_folder(path, name) for path in paths),
             known=_known(db, home, name) if schema.fields[name].kind == "text" else [],
         )
         for name in rule.fields
     ]
-
-
-def _needs(path: PathRule, name: str) -> bool:
-    return name in {token.partition(".")[0] for token in needed_tokens(path.folder or "")}
 
 
 def _names_folder(path: PathRule, name: str) -> bool:

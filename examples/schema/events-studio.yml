@@ -20,11 +20,13 @@ roles:
   editor: {can: [read, write, confirm_moves]}
 
 # belongs_to: its one home. made_from: what it came from, any number.
+# required: fields a person must fill in before anything is copied or added.
 # keeps_layout: what is in it keeps the paths it started with when this file changes.
 types:
   program:
     label: Program
     fields: [code]
+    required: [code]
     create: admin
     unique: [code]
   project:
@@ -32,6 +34,7 @@ types:
     belongs_to: [program]
     keeps_layout: true
     fields: [code, category, date]
+    required: [category]
     defaults: {code: "{parent.code}_{name}", date: "{today}"}
     create: editor
     unique: [code]
@@ -41,6 +44,7 @@ types:
     label: Original camera files
     belongs_to: [project]
     fields: [day, session, camera, roll]
+    required: [day, roll]
   sidecar:
     label: Sidecars
     belongs_to: [project]

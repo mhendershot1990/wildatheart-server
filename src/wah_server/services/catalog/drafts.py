@@ -38,6 +38,13 @@ def check_draft(db: Session, schema: Schema, draft: AssetDraft) -> Subject:
     return _with_defaults(rule, subject)
 
 
+def check_required(rule: TypeRule, subject: Subject) -> None:
+    """422 naming the required fields that are blank. Not for files that already exist."""
+    missing = [key for key in rule.required if subject.fields.get(key) is None]
+    if missing:
+        raise refused(f"{rule.label} needs a value for {', '.join(map(repr, missing))}.")
+
+
 def _related(
     db: Session, ids: list[UUID], allowed: list[str], rule: TypeRule
 ) -> list[CatalogAsset]:

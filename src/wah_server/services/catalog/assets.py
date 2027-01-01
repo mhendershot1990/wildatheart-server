@@ -12,7 +12,7 @@ from wah_server.errors import AppError
 from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogLinkKind
 from wah_server.schemas.catalog import AssetDraft, AssetIn, PlaceOut
 from wah_server.services import audit
-from wah_server.services.catalog.drafts import check_draft, refused
+from wah_server.services.catalog.drafts import check_draft, check_required, refused
 from wah_server.services.catalog.files import record_files
 from wah_server.services.catalog.links import set_links
 from wah_server.services.catalog.patterns import Subject
@@ -48,6 +48,7 @@ def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
     subject = check_draft(db, current_schema(db), draft)
     _, schema = layout_for(db, subject.home)
     require_create(db, actor, schema.types[draft.type])
+    check_required(schema.types[draft.type], subject)
     place = find_place(schema, draft.type, subject)
     if place.location is None or place.folder is None:
         raise refused(f"{schema.types[draft.type].label} has no folder of its own.")
@@ -65,7 +66,10 @@ def save_asset(
     """
     asset = find_sent(db, message.id, message.type)
     if asset is None:
-        subject = check_draft(db, current_schema(db), message)
+        schema = current_schema(db)
+        subject = check_draft(db, schema, message)
+        if not message.files:
+            check_required(schema.types[message.type], subject)
         place = place or place_for(db, message, subject)
         asset = create_asset(db, actor, NewAsset(message, message.id, subject, place))
         asset.details = message.metadata

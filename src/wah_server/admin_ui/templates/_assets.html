@@ -8,12 +8,12 @@
   {% else %}
   <label>{{ f.label }}
     {% if f.kind == "choice" %}
-    <select name="field-{{ f.key }}">
+    <select name="field-{{ f.key }}"{% if f.required %} required{% endif %}>
       <option value="">—</option>
       {% for c in f.choices %}<option value="{{ c }}"{% if f.value == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
     </select>
     {% else %}
-    <input name="field-{{ f.key }}" type="{{ 'date' if f.kind == 'date' else 'text' }}" value="{{ f.value or '' }}">
+    <input name="field-{{ f.key }}" type="{{ 'date' if f.kind == 'date' else 'text' }}" value="{{ f.value or '' }}"{% if f.required %} required{% endif %}>
     {% endif %}
     {% if f.default == "{today}" %}<span class="hint">Left blank, it becomes today</span>{% elif f.default %}<span class="hint">Left blank, it becomes <code>{{ f.default }}</code></span>{% endif %}
   </label>

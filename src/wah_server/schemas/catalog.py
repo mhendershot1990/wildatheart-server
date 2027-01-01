@@ -58,7 +58,7 @@ class FieldChoice(Strict):
     label: str
     kind: Literal["text", "choice", "date", "yes_no"]
     choices: list[str]
-    required: bool  # the folder can't be worked out without it
+    required: bool  # the person has to fill it in
     names_folder: bool  # the files' own folder is named after it
     known: list[str]  # what is already used in the same home
 
