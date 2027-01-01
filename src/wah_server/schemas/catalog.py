@@ -36,6 +36,12 @@ class ReserveIn(AssetDraft):
     )
 
 
+class ReservePreview(Strict):
+    """What `/reserve` would give right now. Nothing is held."""
+
+    paths: list[str]  # on the Mac that asks
+
+
 class AssetEdit(Strict):
     """A correction. What is left out stays the same; a field or path set to null is cleared."""
 
@@ -94,7 +100,7 @@ class TypeChoice(Strict):
     variables: list[Variable]  # for a new path; empty when it can't have one
 
 
-class CopyChoices(Strict):
+class Choices(Strict):
     """What to choose next: something inside `home`, or what the files are."""
 
     homes_label: str | None  # None when there is nothing further to choose

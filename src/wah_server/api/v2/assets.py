@@ -15,12 +15,13 @@ from wah_server.schemas.catalog import (
     AssetEdit,
     AssetIn,
     AssetOut,
-    CopyChoices,
+    Choices,
     PathPreviewIn,
     PathPreviewOut,
     PlaceOut,
     PresetIn,
     ReserveIn,
+    ReservePreview,
 )
 from wah_server.schemas.common import Page
 from wah_server.services.catalog import assets, choices, copy_paths, edit, presets, reserve
@@ -87,11 +88,25 @@ def remove_asset(asset_id: UUID, writer: Writer, version: Version) -> None:
         edit.remove_asset(db, writer.actor, str(asset_id), version)
 
 
-@router.get("/copy-choices", response_model=CopyChoices)
-def get_copy_choices(writer: Writer, home: UUID | None = None) -> CopyChoices:
+@router.get("/copy-choices", response_model=Choices)
+def get_copy_choices(writer: Writer, home: UUID | None = None) -> Choices:
     """For a copying tool: where files can go, one step at a time, and what they can be."""
     with transaction(write=False) as db:
         return choices.copy_choices(db, writer.actor, home)
+
+
+@router.get("/export-choices", response_model=Choices)
+def get_export_choices(writer: Writer, home: UUID | None = None) -> Choices:
+    """The same steps for a tool that makes new files, which the schema names."""
+    with transaction(write=False) as db:
+        return choices.export_choices(db, writer.actor, home)
+
+
+@router.get("/browse-choices", response_model=Choices)
+def get_browse_choices(reader: Reader, home: UUID | None = None) -> Choices:
+    """The same steps for finding files: every type and its fields, without paths."""
+    with transaction(write=False) as db:
+        return choices.browse_choices(db, reader.actor, home)
 
 
 @router.post("/path-preview", response_model=PathPreviewOut)
@@ -128,3 +143,10 @@ def reserve_paths(body: ReserveIn, writer: Writer) -> AssetOut:
     with transaction(write=True) as db:
         asset = reserve.reserve(db, writer.actor, body)
         return assets_out(db, writer.actor, [asset])[0]
+
+
+@router.post("/reserve-preview", response_model=ReservePreview)
+def preview_reserve(body: ReserveIn, writer: Writer) -> ReservePreview:
+    """Where those files would go. Saves and holds nothing."""
+    with transaction(write=False) as db:
+        return reserve.preview(db, writer.actor, body)

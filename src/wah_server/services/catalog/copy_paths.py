@@ -1,5 +1,6 @@
-"""The paths a copying tool can offer for a type, and what a new one can be made of."""
+"""The paths a tool can offer for a type, and what a new one can be made of."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -20,12 +21,20 @@ from wah_server.services.catalog.schema_file import PathRule, Schema
 from wah_server.services.catalog.schema_store import current_schema
 from wah_server.services.common import get_by_uuid
 
+Usable = Callable[[Schema, PathRule], bool]  # whether a tool can use a path
+
 
 def is_plain(schema: Schema, rule: PathRule) -> bool:
     """Whether the folder is known before the files are: no new name, number or source."""
     unknown = {"name", "source", *schema.counters}
     used = {token.partition(".")[0] for token in tokens(rule.folder or "")}
     return bool(rule.folder) and not rule.file and rule.location != "source" and not used & unknown
+
+
+def names_file(_: Schema, rule: PathRule) -> bool:
+    """Whether a new file can get this path: a folder, and a name, that need no source."""
+    used = {token.partition(".")[0] for token in tokens(f"{rule.folder or ''}/{rule.file or ''}")}
+    return bool(rule.folder and rule.file) and rule.location != "source" and "source" not in used
 
 
 def named_after(schema: Schema, key: str) -> str | None:
@@ -35,15 +44,16 @@ def named_after(schema: Schema, key: str) -> str | None:
     return next((name for name in fields if ends & {f"{{{name}}}", f"{{{name}?}}"}), None)
 
 
-def path_choices(db: Session, schema: Schema, key: str) -> list[PathChoice]:
+def path_choices(db: Session, schema: Schema, key: str, usable: Usable) -> list[PathChoice]:
     """The standard path first, then the ones people made."""
     standard = schema.paths[key][-1]
     required = schema.types[key].required
     found = [_choice(schema, key, None, standard, required)]
     for name, preset in presets_for(db, key).items():
         rule = preset.applied_to(standard)
-        if is_plain(schema, rule):
-            needed = [token.partition(".")[0] for token in needed_tokens(preset.folder)]
+        if usable(schema, rule):
+            pattern = f"{preset.folder}/{preset.file or ''}"
+            needed = [token.partition(".")[0] for token in needed_tokens(pattern)]
             found.append(_choice(schema, key, name, rule, [*required, *needed]))
     return found
 

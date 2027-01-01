@@ -1,4 +1,4 @@
-"""What a copying tool can offer: where files can belong, what they can be, and their fields."""
+"""What a tool can offer: where files can belong, what they can be, and their fields."""
 
 from uuid import UUID
 
@@ -8,15 +8,17 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.models import CatalogAsset, CatalogAssetStatus, Workstation
 from wah_server.schemas.catalog import (
-    CopyChoices,
+    Choices,
     FieldChoice,
     HomeChoice,
     LocationChoice,
     TypeChoice,
 )
 from wah_server.services.catalog.copy_paths import (
+    Usable,
     is_plain,
     named_after,
+    names_file,
     path_choices,
     variables,
 )
@@ -26,18 +28,33 @@ from wah_server.services.catalog.schema_store import layout_for
 from wah_server.services.common import get_by_uuid
 
 
-def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> CopyChoices:
+def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
+    """For copying: types whose files keep their names and go in a plain folder."""
+    return _choices(db, actor, home_id, is_plain)
+
+
+def export_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
+    """For a tool that makes new files: types whose files the schema names."""
+    return _choices(db, actor, home_id, names_file)
+
+
+def browse_choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
+    """For finding files that are already there: every type, without paths."""
+    return _choices(db, actor, home_id, None)
+
+
+def _choices(db: Session, actor: Actor, home_id: UUID | None, usable: Usable | None) -> Choices:
     """What can be chosen inside `home`, or at the top without one."""
     home = get_by_uuid(db, CatalogAsset, str(home_id)) if home_id else None
     _, schema = layout_for(db, home)
-    copied = _copied_types(schema)
-    inside = [key for key in _homes_of(schema, copied) if _fits_in(schema, key, home)]
-    types = [key for key in copied if home and _fits_in(schema, key, home)]
+    offered = _offered_types(schema, usable)
+    inside = [key for key in _homes_of(schema, offered) if _fits_in(schema, key, home)]
+    types = [key for key in offered if home and _fits_in(schema, key, home)]
     usual = _usual_location(schema, types, home) if home else None
-    return CopyChoices(
+    return Choices(
         homes_label=" / ".join(schema.types[key].label for key in inside) or None,
         homes=_homes(db, home, inside),
-        types=_types(db, schema, types, home) if home else [],
+        types=[_type(db, schema, key, home, usable) for key in types] if home else [],
         location=usual,
         locations=_locations(db, actor, schema, usual) if home else [],
         can_edit_paths=is_admin(db, actor),
@@ -46,7 +63,7 @@ def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> CopyChoices
 
 def _usual_location(schema: Schema, types: list[str], home: CatalogAsset) -> str | None:
     """Where the schema puts all of these, if that is one place."""
-    rules = [rule for key in types for rule in schema.paths[key]]
+    rules = [rule for key in types for rule in schema.paths.get(key, [])]
     found = {home.location if rule.location == "parent" else rule.location for rule in rules}
     return found.pop() if len(found) == 1 else None
 
@@ -63,38 +80,39 @@ def _locations(
     ]
 
 
-def _types(db: Session, schema: Schema, types: list[str], home: CatalogAsset) -> list[TypeChoice]:
-    return [
-        TypeChoice(
-            key=key,
-            label=schema.types[key].label,
-            fields=_fields(db, schema, key, home),
-            paths=path_choices(db, schema, key),
-            variables=variables(schema, key, home),
-        )
-        for key in types
-    ]
+def _type(
+    db: Session, schema: Schema, key: str, home: CatalogAsset, usable: Usable | None
+) -> TypeChoice:
+    return TypeChoice(
+        key=key,
+        label=schema.types[key].label,
+        fields=_fields(db, schema, key, home),
+        paths=path_choices(db, schema, key, usable) if usable else [],
+        variables=variables(schema, key, home) if usable else [],
+    )
 
 
-def _copied_types(schema: Schema) -> list[str]:
-    """Types whose files arrive as they are: nothing is in them, and they go in a plain folder."""
+def _offered_types(schema: Schema, usable: Usable | None) -> list[str]:
+    """Types with files of their own: nothing is in them, and the tool can use their paths."""
     homes = {home for rule in schema.types.values() for home in rule.belongs_to}
     return [
         key
         for key, rule in schema.types.items()
-        if key not in homes and not rule.follows and _is_plain(schema, key)
+        if key not in homes and not rule.follows and _has_path(schema, key, usable)
     ]
 
 
-def _is_plain(schema: Schema, key: str) -> bool:
+def _has_path(schema: Schema, key: str, usable: Usable | None) -> bool:
+    if usable is None:
+        return True
     rules = schema.paths.get(key, [])
-    return bool(rules) and all(is_plain(schema, rule) for rule in rules)
+    return bool(rules) and all(usable(schema, rule) for rule in rules)
 
 
-def _homes_of(schema: Schema, copied: list[str]) -> list[str]:
-    """Every type on the way down to something that can be copied."""
+def _homes_of(schema: Schema, offered: list[str]) -> list[str]:
+    """Every type on the way down to something that is offered."""
     found: set[str] = set()
-    todo = set(copied)
+    todo = set(offered)
     while todo:
         todo = {home for key in todo for home in schema.types[key].belongs_to} - found
         found |= todo
