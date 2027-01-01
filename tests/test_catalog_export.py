@@ -4,10 +4,12 @@ from typing import Any
 from uuid import uuid7
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from tests.catalog_helpers import EVENTS, Studio, load, studio
 from tests.conftest import login, make_user
 from tests.test_catalog_assets import clip
+from wah_server.db.engine import get_engine
 
 
 def test_every_tool_gets_the_same_answer(events: Studio, project: dict[str, Any]) -> None:
@@ -121,3 +123,23 @@ def test_a_new_path_shows_its_file_name(events: Studio, project: dict[str, Any])
     ask |= {"folder": "{project.folder}/SOCIAL", "file": "{name}_v{version:02}"}
     shown = events.post("path-preview", ask).json()
     assert (shown["folder"], shown["file"]) == (f"{project['folder']}/SOCIAL", "Cut_v{version}")
+
+
+def test_checking_a_path_uses_the_index(events: Studio, project: dict[str, Any]) -> None:
+    """Without it every file is read, and with a million of them saving fails."""
+    plans: list[str] = []
+
+    def explain(_: Any, cursor: Any, sql: str, params: Any, *__: Any) -> None:
+        if sql.startswith("SELECT") and "catalog_files.path_key" in sql.partition("WHERE")[2]:
+            rows = cursor.connection.execute(f"EXPLAIN QUERY PLAN {sql}", params)
+            plans.extend(row[3] for row in rows if "catalog_files" in row[3])
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", explain)
+    try:
+        assert events.reserve("review", project["id"], "Cut", "a.mov").status_code == 200
+        events.post("assets", clip(project["id"], f"{project['folder']}/A.braw"))
+    finally:
+        event.remove(engine, "before_cursor_execute", explain)
+    assert len(plans) >= 2
+    assert all("USING" in plan and "uq_catalog_files_live_path" in plan for plan in plans), plans
