@@ -9,7 +9,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from wah_server.admin_ui.asset_forms import FormField, form_fields, read_fields
+from wah_server.admin_ui.asset_forms import (
+    FormField,
+    form_fields,
+    path_types,
+    read_fields,
+    saved_paths,
+)
 from wah_server.admin_ui.main_list import SHOWN, main_list
 from wah_server.admin_ui.navigation import main_types
 from wah_server.admin_ui.rendering import build, checked, record_version, render, text
@@ -19,6 +25,7 @@ from wah_server.errors import AppError
 from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogLinkKind
 from wah_server.schemas.catalog import AssetEdit, AssetIn
 from wah_server.services.catalog import assets, edit
+from wah_server.services.catalog.presets import presets_for
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.schema_store import current_schema, find_schema, has_old_layout
 from wah_server.services.catalog.similar import similar
@@ -82,9 +89,10 @@ def _list_page(
     return render(request, "assets.html", me, {"groups": groups, "home": home, **context}, status)
 
 
-def _asset_page(
+def asset_page(
     request: Request, me: UiUser, uuid: str, context: dict[str, Any], status: int = 200
 ) -> HTMLResponse:
+    """One asset, with what is in it and a form to correct it."""
     with transaction(write=False) as db:
         schema = current_schema(db)
         asset = get_by_uuid(db, CatalogAsset, uuid)
@@ -98,6 +106,10 @@ def _asset_page(
             "is_main": asset.type in main_types(schema),
             "home_label": schema.types[asset.home.type].label if asset.home else "",
             "is_old_layout": has_old_layout(db, asset),
+            "path_names": [preset.name for preset in presets_for(asset.home, asset.type)],
+            "path_name": asset.path_name,
+            "paths": saved_paths(schema, asset),
+            "path_types": path_types(schema, asset),
             "groups": list(_groups(db, schema, asset, BrowseQuery())),
             "is_removed": asset.status is CatalogAssetStatus.DELETED,
             **context,
@@ -152,13 +164,13 @@ def _add_again(request: Request, post: UiPost, query: BrowseQuery, context: Any)
     if schema is None or query.type in main_types(schema):
         return _first_page(request, post.user, context, status)
     if query.home:
-        return _asset_page(request, post.user, str(query.home), context, status)
+        return asset_page(request, post.user, str(query.home), context, status)
     return _list_page(request, post.user, query, context, status)
 
 
 @router.get("/{uuid}")
 def show(request: Request, uuid: str, me: Manager) -> HTMLResponse:
-    return _asset_page(request, me, uuid, {})
+    return asset_page(request, me, uuid, {})
 
 
 @router.post("/{uuid}")
@@ -170,12 +182,16 @@ def correct(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
             asset = get_by_uuid(db, CatalogAsset, uuid)
             values = read_fields(schema, asset.type, post.form)
             context["fields"] = _refilled(form_fields(schema, asset.type, {}), values)
-            change = build(AssetEdit, {"name": context["name"], "fields": values})
+            context["path_name"] = text(post.form, "path_name") or None
+            change = build(
+                AssetEdit,
+                {"name": context["name"], "fields": values, "path_name": context["path_name"]},
+            )
             version = record_version(text(post.form, "version"))
             edit.edit_asset(db, post.user.actor, uuid, change, version)
     except AppError as error:
-        return _asset_page(request, post.user, uuid, {**context, "error": error}, error.status)
-    return _asset_page(request, post.user, uuid, {"notice": "Saved."})
+        return asset_page(request, post.user, uuid, {**context, "error": error}, error.status)
+    return asset_page(request, post.user, uuid, {"notice": "Saved."})
 
 
 @router.post("/{uuid}/remove")
@@ -186,7 +202,7 @@ def remove(request: Request, uuid: str, post: ManagerPost) -> Any:
             version = record_version(text(post.form, "version"))
             edit.remove_asset(db, post.user.actor, uuid, version)
     except AppError as error:
-        return _asset_page(
+        return asset_page(
             request, post.user, uuid, {"error": error, "is_editing": True}, error.status
         )
     return RedirectResponse(f"/admin/assets{f'/{home.uuid}' if home else ''}", status_code=303)
@@ -199,8 +215,8 @@ def new_layout(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
             version = record_version(text(post.form, "version"))
             edit.use_new_layout(db, post.user.actor, uuid, version)
     except AppError as error:
-        return _asset_page(
+        return asset_page(
             request, post.user, uuid, {"error": error, "is_editing": True}, error.status
         )
     notice = "New files now follow the new layout. Files already there stay where they are."
-    return _asset_page(request, post.user, uuid, {"notice": notice})
+    return asset_page(request, post.user, uuid, {"notice": notice})

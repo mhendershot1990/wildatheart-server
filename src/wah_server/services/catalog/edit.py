@@ -27,7 +27,7 @@ from wah_server.services.catalog.schema_store import current_schema, layout_for
 from wah_server.services.catalog.unique import check_unique, unique_key
 from wah_server.services.common import ensure_version, get_by_uuid
 
-AUDITED = ["name", "folder", "fields"]
+AUDITED = ["name", "folder", "path_name", "fields"]
 
 
 def edit_asset(
@@ -47,6 +47,7 @@ def edit_asset(
     if not settled:
         place = find_place(schema, asset.type, subject)
         asset.location, asset.folder = place.location, place.folder
+        asset.path_name = subject.path_name
     asset.name = subject.name or asset.name
     asset.fields = subject.fields
     asset.unique_key = key
@@ -108,11 +109,15 @@ def _edited(asset: CatalogAsset, edit: AssetEdit) -> AssetDraft:
         made_from=made_from if edit.made_from is None else edit.made_from,
         used_in=used_in if edit.used_in is None else edit.used_in,
         fields={**asset.fields, **edit.fields},
+        path_name=edit.path_name if "path_name" in edit.model_fields_set else asset.path_name,
     )
 
 
 def _refuse_locked(schema: Schema, asset: CatalogAsset, subject: Subject) -> None:
     """Codes are in paths, so they are fixed once files or other assets use them."""
+    if subject.path_name != asset.path_name:
+        message = f"The path of '{asset.name}' can't change: it is already in use."
+        raise AppError(409, "field_locked", message, {"field": "path_name"})
     for key in schema.types[asset.type].unique:
         if key in subject.fields and subject.fields[key] != asset.fields.get(key):
             message = f"The {key} of '{asset.name}' can't change: it is already in use."

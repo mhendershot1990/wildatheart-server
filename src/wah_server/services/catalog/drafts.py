@@ -34,6 +34,7 @@ def check_draft(db: Session, schema: Schema, draft: AssetDraft) -> Subject:
         sources=_related(db, draft.made_from, rule.made_from, rule),
         fields=_check_fields(schema, rule, draft.fields),
         used_in=_related(db, draft.used_in, rule.used_in, rule),
+        path_name=draft.path_name,
     )
     return _with_defaults(rule, subject)
 

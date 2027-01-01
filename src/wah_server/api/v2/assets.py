@@ -16,11 +16,14 @@ from wah_server.schemas.catalog import (
     AssetIn,
     AssetOut,
     CopyChoices,
+    PathPreviewIn,
+    PathPreviewOut,
     PlaceOut,
+    PresetIn,
     ReserveIn,
 )
 from wah_server.schemas.common import Page
-from wah_server.services.catalog import assets, choices, edit, reserve
+from wah_server.services.catalog import assets, choices, copy_paths, edit, presets, reserve
 from wah_server.services.catalog.sidecars import save_with_sidecars
 from wah_server.services.catalog.similar import similar
 from wah_server.services.catalog.view import assets_out
@@ -85,10 +88,31 @@ def remove_asset(asset_id: UUID, writer: Writer, version: Version) -> None:
 
 
 @router.get("/copy-choices", response_model=CopyChoices)
-def get_copy_choices(_: Writer, home: UUID | None = None) -> CopyChoices:
+def get_copy_choices(writer: Writer, home: UUID | None = None) -> CopyChoices:
     """For a copying tool: where files can go, one step at a time, and what they can be."""
     with transaction(write=False) as db:
-        return choices.copy_choices(db, home)
+        return choices.copy_choices(db, writer.actor, home)
+
+
+@router.post("/path-preview", response_model=PathPreviewOut)
+def preview_path(body: PathPreviewIn, _: Writer) -> PathPreviewOut:
+    """Where a path someone is making would put files. Saves nothing."""
+    with transaction(write=False) as db:
+        return copy_paths.preview_path(db, body)
+
+
+@router.put("/assets/{asset_id}/paths", status_code=204)
+def save_path(asset_id: UUID, body: PresetIn, writer: Writer) -> None:
+    """Save a path for a type of thing in this asset, for everyone."""
+    with transaction(write=True) as db:
+        presets.save_preset(db, writer.actor, str(asset_id), body)
+
+
+@router.delete("/assets/{asset_id}/paths", status_code=204)
+def remove_path(asset_id: UUID, type: str, name: str, writer: Writer) -> None:
+    """Files already written there stay where they are."""
+    with transaction(write=True) as db:
+        presets.remove_preset(db, writer.actor, str(asset_id), type, name)
 
 
 @router.post("/place", response_model=PlaceOut)

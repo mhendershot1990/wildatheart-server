@@ -18,7 +18,7 @@ def problems(schema: Schema) -> list[str]:
             found.append(f"paths: there is no type '{key}'")
             continue
         for rule in rules:
-            found += [f"{key} path: {p}" for p in _path_problems(schema, key, rule)]
+            found += [f"{key} path: {p}" for p in path_problems(schema, key, rule)]
     return found
 
 
@@ -62,7 +62,8 @@ def _relation_problems(schema: Schema, rule: TypeRule) -> Iterator[str]:
                 yield f"{relation} names '{other}', which isn't a type"
 
 
-def _path_problems(schema: Schema, key: str, rule: PathRule) -> Iterator[str]:
+def path_problems(schema: Schema, key: str, rule: PathRule) -> Iterator[str]:
+    """What is wrong with one path of a type."""
     if rule.location not in {*schema.locations, "parent", "source"}:
         yield f"there is no location '{rule.location}'"
     for name in rule.when:
@@ -95,8 +96,21 @@ def _token_problems(schema: Schema, key: str, pattern: str) -> Iterator[str]:
             missing = [o for o in others if o in schema.types and not _has(schema, o, rest)]
             if missing or not others:
                 yield f"{{{token}}} doesn't exist on {', '.join(missing) or 'anything'}"
+        elif rest and head in types_above(schema, key):
+            if not _has(schema, head, rest):
+                yield f"{{{token}}} doesn't exist on {head}"
         elif not _own_token(schema, key, head, rest):
             yield f"{{{token}}} isn't one of its fields"
+
+
+def types_above(schema: Schema, key: str) -> set[str]:
+    """Every type this one can sit under."""
+    found: set[str] = set()
+    todo = set(schema.types[key].belongs_to)
+    while todo:
+        found |= todo
+        todo = {h for t in todo if t in schema.types for h in schema.types[t].belongs_to} - found
+    return found & schema.types.keys()
 
 
 def _own_token(schema: Schema, key: str, head: str, rest: str) -> bool:

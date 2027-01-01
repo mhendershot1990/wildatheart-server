@@ -111,6 +111,7 @@ def create_asset(db: Session, actor: Actor, new: NewAsset) -> CatalogAsset:
         schema_id=layout_id,
         location=new.place.location,
         folder=new.place.folder,
+        path_name=subject.path_name,
         unique_key=key,
         count_key=new.count_key,
         number=new.number,

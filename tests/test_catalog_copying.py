@@ -25,7 +25,10 @@ def test_it_offers_one_step_at_a_time(events: Studio, project: dict[str, Any]) -
     assert (inside["homes_label"], inside["homes"]) == (None, [])
     assert [t["key"] for t in inside["types"]] == ["ocf", "graphic"]
     fields = {f["key"]: f for f in inside["types"][0]["fields"]}
-    assert [key for key, field in fields.items() if field["required"]] == ["day", "roll"]
+    (standard,) = inside["types"][0]["paths"]
+    assert (standard["name"], standard["required"]) == (None, ["day", "roll"])
+    assert (standard["folder"], standard["shared"]) == ("ORIGINALS/{day}/{session?}/{roll}", False)
+    assert inside["types"][1]["paths"][0]["shared"] is True
     assert [key for key, field in fields.items() if field["names_folder"]] == ["roll"]
     assert fields["day"]["known"] == ["01"]
     assert fields["camera"]["known"] == []
@@ -71,7 +74,7 @@ def test_a_required_field_is_asked_for_before_copying(
 ) -> None:
     load(EVENTS.replace("required: [day, roll]", "required: [day, roll, camera]"))
     (ocf, _) = events.get("copy-choices", home=project["id"])["types"]
-    assert [f["key"] for f in ocf["fields"] if f["required"]] == ["day", "camera", "roll"]
+    assert ocf["paths"][0]["required"] == ["day", "camera", "roll"]
     ask = {"type": "ocf", "belongs_to": project["id"], "fields": ROLL}
     refused = events.post("place", ask)
     assert "needs a value for 'camera'" in refused.json()["error"]["message"]

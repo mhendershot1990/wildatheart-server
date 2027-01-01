@@ -26,6 +26,7 @@ def assets_out(db: Session, actor: Actor, assets: Sequence[CatalogAsset]) -> lis
             used_in=links.get((asset.id, CatalogLinkKind.USED_IN), []),
             location=asset.location,
             folder=asset.folder,
+            path_name=asset.path_name,
             number=asset.number,
             fields=asset.fields,
             metadata=asset.details,

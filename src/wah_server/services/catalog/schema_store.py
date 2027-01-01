@@ -59,10 +59,10 @@ def has_old_layout(db: Session, asset: CatalogAsset) -> bool:
     if not schema.types[asset.type].keeps_layout:
         return False
     kept = schema_at(db, asset.schema_id).paths
-    return any(kept.get(key) != schema.paths.get(key) for key in _inside(schema, asset.type))
+    return any(kept.get(key) != schema.paths.get(key) for key in types_inside(schema, asset.type))
 
 
-def _inside(schema: Schema, type_key: str) -> set[str]:
+def types_inside(schema: Schema, type_key: str) -> set[str]:
     """Every type that can be somewhere in this one."""
     found: set[str] = set()
     wanted = {type_key}
