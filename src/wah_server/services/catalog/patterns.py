@@ -3,7 +3,7 @@
 import json
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -31,6 +31,7 @@ class Subject:
     fields: dict[str, Any] = field(default_factory=dict)
     used_in: list[CatalogAsset] = field(default_factory=list)
     numbers: dict[str, int] = field(default_factory=dict)  # from counters, e.g. its version
+    path_name: str | None = None  # a path people made, instead of the schema's
 
     @classmethod
     def of(cls, asset: CatalogAsset) -> Subject:
@@ -45,6 +46,7 @@ class Subject:
             fields=asset.fields,
             used_in=asset.linked(CatalogLinkKind.USED_IN),
             numbers=numbers,
+            path_name=asset.path_name,
         )
 
     @property
@@ -54,21 +56,33 @@ class Subject:
 
     def value(self, token: str) -> Any:
         """What a token stands for, or None."""
-        head, _, rest = token.partition(".")
-        if head == "parent":
-            return _of(self.home, rest)
-        if head == "source":
-            return _of(self.sources[0], rest) if len(self.sources) == 1 else None
         if token == "today":  # noqa: S105 — a pattern token, not a password
             return date.today().isoformat()
+        head, _, rest = token.partition(".")
+        other = self._other(head) if rest else None
+        if other is not None:
+            return _of(other, rest)
         if rest == "year":
             return (self.fields.get(head) or "")[:4]
         return self.numbers.get(token, self.known.get(token))
 
+    def _other(self, head: str) -> CatalogAsset | None:
+        """The asset a token is about: `parent`, `source`, or the type of one it sits under."""
+        if head == "parent":
+            return self.home
+        if head == "source":
+            return self.sources[0] if len(self.sources) == 1 else None
+        return next((home for home in homes_of(self.home) if home.type == head), None)
 
-def _of(asset: CatalogAsset | None, key: str) -> Any:
-    if asset is None:
-        return None
+
+def homes_of(asset: CatalogAsset | None) -> Iterator[CatalogAsset]:
+    """The asset, and everything it sits under, closest first."""
+    while asset is not None:
+        yield asset
+        asset = asset.home
+
+
+def _of(asset: CatalogAsset, key: str) -> Any:
     return getattr(asset, key) if key in {"name", "folder"} else asset.fields.get(key)
 
 

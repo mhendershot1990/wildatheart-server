@@ -1,5 +1,6 @@
 """Working out where an asset's files go."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from wah_server.errors import AppError
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import BlankTokenError, Subject, fill, tokens
+from wah_server.services.catalog.presets import preset_rule
 from wah_server.services.catalog.schema_file import PathRule, Schema
 from wah_server.services.storage_roots import get_active_root
 from wah_server.services.workstation_mounts import require_mount
@@ -21,7 +23,9 @@ class Place:
 
 
 def path_rule(schema: Schema, type_key: str, subject: Subject) -> PathRule | None:
-    """The first path of the type whose `when` fits the asset."""
+    """The path it asks for by name, else the first of its type whose `when` fits."""
+    if subject.path_name:
+        return preset_rule(subject.home, type_key, subject.path_name)
     for rule in schema.paths.get(type_key, []):
         if all(subject.known.get(key) == value for key, value in rule.when.items()):
             return rule
@@ -70,12 +74,20 @@ def mounted(db: Session, actor: Actor, location: str) -> str:
 def _filled(schema: Schema, type_key: str, pattern: str, subject: Subject) -> str:
     label = schema.types[type_key].label
     try:
-        return normalize_relative_path(fill(pattern, subject.value))
+        return usable_folder(lambda: fill(pattern, subject.value))
     except BlankTokenError as error:
         if error.token in schema.counters:
             raise refused(f"{label} gets its {error.token} when its path is reserved.") from error
         raise refused(f"{label} needs a value for '{error.token}' to know its folder.") from error
-    except (UnsafePathError, ValueError) as error:
+
+
+def usable_folder(make: Callable[[], str]) -> str:
+    """The folder, or 422 if what was filled in can't be used in a path."""
+    try:
+        return normalize_relative_path(make())
+    except BlankTokenError:
+        raise
+    except ValueError as error:
         raise refused(f"That doesn't make a usable folder: {error}.") from error
 
 

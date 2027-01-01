@@ -18,6 +18,7 @@ from wah_server.models import (
 )
 from wah_server.services.catalog.drafts import fits
 from wah_server.services.catalog.patterns import Subject
+from wah_server.services.catalog.presets import preset_problems, presets_on
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.unique import unique_key
 
@@ -29,7 +30,7 @@ def conflicts(db: Session, old: Schema | None, new: Schema) -> list[str]:
     found = [*_roles(db, new), *_types(db, new), *_locations(db, new)]
     if found or old is None:
         return found
-    found = [*_homes(db, new), *_links(db, new), *_fields(db, old, new)]
+    found = [*_homes(db, new), *_links(db, new), *_fields(db, old, new), *_presets(db, new)]
     return found or _repeats(db, old, new)
 
 
@@ -107,6 +108,18 @@ def _fields(db: Session, old: Schema, new: Schema) -> Iterator[str]:
                 broken[key, name] += 1
     for (key, name), count in broken.items():
         yield f"{key}: {count} assets have a '{name}' the new schema doesn't allow"
+
+
+def _presets(db: Session, new: Schema) -> Iterator[str]:
+    """Paths people made that use something the new schema doesn't have."""
+    stmt = select(CatalogAsset).where(EXISTS, CatalogAsset.paths.is_not(None))
+    saved = [
+        (key, p) for a in db.scalars(stmt) for key in a.paths or {} for p in presets_on(a, key)
+    ]
+    for key, preset in saved:
+        holder = preset.saved_on
+        for problem in preset_problems(new, holder.type, key, preset.rule):
+            yield f"{key}: the path '{preset.name}' of '{holder.name}': {problem}"
 
 
 def _fields_differ(old: Schema, new: Schema, key: str) -> bool:

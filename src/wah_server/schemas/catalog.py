@@ -11,6 +11,7 @@ from wah_server.schemas.users import Strict
 
 FRAMES = r"^\d+(-\d+)?(,\d+(-\d+)?)*$"
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+PathName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
 
 class AssetDraft(Strict):
@@ -22,6 +23,7 @@ class AssetDraft(Strict):
     made_from: list[UUID] = Field(default=[], max_length=1000)
     used_in: list[UUID] = Field(default=[], max_length=1000)
     fields: dict[str, Any] = Field(default={})
+    path_name: PathName | None = Field(default=None, description="Blank: the standard path.")
 
 
 class ReserveIn(AssetDraft):
@@ -34,12 +36,13 @@ class ReserveIn(AssetDraft):
 
 
 class AssetEdit(Strict):
-    """A correction. What is left out stays the same; a field set to null is cleared."""
+    """A correction. What is left out stays the same; a field or path set to null is cleared."""
 
     name: Name | None = None
     fields: dict[str, Any] = Field(default={})
     made_from: list[UUID] | None = Field(default=None, max_length=1000)
     used_in: list[UUID] | None = Field(default=None, max_length=1000)
+    path_name: PathName | None = None
 
 
 class PlaceOut(Strict):
@@ -59,15 +62,37 @@ class FieldChoice(Strict):
     label: str
     kind: Literal["text", "choice", "date", "yes_no"]
     choices: list[str]
-    required: bool  # the person has to fill it in
     names_folder: bool  # the files' own folder is named after it
     known: list[str]  # what is already used in the same home
+
+
+class PathChoice(Strict):
+    """A way to file the type: the standard path, or one people made."""
+
+    name: str | None  # None for the standard path
+    saved_on: str | None
+    folder: str  # its pattern, inside the home
+    required: list[str]  # the fields a person has to fill in
+    shared: bool  # more than one folder of files can go here, so each keeps its own inside it
+
+
+class Variable(Strict):
+    token: str
+    label: str
+
+
+class SaveChoice(Strict):
+    id: str
+    name: str
+    label: str
 
 
 class TypeChoice(Strict):
     key: str
     label: str
     fields: list[FieldChoice]
+    paths: list[PathChoice]
+    variables: list[Variable]  # for a new path; empty when it can't have one
 
 
 class CopyChoices(Strict):
@@ -76,6 +101,30 @@ class CopyChoices(Strict):
     homes_label: str | None  # None when there is nothing further to choose
     homes: list[HomeChoice]
     types: list[TypeChoice]
+    save_on: list[SaveChoice]  # where this person can save a path
+
+
+class PathBody(Strict):
+    """A path someone is making. The folder starts inside the home."""
+
+    type: str
+    folder: str = Field(min_length=1, max_length=512)
+    file: str | None = Field(default=None, max_length=255)
+
+
+class PresetIn(PathBody):
+    name: PathName
+    replaces: str | None = Field(default=None, description="The name of the one it changes.")
+
+
+class PathPreviewIn(PathBody):
+    belongs_to: UUID
+    fields: dict[str, Any] = Field(default={})
+
+
+class PathPreviewOut(Strict):
+    folder: str
+    shared: bool  # as in PathChoice
 
 
 class FileIn(Strict):
@@ -125,6 +174,7 @@ class AssetOut(Strict):
     used_in: list[str]
     location: str | None
     folder: str | None
+    path_name: str | None  # the path it uses; None for the standard one
     number: int | None  # from a counter, e.g. its version
     fields: dict[str, Any]
     metadata: dict[str, Any]

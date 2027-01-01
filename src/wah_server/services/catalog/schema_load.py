@@ -1,6 +1,6 @@
 """Changing the schema: what a new schema.yml would do, and starting to use it."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -78,7 +78,9 @@ def _sample(db: Session, key: str, rules: list[PathRule], new: Schema) -> str:
     stmt = select(CatalogAsset).where(CatalogAsset.type == key).order_by(CatalogAsset.id.desc())
     asset = db.scalar(stmt.limit(1))
     try:
-        folder = find_place(new, key, Subject.of(asset)).folder if asset else None
+        # Its standard path, also when it uses one that people made.
+        subject = replace(Subject.of(asset), path_name=None) if asset else None
+        folder = find_place(new, key, subject).folder if subject else None
     except AppError:
         folder = None
     return folder or next((rule.folder for rule in rules if rule.folder), "nowhere")

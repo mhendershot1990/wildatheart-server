@@ -5,15 +5,22 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from wah_server.auth.principal import Actor
 from wah_server.models import CatalogAsset, CatalogAssetStatus
 from wah_server.schemas.catalog import CopyChoices, FieldChoice, HomeChoice, TypeChoice
-from wah_server.services.catalog.patterns import tokens
-from wah_server.services.catalog.schema_file import PathRule, Schema
+from wah_server.services.catalog.copy_paths import (
+    is_plain,
+    named_after,
+    path_choices,
+    save_choices,
+    variables,
+)
+from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.schema_store import layout_for
 from wah_server.services.common import get_by_uuid
 
 
-def copy_choices(db: Session, home_id: UUID | None) -> CopyChoices:
+def copy_choices(db: Session, actor: Actor, home_id: UUID | None) -> CopyChoices:
     """What can be chosen inside `home`, or at the top without one."""
     home = get_by_uuid(db, CatalogAsset, str(home_id)) if home_id else None
     _, schema = layout_for(db, home)
@@ -22,14 +29,23 @@ def copy_choices(db: Session, home_id: UUID | None) -> CopyChoices:
     return CopyChoices(
         homes_label=" / ".join(schema.types[key].label for key in inside) or None,
         homes=_homes(db, home, inside),
-        types=[
-            TypeChoice(
-                key=key, label=schema.types[key].label, fields=_fields(db, schema, key, home)
-            )
-            for key in copied
-            if home is not None and _fits_in(schema, key, home)
-        ],
+        types=_types(db, schema, copied, home) if home else [],
+        save_on=save_choices(db, actor, schema, home) if home else [],
     )
+
+
+def _types(db: Session, schema: Schema, copied: list[str], home: CatalogAsset) -> list[TypeChoice]:
+    return [
+        TypeChoice(
+            key=key,
+            label=schema.types[key].label,
+            fields=_fields(db, schema, key, home),
+            paths=path_choices(schema, key, home),
+            variables=variables(schema, key, home),
+        )
+        for key in copied
+        if _fits_in(schema, key, home)
+    ]
 
 
 def _copied_types(schema: Schema) -> list[str]:
@@ -38,21 +54,13 @@ def _copied_types(schema: Schema) -> list[str]:
     return [
         key
         for key, rule in schema.types.items()
-        if key not in homes and not rule.follows and _has_plain_folder(schema, key)
+        if key not in homes and not rule.follows and _is_plain(schema, key)
     ]
 
 
-def _has_plain_folder(schema: Schema, key: str) -> bool:
-    """Whether the folder is known before the files are: no new name, number or source."""
+def _is_plain(schema: Schema, key: str) -> bool:
     rules = schema.paths.get(key, [])
-    unknown = {"name", "source", *schema.counters}
-    return bool(rules) and all(
-        rule.folder
-        and not rule.file
-        and rule.location != "source"
-        and not unknown.intersection(token.partition(".")[0] for token in tokens(rule.folder))
-        for rule in rules
-    )
+    return bool(rules) and all(is_plain(schema, rule) for rule in rules)
 
 
 def _homes_of(schema: Schema, copied: list[str]) -> list[str]:
@@ -81,23 +89,18 @@ def _homes(db: Session, home: CatalogAsset | None, types: list[str]) -> list[Hom
 
 
 def _fields(db: Session, schema: Schema, key: str, home: CatalogAsset) -> list[FieldChoice]:
-    rule, paths = schema.types[key], schema.paths[key]
+    source = named_after(schema, key)
     return [
         FieldChoice(
             key=name,
             label=name.replace("_", " ").capitalize(),
             kind=schema.fields[name].kind,
             choices=schema.fields[name].choices,
-            required=name in rule.required and name not in rule.defaults,
-            names_folder=any(_names_folder(path, name) for path in paths),
+            names_folder=name == source,
             known=_known(db, home, name) if schema.fields[name].kind == "text" else [],
         )
-        for name in rule.fields
+        for name in schema.types[key].fields
     ]
-
-
-def _names_folder(path: PathRule, name: str) -> bool:
-    return (path.folder or "").rpartition("/")[2] in {f"{{{name}}}", f"{{{name}?}}"}
 
 
 def _known(db: Session, home: CatalogAsset, name: str) -> list[str]:
