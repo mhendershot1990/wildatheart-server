@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import literal_column, select, tuple_
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
@@ -15,7 +15,9 @@ from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import compare_key
 from wah_server.services.storage_roots import find_root
 
-LIVE = (CatalogFileStatus.PRESENT, CatalogFileStatus.RESERVED)
+# Written into the query as they are: with parameters, SQLite can't use the index of live paths and
+# reads every file there is.
+IS_LIVE = CatalogFile.status.in_([literal_column("'present'"), literal_column("'reserved'")])
 
 
 def record_files(db: Session, asset: CatalogAsset, files: list[FileIn]) -> bool:
@@ -144,7 +146,7 @@ def _status(db: Session, location: str, key: str) -> CatalogFileStatus:
     claimed = select(CatalogFile.id).where(
         CatalogFile.location == location,
         CatalogFile.path_key == key,
-        CatalogFile.status.in_(LIVE),
+        IS_LIVE,
     )
     taken = db.scalar(claimed) is not None
     return CatalogFileStatus.DISPUTED if taken else CatalogFileStatus.PRESENT

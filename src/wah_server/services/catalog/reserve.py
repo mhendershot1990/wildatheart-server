@@ -11,7 +11,7 @@ from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogFile, Cat
 from wah_server.schemas.catalog import ReserveIn, ReservePreview
 from wah_server.services.catalog.assets import NewAsset, create_asset, find_sent
 from wah_server.services.catalog.drafts import check_draft, check_required, refused
-from wah_server.services.catalog.files import LIVE
+from wah_server.services.catalog.files import IS_LIVE
 from wah_server.services.catalog.patterns import compare_key
 from wah_server.services.catalog.places import counter_of, file_paths, file_rule, mounted
 from wah_server.services.catalog.roles import require_create
@@ -84,7 +84,7 @@ def _owner(db: Session, location: str | None, paths: list[str]) -> CatalogAsset 
         .where(
             CatalogFile.location == location,
             CatalogFile.path_key.in_(keys),
-            CatalogFile.status.in_(LIVE),
+            IS_LIVE,
         )
     )
     return db.scalars(stmt).first()
