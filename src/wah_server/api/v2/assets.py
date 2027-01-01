@@ -97,7 +97,7 @@ def get_copy_choices(writer: Writer, home: UUID | None = None) -> Choices:
 
 @router.get("/export-choices", response_model=Choices)
 def get_export_choices(writer: Writer, home: UUID | None = None) -> Choices:
-    """The same steps for a tool that makes new files, which the schema names."""
+    """The same steps for a tool that makes new files: every type with a folder."""
     with transaction(write=False) as db:
         return choices.export_choices(db, writer.actor, home)
 

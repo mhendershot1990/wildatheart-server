@@ -34,6 +34,9 @@ class ReserveIn(AssetDraft):
     file_names: list[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = Field(
         min_length=1, max_length=1000
     )
+    keep_names: bool = Field(
+        default=False, description="Use `file_names` as they are, whatever the schema calls them."
+    )
 
 
 class ReservePreview(Strict):
@@ -80,6 +83,8 @@ class PathChoice(Strict):
     folder: str  # its pattern
     required: list[str]  # the fields a person has to fill in
     shared: bool  # more than one folder of files can go here, so each keeps its own inside it
+    file: str | None  # the pattern of the file name; None when files keep their own
+    needs_source: bool  # only for a file that is made from one other, such as a proxy
 
 
 class Variable(Strict):
@@ -96,6 +101,7 @@ class TypeChoice(Strict):
     key: str
     label: str
     fields: list[FieldChoice]
+    made_from: list[str]  # the types it can come from
     paths: list[PathChoice]
     variables: list[Variable]  # for a new path; empty when it can't have one
 
@@ -126,11 +132,13 @@ class PresetIn(PathBody):
 
 class PathPreviewIn(PathBody):
     belongs_to: UUID
+    name: Name | None = None
     fields: dict[str, Any] = Field(default={})
 
 
 class PathPreviewOut(Strict):
     folder: str
+    file: str | None  # without its ending
     shared: bool  # as in PathChoice
 
 

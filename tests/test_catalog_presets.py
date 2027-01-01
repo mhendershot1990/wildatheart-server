@@ -190,7 +190,8 @@ def test_a_preview_shows_what_is_still_blank(events: Studio, project: dict[str, 
     ask = {"type": "ocf", "belongs_to": project["id"], "fields": {"day": "01"}}
     pattern = "{project.folder}/{program.code}/{day}/{session?}/{roll}"
     shown = events.post("path-preview", {**ask, "folder": pattern}).json()
-    assert shown == {"folder": f"{project['folder']}/RET/01/{{roll}}", "shared": False}
+    folder = f"{project['folder']}/RET/01/{{roll}}"
+    assert shown == {"folder": folder, "file": None, "shared": False}
     wrong = events.post("path-preview", {**ask, "folder": "{dya}"})
     assert "{dya} isn't" in error(wrong)
 

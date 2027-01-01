@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.paths import UnsafePathError, normalize_relative_path
+from wah_server.schemas.catalog import ReserveIn
 from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import BlankTokenError, Subject, fill, tokens
 from wah_server.services.catalog.presets import find_preset
@@ -32,6 +33,12 @@ def path_rule(db: Session, schema: Schema, type_key: str, subject: Subject) -> P
     return None
 
 
+def file_rule(db: Session, schema: Schema, message: ReserveIn, subject: Subject) -> PathRule | None:
+    """The path for new files, which may keep the names they were given."""
+    rule = path_rule(db, schema, message.type, subject)
+    return rule.model_copy(update={"file": None}) if rule and message.keep_names else rule
+
+
 def counter_of(schema: Schema, rule: PathRule | None) -> str | None:
     """The counter a path uses, e.g. `version`."""
     used = tokens(f"{rule.folder or ''}/{rule.file or ''}") if rule else []
@@ -48,13 +55,14 @@ def find_place(db: Session, schema: Schema, type_key: str, subject: Subject) -> 
 
 
 def file_paths(
-    db: Session, schema: Schema, type_key: str, subject: Subject, names: list[str]
+    db: Session, schema: Schema, message: ReserveIn, subject: Subject
 ) -> tuple[Place, list[str]]:
-    """The place, and a path for each file. The schema's `file` pattern replaces a given name."""
+    """The place, and a path for each file. The path's `file` pattern replaces a given name."""
+    type_key, names = message.type, message.file_names
     place = find_place(db, schema, type_key, subject)
     if place.location is None or place.folder is None:
         raise refused(f"{schema.types[type_key].label} has no folder of its own.")
-    rule = path_rule(db, schema, type_key, subject)
+    rule = file_rule(db, schema, message, subject)
     if rule is not None and rule.file:
         stem = _filled(schema, type_key, rule.file, subject)
         names = [f"{stem}{_ending(name)}" for name in names]
