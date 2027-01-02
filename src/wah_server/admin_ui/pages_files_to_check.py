@@ -12,14 +12,14 @@ from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.auth.principal import Actor
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import CatalogFile, CatalogFileStatus
+from wah_server.models import AssetFile, FileStatus
 from wah_server.services.catalog import files
 
 router = APIRouter(prefix="/files-to-check")
 Manager = Annotated[UiUser, Depends(page("catalog.manage"))]
 ManagerPost = Annotated[UiPost, Depends(form("catalog.manage"))]
 
-ANSWERS: dict[str, Callable[[Session, Actor, int], CatalogFile]] = {
+ANSWERS: dict[str, Callable[[Session, Actor, int], AssetFile]] = {
     "give": files.give_path,
     "reject": files.reject_claim,
     "accept": files.accept_outside,
@@ -30,7 +30,7 @@ ANSWERS: dict[str, Callable[[Session, Actor, int], CatalogFile]] = {
 def _page(request: Request, me: UiUser, context: dict[str, Any], status: int = 200) -> HTMLResponse:
     with transaction(write=False) as db:
         rows = files.files_to_check(db)
-        claimed = {(f.location, f.path_key) for f in rows if f.status is CatalogFileStatus.DISPUTED}
+        claimed = {(f.location, f.path_key) for f in rows if f.status is FileStatus.DISPUTED}
         full = {
             "claims": [f for f in rows if (f.location, f.path_key) in claimed],
             "outside": [f for f in rows if (f.location, f.path_key) not in claimed],

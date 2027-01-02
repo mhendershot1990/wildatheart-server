@@ -86,7 +86,7 @@ def test_promote_retire_and_serve(client: TestClient, admin_headers: H, nas: Pat
     github = FakeGitHub()
     github.add(LAUNCHER, "0.5.0", b"one")
     github.add(LAUNCHER, "0.6.0", b"two")
-    github.add(LAUNCHER, "9.0.0", b"future", min_api="2.0")
+    github.add(LAUNCHER, "9.0.0", b"future", min_api="3.0")
     _sync(github)
     builds = {
         b["version"]: b for b in client.get("/api/v1/admin/software", headers=admin_headers).json()
@@ -111,12 +111,13 @@ def test_promote_retire_and_serve(client: TestClient, admin_headers: H, nas: Pat
 
 
 def test_any_key_can_read_but_only_admins_manage(client: TestClient, admin_headers: H) -> None:
-    body = {"name": "agent", "kind": "copy_agent", "scopes": ["hooks:transfer"]}
+    body = {"name": "agent", "kind": "script", "scopes": ["admin:read"]}
     key = client.post("/api/v1/admin/api-keys", json=body, headers=admin_headers).json()["key"]
     tool = {"Authorization": f"Bearer {key}"}
     assert client.get("/api/v1/software", headers=tool).status_code == 200
-    assert client.get("/api/v1/admin/software", headers=tool).status_code == 403
     assert client.post("/api/v1/admin/software/sync", headers=tool).status_code == 403
+    promote = client.post("/api/v1/admin/software/x/promote", headers=tool)
+    assert promote.status_code == 403
 
 
 def test_sync_endpoint_reports_missing_setup(
@@ -129,7 +130,7 @@ def test_sync_endpoint_reports_missing_setup(
 
 
 def test_health_reports_the_api_version(client: TestClient) -> None:
-    assert client.get("/api/v1/health").json()["api_version"] == "1.0"
+    assert client.get("/api/v1/health").json()["api_version"] == "2.0"
 
 
 def test_admin_page_promotes_and_syncs(client: TestClient, admin_headers: H, nas: Path) -> None:

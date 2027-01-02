@@ -12,7 +12,7 @@ from wah_server.config import get_settings
 from wah_server.db.engine import transaction
 from wah_server.db.migrate import current_revision, head_revision, upgrade_to_head
 from wah_server.errors import AppError
-from wah_server.models import Role, User
+from wah_server.models import ADMIN_ROLE, User
 from wah_server.schemas.users import UserCreate
 from wah_server.services import users
 
@@ -50,7 +50,7 @@ def create_admin(args: argparse.Namespace) -> int:
     data = UserCreate(
         username=args.username,
         display_name=args.display_name or args.username,
-        role=Role.ADMIN,
+        role=ADMIN_ROLE,
         password=_prompt_new_password(),
     )
     with transaction(write=True) as db:

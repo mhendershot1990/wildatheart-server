@@ -1,4 +1,4 @@
-"""A workstation setting itself up from its launcher or Resolve plugin (dev-docs/03)."""
+"""A workstation setting itself up from Relay or the Resolve plugin (dev-docs/03)."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session

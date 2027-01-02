@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset, CatalogAssetStatus
+from wah_server.models import Asset, AssetStatus
 from wah_server.services.catalog.patterns import Subject
 from wah_server.services.catalog.places import find_place
 from wah_server.services.catalog.schema_checks import problems
@@ -64,9 +64,7 @@ def _touched(db: Session, part: str, key: str, value: object, new: Schema) -> st
     """How many assets a changed type or path is about, and a sample of the new path."""
     if part not in {"types", "paths"}:
         return ""
-    stmt = select(func.count()).where(
-        CatalogAsset.type == key, CatalogAsset.status != CatalogAssetStatus.DELETED
-    )
+    stmt = select(func.count()).where(Asset.type == key, Asset.status != AssetStatus.DELETED)
     count = f" ({db.scalar(stmt)} assets)"
     if part == "types" or not isinstance(value, list):
         return count
@@ -75,7 +73,7 @@ def _touched(db: Session, part: str, key: str, value: object, new: Schema) -> st
 
 def _sample(db: Session, key: str, rules: list[PathRule], new: Schema) -> str:
     """The newest asset's folder as the new schema makes it, or else the pattern."""
-    stmt = select(CatalogAsset).where(CatalogAsset.type == key).order_by(CatalogAsset.id.desc())
+    stmt = select(Asset).where(Asset.type == key).order_by(Asset.id.desc())
     asset = db.scalar(stmt.limit(1))
     try:
         # Its standard path, also when it uses one that people made.

@@ -13,7 +13,7 @@ from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
 from wah_server.paths import UnsafePathError, normalize_relative_path
 from wah_server.schemas.catalog import PathBody, PresetIn
-from wah_server.services.app_settings import CATALOG_PATHS, get_setting, set_setting
+from wah_server.services.app_settings import PATH_PRESETS, get_setting, set_setting
 from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import compare_key
 from wah_server.services.catalog.roles import is_admin
@@ -36,7 +36,7 @@ class Preset:
 
 def all_presets(db: Session) -> dict[str, dict[str, Preset]]:
     """Every preset by type and name."""
-    saved = get_setting(db, CATALOG_PATHS) or {}
+    saved = get_setting(db, PATH_PRESETS) or {}
     return {
         type_key: {name: Preset(**body) for name, body in named.items()}
         for type_key, named in saved.items()
@@ -124,7 +124,7 @@ def _store(db: Session, actor: Actor, type_key: str, saved: dict[str, Preset]) -
         for key, named in everything.items()
         if named
     }
-    set_setting(db, actor, CATALOG_PATHS, body, None)
+    set_setting(db, actor, PATH_PRESETS, body)
 
 
 def _gone(name: str) -> AppError:

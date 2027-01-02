@@ -3,8 +3,8 @@
 {% block title %}Macs{% endblock %}
 {% block content %}
 <h1>Macs</h1>
-{% call add_form("Add a Mac without the launcher", error) %}
-<p class="hint">Such as a render-only Mac. The launcher adds its own Mac at the first sign-in.</p>
+{% call add_form("Add a Mac without Relay", error) %}
+<p class="hint">Relay adds its own Mac at the first sign-in. Where this one sees each location is set after adding it.</p>
 <form method="post" action="/admin/workstations" class="grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Hostname <input name="hostname" value="{{ values.hostname }}" required></label>
@@ -14,26 +14,23 @@
       {% for system in systems %}<option value="{{ system.value }}" {% if values.os == system.value %}selected{% endif %}>{{ system.value }}</option>{% endfor %}
     </select>
   </label>
-  <label>Where it sees the main location <input name="primary_mount" value="{{ values.primary_mount }}" required></label>
-  <label class="check"><input type="checkbox" name="is_render_node" value="1" {% if values.is_render_node %}checked{% endif %}> Render node (runs headless Resolve jobs)</label>
   <button type="submit">Add</button>
 </form>
 {% endcall %}
 <table>
-  <thead><tr><th>Name</th><th>Hostname</th><th>OS</th><th>Main location</th><th>Render node</th><th>Last seen</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Hostname</th><th>OS</th><th>Locations</th><th>Last seen</th><th></th></tr></thead>
   <tbody>
   {% for w in workstations %}
     <tr>
       <td>{{ w.display_name }}</td>
       <td><code>{{ w.hostname }}</code></td>
       <td>{{ w.os.value }}</td>
-      <td><code>{{ w.mounts.get('primary', '—') }}</code></td>
-      <td>{{ "yes" if w.is_render_node else "no" }}</td>
+      <td>{{ w.mounts | sort | join(", ") or "none set" }}</td>
       <td>{{ w.last_seen_at | when }}</td>
       <td><a href="/admin/workstations/{{ w.uuid }}">Edit</a></td>
     </tr>
   {% else %}
-    <tr><td colspan="7" class="hint">No Macs yet.</td></tr>
+    <tr><td colspan="6" class="hint">No Macs yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

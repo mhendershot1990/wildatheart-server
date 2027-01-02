@@ -3,7 +3,7 @@
 from fastapi.testclient import TestClient
 
 from tests.conftest import PASSWORD, login, make_user
-from wah_server.models import Role
+from wah_server.models import ADMIN_ROLE
 
 NEW_PASSWORD = "a-brand-new-long-password"
 
@@ -16,7 +16,7 @@ def test_health_is_public_and_reports_schema(client: TestClient) -> None:
 
 
 def test_login_and_me(client: TestClient) -> None:
-    make_user("dana", Role.EDITOR)
+    make_user("dana", "editor")
     me = client.get("/api/v1/me", headers=login(client, "dana")).json()
     assert me["actor"] == "user:dana"
     assert me["role"] == "editor"
@@ -44,7 +44,7 @@ def test_missing_token_is_401(client: TestClient) -> None:
 
 
 def test_must_change_password_blocks_everything_else(client: TestClient) -> None:
-    make_user("newadmin", Role.ADMIN, must_change=True)
+    make_user("newadmin", ADMIN_ROLE, must_change=True)
     headers = login(client, "newadmin")
     blocked = client.get("/api/v1/admin/users", headers=headers)
     assert blocked.json()["error"]["code"] == "password_change_required"
@@ -71,7 +71,7 @@ def test_logout_revokes_the_session(client: TestClient) -> None:
 
 
 def test_non_admin_cannot_manage_users(client: TestClient) -> None:
-    make_user("dana", Role.PRODUCER)
+    make_user("dana", "editor")
     response = client.get("/api/v1/admin/users", headers=login(client, "dana"))
     assert response.status_code == 403
     assert response.json()["error"]["details"] == {"required": "users.manage"}

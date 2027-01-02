@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset, CatalogAssetStatus
+from wah_server.models import Asset, AssetStatus
 from wah_server.schemas.catalog import AssetDraft
 from wah_server.services.catalog.patterns import BlankTokenError, Subject, fill, path_safe
 from wah_server.services.catalog.schema_file import FieldRule, Schema, TypeRule
@@ -53,13 +53,9 @@ def check_required(rule: TypeRule, subject: Subject) -> None:
         raise refused(f"{rule.label} needs a value for {', '.join(map(repr, missing))}.")
 
 
-def _related(
-    db: Session, ids: list[UUID], allowed: list[str], rule: TypeRule
-) -> list[CatalogAsset]:
+def _related(db: Session, ids: list[UUID], allowed: list[str], rule: TypeRule) -> list[Asset]:
     keys = {str(i) for i in ids}
-    stmt = select(CatalogAsset).where(
-        CatalogAsset.uuid.in_(keys), CatalogAsset.status != CatalogAssetStatus.DELETED
-    )
+    stmt = select(Asset).where(Asset.uuid.in_(keys), Asset.status != AssetStatus.DELETED)
     rows = list(db.scalars(stmt))
     if len(rows) != len(keys):
         raise refused("It is linked to something the server doesn't have.")

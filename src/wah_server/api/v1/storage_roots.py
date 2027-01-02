@@ -16,9 +16,9 @@ from wah_server.schemas.storage import (
 )
 from wah_server.services import storage_roots, workstation_mounts
 
-router = APIRouter(tags=["pipeline"])
-Reader = Annotated[Principal, Depends(require("projects.read"))]
-Manager = Annotated[Principal, Depends(require("pipeline.manage"))]
+router = APIRouter(tags=["locations"])
+Reader = Annotated[Principal, Depends(require("locations.read"))]
+Manager = Annotated[Principal, Depends(require("locations.manage"))]
 StationsAdmin = Annotated[Principal, Depends(require("workstations.manage"))]
 Version = Annotated[int | None, Depends(if_match)]
 

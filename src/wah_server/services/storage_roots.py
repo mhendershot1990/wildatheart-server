@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from wah_server.auth.principal import Actor
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import PRIMARY_ROOT, StorageRoot
+from wah_server.models import StorageRoot
 from wah_server.schemas.storage import StorageRootCreate, StorageRootUpdate
 from wah_server.services import audit
 from wah_server.services.common import ensure_version, get_by_uuid
@@ -31,7 +31,7 @@ def find_root(db: Session, key: str) -> StorageRoot:
 
 
 def get_active_root(db: Session, key: str) -> StorageRoot:
-    """A storage root new path templates and mounts may use (404 unknown, 409 archived)."""
+    """A storage root new files and mounts may use (404 unknown, 409 archived)."""
     root = find_root(db, key)
     if root.archived_at is not None:
         raise AppError(409, "storage_root_archived", f"Location '{key}' is archived.")
@@ -66,13 +66,11 @@ def update_root(
 
 
 def archive_root(db: Session, actor: Actor, uuid: str, expected_version: int | None) -> StorageRoot:
-    """Stop new path templates using a root. Files and path templates already on it keep it."""
+    """Stop new files going to a root. Files already on it stay."""
     root = get_by_uuid(db, StorageRoot, uuid)
     if root.archived_at is not None:
         return root
     ensure_version(root, expected_version)
-    if root.key == PRIMARY_ROOT:
-        raise AppError(409, "system_storage_root", "The primary location is required.")
     before = audit.snapshot(root, AUDITED_FIELDS)
     root.archived_at = utcnow()
     db.flush()

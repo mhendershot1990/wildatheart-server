@@ -76,7 +76,6 @@ Never "fix" a size violation by cramming lines together, removing blank lines, o
 **Project rules** (`../dev-docs/`)
 - [ ] Routers only validate, authorize and call one service function.
 - [ ] Every write is inside a service function's single transaction, with its audit row.
-- [ ] Status changes go through the transition table; derived statuses via `recompute_*`.
 - [ ] No string-built SQL; paths normalized and checked against the project root.
 - [ ] No secrets, tokens or full request bodies in logs.
 

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
-from wah_server.models import CatalogAsset, CatalogAssetStatus, Workstation
+from wah_server.models import Asset, AssetStatus, Workstation
 from wah_server.schemas.catalog import (
     Choices,
     FieldChoice,
@@ -23,7 +23,7 @@ from wah_server.services.common import get_by_uuid
 
 def choices(db: Session, actor: Actor, home_id: UUID | None) -> Choices:
     """What can be chosen inside `home`, or at the top without one. The same for every tool."""
-    home = get_by_uuid(db, CatalogAsset, str(home_id)) if home_id else None
+    home = get_by_uuid(db, Asset, str(home_id)) if home_id else None
     _, schema = layout_for(db, home)
     with_files = _types_with_files(schema)
     inside = [key for key in _homes_of(schema, with_files) if _fits_in(schema, key, home)]
@@ -48,7 +48,7 @@ def _locations(db: Session, actor: Actor, schema: Schema) -> list[LocationChoice
     ]
 
 
-def _type(db: Session, schema: Schema, key: str, home: CatalogAsset) -> TypeChoice:
+def _type(db: Session, schema: Schema, key: str, home: Asset) -> TypeChoice:
     return TypeChoice(
         key=key,
         label=schema.types[key].label,
@@ -60,7 +60,7 @@ def _type(db: Session, schema: Schema, key: str, home: CatalogAsset) -> TypeChoi
     )
 
 
-def _usual_location(schema: Schema, key: str, home: CatalogAsset) -> str | None:
+def _usual_location(schema: Schema, key: str, home: Asset) -> str | None:
     """Where the schema puts its files, if that is one place."""
     rules = schema.paths.get(key, [])
     found = {home.location if rule.location == "parent" else rule.location for rule in rules}
@@ -83,22 +83,22 @@ def _homes_of(schema: Schema, types: list[str]) -> list[str]:
     return [key for key in schema.types if key in found]
 
 
-def _fits_in(schema: Schema, key: str, home: CatalogAsset | None) -> bool:
+def _fits_in(schema: Schema, key: str, home: Asset | None) -> bool:
     belongs_to = schema.types[key].belongs_to
     return home.type in belongs_to if home else not belongs_to
 
 
-def _homes(db: Session, home: CatalogAsset | None, types: list[str]) -> list[HomeChoice]:
-    stmt = select(CatalogAsset).where(
-        CatalogAsset.type.in_(types),
-        CatalogAsset.home_id == (home.id if home else None),
-        CatalogAsset.status == CatalogAssetStatus.ACTIVE,
+def _homes(db: Session, home: Asset | None, types: list[str]) -> list[HomeChoice]:
+    stmt = select(Asset).where(
+        Asset.type.in_(types),
+        Asset.home_id == (home.id if home else None),
+        Asset.status == AssetStatus.ACTIVE,
     )
-    rows = db.scalars(stmt.order_by(CatalogAsset.name, CatalogAsset.id))
+    rows = db.scalars(stmt.order_by(Asset.name, Asset.id))
     return [HomeChoice(id=row.uuid, name=row.name, folder=row.folder) for row in rows]
 
 
-def _fields(db: Session, schema: Schema, key: str, home: CatalogAsset) -> list[FieldChoice]:
+def _fields(db: Session, schema: Schema, key: str, home: Asset) -> list[FieldChoice]:
     source = named_after(schema, key)
     return [
         FieldChoice(
@@ -113,11 +113,11 @@ def _fields(db: Session, schema: Schema, key: str, home: CatalogAsset) -> list[F
     ]
 
 
-def _known(db: Session, home: CatalogAsset, name: str) -> list[str]:
-    value = CatalogAsset.fields[name].as_string()
+def _known(db: Session, home: Asset, name: str) -> list[str]:
+    value = Asset.fields[name].as_string()
     stmt = select(value).where(
-        CatalogAsset.home_id == home.id,
-        CatalogAsset.status == CatalogAssetStatus.ACTIVE,
+        Asset.home_id == home.id,
+        Asset.status == AssetStatus.ACTIVE,
         value.is_not(None),
     )
     return list(db.scalars(stmt.distinct().order_by(value)))

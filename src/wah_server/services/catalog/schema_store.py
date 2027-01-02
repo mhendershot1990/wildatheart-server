@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset, CatalogSchema, StorageRoot
+from wah_server.models import Asset, SchemaCopy, StorageRoot
 from wah_server.schemas.storage import StorageRootCreate
 from wah_server.services import audit, storage_roots
 from wah_server.services.catalog.schema_checks import problems
@@ -35,15 +35,15 @@ def schema_at(db: Session, layout_id: int) -> Schema:
     """The schema in use, with the paths and counters of the copy an asset started with."""
     newest = _newest(db)
     if newest is None or newest.id == layout_id:
-        return Schema.model_validate(db.get_one(CatalogSchema, layout_id).body)
-    old = Schema.model_validate(db.get_one(CatalogSchema, layout_id).body)
+        return Schema.model_validate(db.get_one(SchemaCopy, layout_id).body)
+    old = Schema.model_validate(db.get_one(SchemaCopy, layout_id).body)
     schema = Schema.model_validate(newest.body)
     schema.paths |= old.paths
     schema.counters |= old.counters
     return schema
 
 
-def layout_for(db: Session, home: CatalogAsset | None) -> tuple[int, Schema]:
+def layout_for(db: Session, home: Asset | None) -> tuple[int, Schema]:
     """What something new in `home` uses: the schema in use, or the one a project started with."""
     schema = current_schema(db)
     while home is not None:
@@ -53,7 +53,7 @@ def layout_for(db: Session, home: CatalogAsset | None) -> tuple[int, Schema]:
     return current_id(db), schema
 
 
-def has_old_layout(db: Session, asset: CatalogAsset) -> bool:
+def has_old_layout(db: Session, asset: Asset) -> bool:
     """Whether new files in it would go elsewhere under the schema in use."""
     schema = current_schema(db)
     if not schema.types[asset.type].keeps_layout:
@@ -81,14 +81,14 @@ def save_schema(db: Session, actor: Actor, schema: Schema) -> None:
     if found:
         raise bad_schema(found)
     _add_locations(db, actor, schema)
-    row = CatalogSchema(body=schema.model_dump(mode="json"))
+    row = SchemaCopy(body=schema.model_dump(mode="json"))
     db.add(row)
     db.flush()
     audit.record(db, actor, "catalog.schema.load", row)
 
 
-def _newest(db: Session) -> CatalogSchema | None:
-    return db.scalar(select(CatalogSchema).order_by(CatalogSchema.id.desc()).limit(1))
+def _newest(db: Session) -> SchemaCopy | None:
+    return db.scalar(select(SchemaCopy).order_by(SchemaCopy.id.desc()).limit(1))
 
 
 def _add_locations(db: Session, actor: Actor, schema: Schema) -> None:

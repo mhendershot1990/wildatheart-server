@@ -16,8 +16,8 @@ from wah_server.services.common import get_by_uuid
 from wah_server.services.new_keys import free_key
 
 router = APIRouter(prefix="/storage-roots")
-Manager = Annotated[UiUser, Depends(page("pipeline.manage"))]
-ManagerPost = Annotated[UiPost, Depends(form("pipeline.manage"))]
+Manager = Annotated[UiUser, Depends(page("locations.manage"))]
+ManagerPost = Annotated[UiPost, Depends(form("locations.manage"))]
 CREATE_FIELDS = ["label", "description"]
 EDIT_FIELDS = ["label", "description", "version"]
 
@@ -61,7 +61,7 @@ def create_root(request: Request, post: ManagerPost) -> HTMLResponse:
     _blank_to_none(fields, "description")
     try:
         with transaction(write=True) as db:
-            key = free_key(db, StorageRoot, fields["label"])
+            key = free_key(db, fields["label"])
             data = build(StorageRootCreate, {**fields, "key": key})
             created = storage_roots.create_root(db, post.user.actor, data)
     except AppError as error:

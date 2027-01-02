@@ -11,7 +11,7 @@
   <label>Description <input name="description" value="{{ values.description }}"></label>
   <button type="submit">Save</button>
 </form>
-{% if not root.archived_at and root.key != "primary" %}
+{% if not root.archived_at %}
 <h2>Archive</h2>
 <form method="post" action="/admin/storage-roots/{{ root.uuid }}/archive">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

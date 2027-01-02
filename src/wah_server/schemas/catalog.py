@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from wah_server.models import CatalogAssetStatus, CatalogFileStatus
+from wah_server.models import AssetStatus, FileStatus
 from wah_server.schemas.users import Strict
 
 FRAMES = r"^\d+(-\d+)?(,\d+(-\d+)?)*$"
@@ -182,7 +182,7 @@ class FileOut(Strict):
     size: int | None  # None until it is written
     checksum: str | None
     verified_at: dt.datetime | None
-    status: CatalogFileStatus
+    status: FileStatus
     outside_layout: bool
 
 
@@ -190,7 +190,7 @@ class AssetOut(Strict):
     id: str
     type: str
     name: str
-    status: CatalogAssetStatus
+    status: AssetStatus
     belongs_to: str | None
     made_from: list[str]
     used_in: list[str]

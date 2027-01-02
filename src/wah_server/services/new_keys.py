@@ -1,4 +1,4 @@
-"""Making the permanent key of a new setup item from its name."""
+"""Making the permanent key of a new location from its name."""
 
 import re
 import unicodedata
@@ -6,41 +6,14 @@ import unicodedata
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from wah_server.models import (
-    AssetType,
-    PathTemplate,
-    ProjectField,
-    RenderPreset,
-    ResolveProject,
-    StorageRoot,
-    Workflow,
-)
-from wah_server.templates import BUILTIN_FIELDS
+from wah_server.models import StorageRoot
 
-type Keyed = (
-    type[AssetType]
-    | type[StorageRoot]
-    | type[PathTemplate]
-    | type[Workflow]
-    | type[RenderPreset]
-    | type[ProjectField]
-)
 MAX_LENGTH = 32
 
 
-def free_key(db: Session, model: Keyed, name: str) -> str:
-    """`Other audio` gives `other_audio`, or `other_audio_2` if that is taken or archived."""
-    taken = set(db.scalars(select(model.key)))
-    return _first_free(name, taken | BUILTIN_FIELDS if model is ProjectField else taken)
-
-
-def free_resolve_project_key(db: Session, project_uuid: str, name: str) -> str:
-    """Free in its project only: every project can have an `edit`, which workflows name."""
-    in_project = ResolveProject.project.has(uuid=project_uuid)
-    return _first_free(name, set(db.scalars(select(ResolveProject.key).where(in_project))))
-
-
-def _first_free(name: str, taken: set[str]) -> str:
+def free_key(db: Session, name: str) -> str:
+    """`Other storage` gives `other_storage`, or `other_storage_2` if that is taken or archived."""
+    taken = set(db.scalars(select(StorageRoot.key)))
     base = _plain(name)
     key = base
     number = 2

@@ -1,4 +1,4 @@
-"""`wah-server dev-seed`: a fresh local setup in one command (dev-docs/12, tool T4)."""
+"""`wah-server dev-seed`: a fresh local setup in one command."""
 
 import socket
 from pathlib import Path
@@ -35,39 +35,18 @@ def test_seed_gives_a_ready_to_use_setup(
         headers = login(client, "marshall", DEV_PASSWORD) | station
         assert client.get("/api/v1/me", headers=headers).json()["must_change_password"] is False
         mounts = client.get("/api/v1/workstation/mounts", headers=headers).json()
-        project = client.get(f"/api/v1/projects/{env['WAH_PROJECT_UUID']}", headers=headers)
-        folders = client.get(
-            f"/api/v1/projects/{env['WAH_PROJECT_UUID']}/skeleton", headers=headers
-        )
-    assert {m["storage_root_key"]: m["mount_path"] for m in mounts} == {
-        "primary": str(isolated_db / "data" / "NAS"),
-        "lucid": str(isolated_db / "data" / "LUCID"),
-        "archive": str(isolated_db / "data" / "ARCHIVE"),
-        "video_server": str(isolated_db / "data" / "NAS"),
-        "podcast_storage": str(isolated_db / "data" / "NAS"),
-    }
-    assert project.json()["root_path"].startswith("02_PODCASTS/CAP/")
-    assert all(Path(f["absolute_path"]).is_dir() for f in folders.json())
-
-
-def test_seed_keys_work_for_their_workstation(capsys: pytest.CaptureFixture[str]) -> None:
-    env = seed(capsys)
-    station = {"X-WAH-Workstation": env["WAH_WORKSTATION_ID"]}
-    worker = {"Authorization": f"Bearer {env['WAH_RESOLVE_WORKER_KEY']}"} | station
-    copy_agent = {"Authorization": f"Bearer {env['WAH_COPY_AGENT_KEY']}"} | station
-    claim = {"worker_kind": "headless", "resolve_version": "20.0"}
-    with TestClient(create_app()) as client:
-        assert (
-            client.post("/api/v1/resolve-jobs/claim", json=claim, headers=worker).status_code == 204
-        )
-        # A valid key with a bad body gets past auth to validation.
-        assert client.post("/hooks/transfer/events", json={}, headers=copy_agent).status_code == 422
+        found = client.get("/api/v2/assets", params={"type": "project"}, headers=headers).json()
+    folders = {m["storage_root_key"]: Path(m["mount_path"]) for m in mounts}
+    data = isolated_db / "data"
+    assert folders == {key: data / key for key in ("podcast_storage", "video_server")}
+    assert all(folder.is_dir() for folder in folders.values())
+    assert [project["name"] for project in found["items"]] == ["WAH Test"]
 
 
 def test_seed_twice_starts_fresh(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     first = seed(capsys, "--root", str(tmp_path / "mounts"))
     second = seed(capsys, "--root", str(tmp_path / "mounts"))
-    assert first["WAH_PROJECT_UUID"] != second["WAH_PROJECT_UUID"]
+    assert first["WAH_WORKSTATION_ID"] != second["WAH_WORKSTATION_ID"]
 
 
 def test_seed_refuses_a_database_outside_tmp(

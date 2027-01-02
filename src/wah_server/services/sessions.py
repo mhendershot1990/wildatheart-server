@@ -18,7 +18,7 @@ from wah_server.auth.tokens import new_session_token, sha256_hex
 from wah_server.config import get_settings
 from wah_server.db.types import utcnow
 from wah_server.errors import AppError
-from wah_server.models import AccessToken, Role, TokenKind, User
+from wah_server.models import ADMIN_ROLE, AccessToken, TokenKind, User
 from wah_server.services import audit
 
 log = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ def change_password(db: Session, actor: Actor, session_id: int, change: tuple[st
         raise AppError(401, "unauthenticated", "Session not found.")
     if not verify_password(user.password_hash, current):
         raise AppError(403, "wrong_password", "Current password is wrong.")
-    validate_password(new, username=user.username, is_admin=user.role == Role.ADMIN)
+    validate_password(new, username=user.username, is_admin=user.role == ADMIN_ROLE)
     user.password_hash = hash_password(new)
     user.must_change_password = False
     db.flush()

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.db.base import Base
-from wah_server.models import AuditLog, Config
+from wah_server.models import AuditLog
 from wah_server.services import event_feed
 from wah_server.services.common import PageRequest
 
@@ -54,7 +54,7 @@ def diff(before: dict[str, Any], after: dict[str, Any]) -> Change:
 def _entity_type(entity: Base | EntityRef) -> str:
     if isinstance(entity, EntityRef):
         return entity.entity_type
-    return entity.config_kind.value if isinstance(entity, Config) else entity.__tablename__
+    return entity.__tablename__
 
 
 def record(

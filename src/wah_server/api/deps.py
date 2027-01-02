@@ -9,6 +9,8 @@ from wah_server.auth import permissions
 from wah_server.auth.principal import Principal
 from wah_server.auth.resolve import RequestInfo, apply_touch, needs_touch, resolve, unauthenticated
 from wah_server.db.engine import transaction
+from wah_server.services.catalog.roles import require_action
+from wah_server.services.catalog.schema_file import Action
 from wah_server.services.common import PageRequest
 
 
@@ -56,6 +58,18 @@ def require(capability: str) -> Callable[..., Principal]:
 
     def dependency(principal: Annotated[Principal, Depends(current_principal)]) -> Principal:
         permissions.check(principal, capability)
+        return principal
+
+    return dependency
+
+
+def allowed(action: Action) -> Callable[..., Principal]:
+    """Dependency factory: the caller's role in schema.yml can do this."""
+
+    def dependency(principal: Annotated[Principal, Depends(current_principal)]) -> Principal:
+        permissions.check_password_set(principal)
+        with transaction(write=False) as db:
+            require_action(db, principal.role, action)
         return principal
 
     return dependency

@@ -8,12 +8,12 @@ from sqlalchemy.orm import Session, aliased
 
 from wah_server.errors import AppError
 from wah_server.models import (
-    CatalogAsset,
-    CatalogAssetStatus,
-    CatalogFile,
-    CatalogFileStatus,
-    CatalogLink,
-    Role,
+    ADMIN_ROLE,
+    Asset,
+    AssetFile,
+    AssetLink,
+    AssetStatus,
+    FileStatus,
     User,
 )
 from wah_server.services.catalog.drafts import fits
@@ -22,7 +22,7 @@ from wah_server.services.catalog.presets import all_presets, preset_problems
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.unique import unique_key
 
-EXISTS = CatalogAsset.status != CatalogAssetStatus.DELETED
+EXISTS = Asset.status != AssetStatus.DELETED
 
 
 def conflicts(db: Session, old: Schema | None, new: Schema) -> list[str]:
@@ -34,45 +34,43 @@ def conflicts(db: Session, old: Schema | None, new: Schema) -> list[str]:
     return found or _repeats(db, old, new)
 
 
-def new_unique_keys(
-    db: Session, old: Schema, new: Schema
-) -> Iterator[tuple[CatalogAsset, str | None]]:
+def new_unique_keys(db: Session, old: Schema, new: Schema) -> Iterator[tuple[Asset, str | None]]:
     """The key of every asset whose type changes what must be unique."""
     kept = new.types.keys() & old.types.keys()
     changed = [key for key in kept if new.types[key].unique != old.types[key].unique]
-    for asset in db.scalars(select(CatalogAsset).where(EXISTS, CatalogAsset.type.in_(changed))):
+    for asset in db.scalars(select(Asset).where(EXISTS, Asset.type.in_(changed))):
         yield asset, unique_key(new, asset.type, Subject.of(asset))
 
 
 def _roles(db: Session, new: Schema) -> Iterator[str]:
     stmt = select(User.username, User.role).where(User.is_active).order_by(User.username)
     for username, role in db.execute(stmt):
-        if role != Role.ADMIN and role not in new.roles:
+        if role != ADMIN_ROLE and role not in new.roles:
             yield f"roles: {username} still has the role '{role}'"
 
 
 def _types(db: Session, new: Schema) -> Iterator[str]:
-    used = select(CatalogAsset.type, func.count()).where(EXISTS).group_by(CatalogAsset.type)
+    used = select(Asset.type, func.count()).where(EXISTS).group_by(Asset.type)
     for key, count in db.execute(used):
         if key not in new.types:
             yield f"types: '{key}' can't be removed, {count} assets use it"
 
 
 def _locations(db: Session, new: Schema) -> Iterator[str]:
-    files = select(CatalogFile.location).where(CatalogFile.status != CatalogFileStatus.DELETED)
-    assets = select(CatalogAsset.location).where(EXISTS, CatalogAsset.location.is_not(None))
+    files = select(AssetFile.location).where(AssetFile.status != FileStatus.DELETED)
+    assets = select(Asset.location).where(EXISTS, Asset.location.is_not(None))
     for key in sorted(set(db.scalars(files)) | {key for key in db.scalars(assets) if key}):
         if key not in new.locations:
             yield f"locations: '{key}' can't be removed, it is in use"
 
 
 def _homes(db: Session, new: Schema) -> Iterator[str]:
-    home = aliased(CatalogAsset)
+    home = aliased(Asset)
     stmt = (
-        select(CatalogAsset.type, home.type, func.count())
-        .outerjoin(home, home.id == CatalogAsset.home_id)
+        select(Asset.type, home.type, func.count())
+        .outerjoin(home, home.id == Asset.home_id)
         .where(EXISTS)
-        .group_by(CatalogAsset.type, home.type)
+        .group_by(Asset.type, home.type)
     )
     for key, home_type, count in db.execute(stmt):
         allowed = new.types[key].belongs_to
@@ -83,13 +81,13 @@ def _homes(db: Session, new: Schema) -> Iterator[str]:
 
 
 def _links(db: Session, new: Schema) -> Iterator[str]:
-    other = aliased(CatalogAsset)
+    other = aliased(Asset)
     stmt = (
-        select(CatalogAsset.type, CatalogLink.kind, other.type, func.count())
-        .join(CatalogLink, CatalogLink.asset_id == CatalogAsset.id)
-        .join(other, other.id == CatalogLink.other_id)
+        select(Asset.type, AssetLink.kind, other.type, func.count())
+        .join(AssetLink, AssetLink.asset_id == Asset.id)
+        .join(other, other.id == AssetLink.other_id)
         .where(EXISTS)
-        .group_by(CatalogAsset.type, CatalogLink.kind, other.type)
+        .group_by(Asset.type, AssetLink.kind, other.type)
     )
     for key, kind, other_type, count in db.execute(stmt):
         if other_type not in getattr(new.types[key], kind.value):
@@ -98,9 +96,7 @@ def _links(db: Session, new: Schema) -> Iterator[str]:
 
 def _fields(db: Session, old: Schema, new: Schema) -> Iterator[str]:
     changed = [key for key in new.types if key in old.types and _fields_differ(old, new, key)]
-    stmt = select(CatalogAsset.type, CatalogAsset.fields).where(
-        EXISTS, CatalogAsset.type.in_(changed)
-    )
+    stmt = select(Asset.type, Asset.fields).where(EXISTS, Asset.type.in_(changed))
     broken: Counter[tuple[str, str]] = Counter()
     for key, fields in db.execute(stmt.execution_options(yield_per=1000)):
         for name, value in fields.items():

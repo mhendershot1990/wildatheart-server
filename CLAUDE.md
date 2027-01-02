@@ -1,6 +1,6 @@
 # wah-server
 
-Central API + SQLite database for the Wild at Heart pipeline (launcher, OffShoot hooks, Resolve worker). Design docs: `../dev-docs/` — read the relevant one before changing behaviour (data model: `02`, write rules: `03`, API: `04`, security: `05`).
+Central API + SQLite database for the Wild at Heart pipeline (Relay and the Resolve plugin). `/api/v2` is the asset system; `/api/v1` runs the server itself: sign-in, people, Macs, locations, software, backups and live events. Design docs: `../dev-docs/` — read the relevant one before changing behaviour (data model: `02`, write rules: `03`, API: `04`, security: `05`).
 
 ## Code size — hard limits
 
@@ -33,12 +33,11 @@ Exemptions are rare and need a reason a reviewer would accept: `# size: allow <r
 
 ## Structure rules (from `../dev-docs/01-architecture.md`)
 
-- **Routers don't write.** `api/v1/*` validates, checks auth, calls one service function. Nothing else.
+- **Routers don't write.** `api/*` validates, checks auth, calls one service function. Nothing else.
 - **One service call = one transaction**, with its audit row inside it (`../dev-docs/03-write-logic.md`).
-- Status changes only via the transition tables; derived statuses only via `recompute_*`.
 - Everything stored is an asset: one row in `assets`, its files in `asset_files` (one row per file per place). Don't add a parallel table for a new kind of file.
-- Prefer a column, or a new `config` kind for setup data, over a new table.
-- Setup is written only through `services/config_store.py`, which checks each body against its kind's Pydantic model.
+- The server never knows what a type means. Types, fields, paths and roles come from the studio's `schema.yml` (`services/catalog/`).
+- Prefer a column over a new table.
 - One module per responsibility; a module over ~250 lines is a sign it has two.
 
 For the full rulebook and the refactoring playbook, use the `clean-code` skill (`/clean-code` reviews your current changes).

@@ -130,9 +130,9 @@ def test_checking_a_path_uses_the_index(events: Studio, project: dict[str, Any])
     plans: list[str] = []
 
     def explain(_: Any, cursor: Any, sql: str, params: Any, *__: Any) -> None:
-        if sql.startswith("SELECT") and "catalog_files.path_key" in sql.partition("WHERE")[2]:
+        if sql.startswith("SELECT") and "asset_files.path_key" in sql.partition("WHERE")[2]:
             rows = cursor.connection.execute(f"EXPLAIN QUERY PLAN {sql}", params)
-            plans.extend(row[3] for row in rows if "catalog_files" in row[3])
+            plans.extend(row[3] for row in rows if "asset_files" in row[3])
 
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", explain)
@@ -142,4 +142,4 @@ def test_checking_a_path_uses_the_index(events: Studio, project: dict[str, Any])
     finally:
         event.remove(engine, "before_cursor_execute", explain)
     assert len(plans) >= 2
-    assert all("USING" in plan and "uq_catalog_files_live_path" in plan for plan in plans), plans
+    assert all("USING" in plan and "uq_asset_files_live_path" in plan for plan in plans), plans

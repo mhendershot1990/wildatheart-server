@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogFile, CatalogFileStatus
+from wah_server.models import Asset, AssetFile, AssetStatus, FileStatus
 from wah_server.schemas.catalog import ReserveIn, ReservePreview
 from wah_server.services.catalog.assets import NewAsset, create_asset, find_sent
 from wah_server.services.catalog.drafts import check_draft, check_required, refused
@@ -19,22 +19,22 @@ from wah_server.services.catalog.schema_store import current_schema, layout_for
 from wah_server.services.catalog.unique import count_key, next_number
 
 
-def reserve(db: Session, actor: Actor, message: ReserveIn) -> CatalogAsset:
+def reserve(db: Session, actor: Actor, message: ReserveIn) -> Asset:
     """Give a new asset its paths and hold them. Asking again gives the same answer."""
     known = find_sent(db, message.id, message.type)
     if known is not None:
-        if known.status is CatalogAssetStatus.DELETED:
+        if known.status is AssetStatus.DELETED:
             raise AppError(409, "released", "Those paths were released. Ask with a new id.")
         return known
     new, paths = _next_free(db, message)
     mounted(db, actor, new.place.location or "")
     asset = create_asset(db, actor, new)
     asset.files = [
-        CatalogFile(
+        AssetFile(
             location=new.place.location,
             path=path,
             path_key=compare_key(path),
-            status=CatalogFileStatus.RESERVED,
+            status=FileStatus.RESERVED,
         )
         for path in paths
     ]
@@ -55,7 +55,7 @@ def _next_free(db: Session, message: ReserveIn) -> tuple[NewAsset, list[str]]:
     subject = check_draft(db, current_schema(db), message)
     _, schema = layout_for(db, subject.home)
     check_required(schema.types[message.type], subject)
-    held = CatalogAssetStatus.RESERVED
+    held = AssetStatus.RESERVED
     counter = counter_of(schema, file_rule(db, schema, message, subject))
     if counter is None:
         place, paths = file_paths(db, schema, message, subject)
@@ -73,17 +73,17 @@ def _next_free(db: Session, message: ReserveIn) -> tuple[NewAsset, list[str]]:
         number += 1
 
 
-def _owner(db: Session, location: str | None, paths: list[str]) -> CatalogAsset | None:
+def _owner(db: Session, location: str | None, paths: list[str]) -> Asset | None:
     """The asset that already has one of these paths."""
     keys = {compare_key(path) for path in paths}
     if len(keys) < len(paths):
         raise refused("Two of these files would get the same name.")
     stmt = (
-        select(CatalogAsset)
-        .join(CatalogAsset.files)
+        select(Asset)
+        .join(Asset.files)
         .where(
-            CatalogFile.location == location,
-            CatalogFile.path_key.in_(keys),
+            AssetFile.location == location,
+            AssetFile.path_key.in_(keys),
             IS_LIVE,
         )
     )
