@@ -5,11 +5,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from wah_server.api.deps import if_match, page_request
-from wah_server.api.v2.deps import allowed
+from wah_server.api.deps import allowed, if_match, page_request
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
-from wah_server.models import CatalogAsset
+from wah_server.models import Asset
 from wah_server.schemas.catalog import (
     AssetDraft,
     AssetEdit,
@@ -61,7 +60,7 @@ def list_similar(
 @router.get("/assets/{asset_id}", response_model=AssetOut)
 def get_asset(asset_id: UUID, reader: Reader) -> AssetOut:
     with transaction(write=False) as db:
-        return assets_out(db, reader.actor, [get_by_uuid(db, CatalogAsset, str(asset_id))])[0]
+        return assets_out(db, reader.actor, [get_by_uuid(db, Asset, str(asset_id))])[0]
 
 
 @router.post("/assets", response_model=AssetOut, status_code=201)

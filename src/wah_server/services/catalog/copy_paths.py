@@ -4,7 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from wah_server.models import CatalogAsset
+from wah_server.models import Asset
 from wah_server.schemas.catalog import (
     AssetDraft,
     PathChoice,
@@ -50,7 +50,7 @@ def path_choices(db: Session, schema: Schema, key: str) -> list[PathChoice]:
     return found
 
 
-def variables(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
+def variables(schema: Schema, key: str, home: Asset) -> list[Variable]:
     """What a new path can be made of; nothing for a type that can't have one."""
     if not can_have_presets(schema, key):
         return []
@@ -63,7 +63,7 @@ def _of_the_file(schema: Schema) -> list[Variable]:
     return [Variable(token=t, label=_label(t.partition(":")[0]), plain=False) for t in found]
 
 
-def _of_its_home(schema: Schema, key: str, home: CatalogAsset) -> list[Variable]:
+def _of_its_home(schema: Schema, key: str, home: Asset) -> list[Variable]:
     """Its own fields, and of what it sits under: the name, and what that folder is made from."""
     found = [Variable(token=n, label=_label(n), plain=True) for n in _in_text(schema, key)]
     for asset in homes_of(home):
@@ -100,7 +100,7 @@ def readable(schema: Schema, key: str, pattern: str) -> str:
 
 def preview_path(db: Session, ask: PathPreviewIn) -> PathPreviewOut:
     """The folder a path that isn't saved yet would give. What is still blank shows as {day}."""
-    home = get_by_uuid(db, CatalogAsset, str(ask.belongs_to))
+    home = get_by_uuid(db, Asset, str(ask.belongs_to))
     schema = current_schema(db)
     preset = checked_preset(schema, ask)
     draft = AssetDraft(type=ask.type, belongs_to=UUID(home.uuid), fields=ask.fields, name=ask.name)

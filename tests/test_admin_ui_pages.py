@@ -6,11 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from tests.catalog_helpers import EVENTS, load
 from tests.conftest import PASSWORD, make_user
 from tests.ui_helpers import csrf_from, post_form, ui_login
 from wah_server.admin_ui import pages_audit
 from wah_server.db.engine import transaction
-from wah_server.models import AccessToken, AuditLog, Role, User, Workstation
+from wah_server.models import ADMIN_ROLE, AccessToken, AuditLog, User, Workstation
 from wah_server.services import backups
 
 NEW_USER = {
@@ -24,14 +25,14 @@ STATION = {
     "hostname": "edit-01.local",
     "display_name": "Edit 1",
     "os": "macos",
-    "primary_mount": "/Volumes/Media",
 }
 KEY_PATTERN = re.compile(r"wah_[0-9a-f]{8}_[A-Za-z0-9_-]{20,}")
 
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    make_user("admin", Role.ADMIN)
+    load(EVENTS)
+    make_user("admin", ADMIN_ROLE)
     assert ui_login(client, "admin").status_code == 303
     return client
 
@@ -99,7 +100,7 @@ def test_forms_without_a_valid_csrf_token_change_nothing(
 
 
 def test_edit_user_with_a_stale_version_shows_a_conflict(admin: TestClient) -> None:
-    make_user("dana", Role.EDITOR)
+    make_user("dana", "editor")
     page = f"/admin/users/{_one(User, username='dana').uuid}"
     html = admin.get(page).text
     version = _version_on(html)
@@ -120,11 +121,11 @@ def test_last_admin_cannot_be_demoted(admin: TestClient) -> None:
     response = post_form(admin, page, page, form)
     assert response.status_code == 409
     assert "last active admin" in response.text
-    assert _one(User, username="admin").role == Role.ADMIN
+    assert _one(User, username="admin").role == ADMIN_ROLE
 
 
 def test_reset_password_shows_the_temporary_password_once(admin: TestClient) -> None:
-    make_user("dana", Role.EDITOR)
+    make_user("dana", "editor")
     page = f"/admin/users/{_one(User, username='dana').uuid}"
     response = post_form(admin, page, f"{page}/reset-password", {})
     temporary = re.search(r'<p class="secret"><code>([^<]+)</code>', response.text)
@@ -134,7 +135,7 @@ def test_reset_password_shows_the_temporary_password_once(admin: TestClient) -> 
 
 
 def test_create_key_shows_it_once_then_never(admin: TestClient) -> None:
-    form = {"name": "hook", "kind": "copy_agent", "scopes": ["hooks:transfer"]}
+    form = {"name": "hook", "kind": "menubar", "scopes": ["admin:backup"]}
     token = csrf_from(admin.get("/admin/api-keys").text)
     response = admin.post("/admin/api-keys", data={**form, "csrf_token": token})
     assert response.status_code == 200
@@ -153,8 +154,8 @@ def test_key_create_with_workstation_and_expiry(admin: TestClient) -> None:
     station = _create_station(admin)
     form = {
         "name": "worker",
-        "kind": "resolve_worker",
-        "scopes": ["proxy:work", "projects:read"],
+        "kind": "script",
+        "scopes": ["admin:read"],
         "workstation_uuid": station.uuid,
         "expires_on": "2030-01-31",
     }
@@ -196,10 +197,10 @@ def test_revoke_key_asks_first_then_revokes(admin: TestClient) -> None:
 def test_workstation_create_and_edit(admin: TestClient) -> None:
     station = _create_station(admin)
     page = f"/admin/workstations/{station.uuid}"
-    form = {"display_name": "Edit One", "is_render_node": "1"}
+    form = {"display_name": "Edit One"}
     response = post_form(admin, page, page, {**form, "version": "1"})
     assert "Saved." in response.text
-    assert _one(Workstation, uuid=station.uuid).is_render_node
+    assert _one(Workstation, uuid=station.uuid).display_name == "Edit One"
     stale = post_form(admin, page, page, {**form, "version": "1"})
     assert stale.status_code == 409
     assert _audit_actors("workstation.create") == ["user:admin"]
@@ -247,6 +248,6 @@ def test_back_up_now_while_one_runs(admin: TestClient) -> None:
 
 
 def test_login_page_password_is_never_echoed(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     response = ui_login(client, "admin", "wrong-" + PASSWORD)
     assert PASSWORD not in response.text

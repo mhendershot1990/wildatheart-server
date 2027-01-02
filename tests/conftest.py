@@ -17,13 +17,15 @@ from wah_server.auth.ratelimit import login_limiter
 from wah_server.config import get_settings
 from wah_server.db.engine import dispose_engine, transaction
 from wah_server.db.migrate import upgrade_to_head
-from wah_server.models import Role, User
-from wah_server.schemas.assets import AssetTypeCreate
+from wah_server.models import ADMIN_ROLE, User
 from wah_server.schemas.users import UserCreate
-from wah_server.services import asset_types, users
+from wah_server.services import users
+from wah_server.services.catalog.schema_load import load_schema
+from wah_server.services.catalog.schema_store import find_schema
 
 pytest_plugins = ["tests.catalog_helpers"]  # the `events` and `project` fixtures
 
+EVENTS_SCHEMA = Path(__file__).parents[1] / "examples/schema/events-studio.yml"
 PASSWORD = "correct-horse-battery-staple"
 
 
@@ -31,7 +33,6 @@ def _point_settings_at(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WAH_DB_PATH", str(folder / "data" / "wah.db"))
     monkeypatch.setenv("WAH_BACKUP_DIR", str(folder / "nas" / "wah-db-backups"))
     monkeypatch.setenv("WAH_BACKUP_STAGING_DIR", str(folder / "data" / "backup-staging"))
-    monkeypatch.setenv("WAH_WATCHDOG_INTERVAL_S", "0")  # tests call run_watchdog directly
     get_settings.cache_clear()
     dispose_engine()
 
@@ -67,8 +68,11 @@ def client() -> Iterator[TestClient]:
         yield test_client
 
 
-def make_user(username: str, role: str = Role.VIEWER, *, must_change: bool = False) -> User:
+def make_user(username: str, role: str = "viewer", *, must_change: bool = False) -> User:
+    """A person who can sign in. Roles other than admin come from a schema, so it loads one."""
     with transaction(write=True) as db:
+        if role != ADMIN_ROLE and find_schema(db) is None:
+            load_schema(db, Actor.system("test"), EVENTS_SCHEMA.read_text(encoding="utf-8"))
         data = UserCreate(
             username=username, display_name=username.title(), role=role, password=PASSWORD
         )
@@ -85,13 +89,5 @@ def login(client: TestClient, username: str, password: str = PASSWORD) -> dict[s
 
 @pytest.fixture
 def admin_headers(client: TestClient) -> dict[str, str]:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     return login(client, "admin")
-
-
-def make_asset_types(*keys: str) -> None:
-    """Studio asset types a test needs (only `ocf`/`proxy` are seeded)."""
-    with transaction(write=True) as db:
-        for key in keys:
-            data = AssetTypeCreate(key=key, label=key.replace("_", " ").title())
-            asset_types.create_asset_type(db, Actor.system("test"), data)

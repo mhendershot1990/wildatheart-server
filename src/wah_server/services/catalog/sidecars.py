@@ -5,7 +5,7 @@ from uuid import uuid5
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
-from wah_server.models import CatalogAsset
+from wah_server.models import Asset
 from wah_server.schemas.catalog import AssetIn
 from wah_server.services.catalog.assets import place_for, save_asset
 from wah_server.services.catalog.drafts import check_draft
@@ -13,7 +13,7 @@ from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.catalog.schema_store import current_schema
 
 
-def save_with_sidecars(db: Session, actor: Actor, message: AssetIn) -> tuple[CatalogAsset, bool]:
+def save_with_sidecars(db: Session, actor: Actor, message: AssetIn) -> tuple[Asset, bool]:
     """Record an asset, and its sidecars beside it. With only sidecars, they belong to its home."""
     schema = current_schema(db)
     kind = _sidecar_type(schema, message.type)

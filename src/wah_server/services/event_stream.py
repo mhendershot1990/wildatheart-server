@@ -17,21 +17,15 @@ from wah_server.services import events
 # own keep-alive comment every 15 s.
 RECHECK_S = 60.0
 RETRY_MS = 3_000
-# Event type prefix -> capabilities that may see it (any one); everything else is project data.
-READERS: dict[str, tuple[str, ...]] = {
-    "software": ("software.read",),
-    "system": ("admin.read",),
-    "resolve_job": ("projects.read", "resolve.work"),
-}
-PROJECT_READERS = ("projects.read",)
+# Event type prefix -> the capability that may see it.
+READERS = {"software": "software.read", "system": "admin.read"}
 
 CredentialCheck = Callable[[], bool]
 
 
 def may_see(principal: Principal, event: events.Event) -> bool:
     """Whether the caller may read this event's kind of data."""
-    readers = READERS.get(event.type.split(".")[0], PROJECT_READERS)
-    return any(is_allowed(principal, capability) for capability in readers)
+    return is_allowed(principal, READERS[event.type.split(".")[0]])
 
 
 def credentials_valid(token: str, info: RequestInfo) -> bool:

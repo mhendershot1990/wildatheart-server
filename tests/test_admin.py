@@ -5,20 +5,21 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from tests.catalog_helpers import EVENTS, load
 from wah_server.db.engine import transaction
 
 H = dict[str, str]
 NEW_USER = {
     "username": "sam",
     "display_name": "Sam",
-    "role": "assistant",
+    "role": "editor",
     "password": "blue-ferry-lantern-42",
 }
 WORKSTATION = {
     "hostname": "edit-bay-2",
     "display_name": "Edit Bay 2",
     "os": "macos",
-    "mounts": {"primary": "/Volumes/WAH-MEDIA"},
+    "mounts": {"video_server": "/Volumes/WAH-MEDIA"},
 }
 
 
@@ -27,6 +28,12 @@ def _create_key(client: TestClient, headers: H, **extra: object) -> dict:
     response = client.post("/api/v1/admin/api-keys", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.fixture(autouse=True)
+def studio_schema() -> None:
+    """The roles and the location these tests use."""
+    load(EVENTS)
 
 
 def test_create_user_is_audited(client: TestClient, admin_headers: H) -> None:

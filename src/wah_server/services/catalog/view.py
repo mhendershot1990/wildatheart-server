@@ -5,12 +5,12 @@ from collections.abc import Sequence
 from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
-from wah_server.models import CatalogAsset, CatalogFile, CatalogLinkKind, Workstation
+from wah_server.models import Asset, AssetFile, LinkKind, Workstation
 from wah_server.schemas.catalog import AssetOut, FileOut
 from wah_server.services.catalog.links import link_ids
 
 
-def assets_out(db: Session, actor: Actor, assets: Sequence[CatalogAsset]) -> list[AssetOut]:
+def assets_out(db: Session, actor: Actor, assets: Sequence[Asset]) -> list[AssetOut]:
     """Assets with their files, as the Mac that asks sees them."""
     links = link_ids(db, assets)
     station = actor.workstation_id
@@ -22,8 +22,8 @@ def assets_out(db: Session, actor: Actor, assets: Sequence[CatalogAsset]) -> lis
             name=asset.name,
             status=asset.status,
             belongs_to=asset.home.uuid if asset.home else None,
-            made_from=links.get((asset.id, CatalogLinkKind.MADE_FROM), []),
-            used_in=links.get((asset.id, CatalogLinkKind.USED_IN), []),
+            made_from=links.get((asset.id, LinkKind.MADE_FROM), []),
+            used_in=links.get((asset.id, LinkKind.USED_IN), []),
             location=asset.location,
             folder=asset.folder,
             path_name=asset.path_name,
@@ -38,7 +38,7 @@ def assets_out(db: Session, actor: Actor, assets: Sequence[CatalogAsset]) -> lis
     ]
 
 
-def _file_out(file: CatalogFile, mounts: dict[str, str]) -> FileOut:
+def _file_out(file: AssetFile, mounts: dict[str, str]) -> FileOut:
     mount = mounts.get(file.location)
     return FileOut(
         location=file.location,

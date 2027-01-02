@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from tests.catalog_helpers import EVENTS, Studio, load, studio
 from tests.conftest import make_user
 from tests.ui_helpers import post_form, ui_login
-from wah_server.models import Role
+from wah_server.models import ADMIN_ROLE
 
 PAGE = "/admin/assets"
 
@@ -123,10 +123,10 @@ def test_the_schema_page_shows_what_is_loaded(admin: TestClient) -> None:
 
 
 def test_without_a_schema_and_for_others(client: TestClient) -> None:
-    make_user("root", Role.ADMIN)
-    make_user("viewer", Role.VIEWER)
+    make_user("root", ADMIN_ROLE)
     ui_login(client, "root")
     assert "No schema is loaded yet" in client.get(PAGE).text
     assert "No schema is loaded yet" in client.get("/admin/schema").text
+    make_user("viewer", "viewer")
     ui_login(client, "viewer")
     assert client.get(PAGE).status_code == 403

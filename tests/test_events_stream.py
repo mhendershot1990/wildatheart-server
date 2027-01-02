@@ -12,7 +12,7 @@ import uvicorn
 
 from tests.conftest import PASSWORD, make_user
 from wah_server.app import create_app
-from wah_server.models import Role
+from wah_server.models import ADMIN_ROLE
 from wah_server.services import event_stream
 
 H = dict[str, str]
@@ -44,7 +44,7 @@ def http(server: str) -> Iterator[httpx2.Client]:
 
 
 def sign_in(http: httpx2.Client) -> H:
-    make_user("pat", Role.PRODUCER)
+    make_user("pat", ADMIN_ROLE)
     body = {"username": "pat", "password": PASSWORD}
     token = http.post("/api/v1/auth/login", json=body).json()["token"]
     return {"Authorization": f"Bearer {token}"}
@@ -64,31 +64,25 @@ def next_event(lines: Iterator[str]) -> dict[str, str]:
     raise AssertionError(f"stream ended; got {fields}")
 
 
-def rename(http: httpx2.Client, headers: H, project: dict, version: int) -> None:
-    url = f"/api/v1/projects/{project['uuid']}"
-    body = {"name": f"Renamed {version}"}
-    response = http.patch(url, json=body, headers={**headers, "If-Match": str(version)})
-    assert response.status_code == 200, response.text
+def back_up(http: httpx2.Client, headers: H) -> None:
+    assert http.post("/api/v1/admin/backups", headers=headers).status_code == 202
 
 
 def test_a_client_receives_a_real_change_and_replays_after_reconnect(http: httpx2.Client) -> None:
     headers = sign_in(http)
-    project = http.post("/api/v1/projects", json={"code": "SSE-1", "name": "S"}, headers=headers)
-    project = project.json()
     with http.stream("GET", "/api/v1/events", headers=headers) as stream:
         assert stream.headers["content-type"].startswith("text/event-stream")
         lines = stream.iter_lines()
         assert next(lines) == ": connected", "subscribed before any change is made"
-        rename(http, headers, project, 1)
+        back_up(http, headers)
         first = next_event(lines)
-    assert first["event"] == "project.updated"
-    assert project["uuid"] in first["data"]
+    assert first["event"] == "system.backup"
 
-    rename(http, headers, project, 2)  # while disconnected
+    back_up(http, headers)  # while disconnected
     replay = {**headers, "Last-Event-ID": first["id"]}
     with http.stream("GET", "/api/v1/events", headers=replay) as stream:
         missed = next_event(stream.iter_lines())
-    assert missed["event"] == "project.updated"
+    assert missed["event"] == "system.backup"
     assert missed["id"] != first["id"]
 
 

@@ -8,7 +8,7 @@ from wah_server.backup.manifest import Kind
 
 
 class AdminSummary(BaseModel):
-    """What the menu bar app shows. Offloads, issues and proxy jobs are added with those phases."""
+    """What the menu bar app shows."""
 
     version: str
     started_at: datetime

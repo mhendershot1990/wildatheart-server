@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset
+from wah_server.models import Asset
 from wah_server.services.catalog.drafts import refused
 from wah_server.services.catalog.patterns import Subject, compare_key
 from wah_server.services.catalog.schema_file import Schema
@@ -22,8 +22,8 @@ def check_unique(
     db: Session, schema: Schema, type_key: str, key: str | None, *, but: int | None = None
 ) -> None:
     """409 if another asset than `but` already has this key."""
-    stmt = select(CatalogAsset).where(
-        CatalogAsset.type == type_key, CatalogAsset.unique_key == key, CatalogAsset.id != (but or 0)
+    stmt = select(Asset).where(
+        Asset.type == type_key, Asset.unique_key == key, Asset.id != (but or 0)
     )
     taken = db.scalar(stmt) if key is not None else None
     if taken is not None:
@@ -40,7 +40,7 @@ def count_key(schema: Schema, counter: str, type_key: str, subject: Subject) -> 
 
 def next_number(db: Session, key: str, start: int) -> int:
     """One more than the highest ever handed out: a number is never used twice."""
-    highest = db.scalar(select(func.max(CatalogAsset.number)).where(CatalogAsset.count_key == key))
+    highest = db.scalar(select(func.max(Asset.number)).where(Asset.count_key == key))
     return start if highest is None else highest + 1
 
 

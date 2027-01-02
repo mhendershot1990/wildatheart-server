@@ -16,7 +16,7 @@ from wah_server.admin_ui.rendering import build, checked, record_version, render
 from wah_server.admin_ui.session import UiPost, UiUser, form, page
 from wah_server.db.engine import transaction
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogLinkKind
+from wah_server.models import Asset, AssetStatus, LinkKind
 from wah_server.schemas.catalog import AssetEdit, AssetIn
 from wah_server.services.catalog import assets, edit
 from wah_server.services.catalog.presets import presets_for
@@ -38,7 +38,7 @@ class BrowseQuery(BaseModel):
     cursor: str | None = None
 
 
-def _groups(db: Session, schema: Schema, home: CatalogAsset | None, query: BrowseQuery) -> Any:
+def _groups(db: Session, schema: Schema, home: Asset | None, query: BrowseQuery) -> Any:
     """A list for each type that belongs here, with a form for the types that hold others."""
     holders = {other for rule in schema.types.values() for other in rule.belongs_to}
     holders -= set(main_types(schema))  # those are added on the first page
@@ -78,7 +78,7 @@ def _list_page(
 ) -> HTMLResponse:
     """One type's list, e.g. every program."""
     with transaction(write=False) as db:
-        home = get_by_uuid(db, CatalogAsset, str(query.home)) if query.home else None
+        home = get_by_uuid(db, Asset, str(query.home)) if query.home else None
         groups = list(_groups(db, current_schema(db), home, query))
     return render(request, "assets.html", me, {"groups": groups, "home": home, **context}, status)
 
@@ -89,8 +89,8 @@ def asset_page(
     """One asset, with what is in it and a form to correct it."""
     with transaction(write=False) as db:
         schema = current_schema(db)
-        asset = get_by_uuid(db, CatalogAsset, uuid)
-        kinds = {"Made from": CatalogLinkKind.MADE_FROM, "Used in": CatalogLinkKind.USED_IN}
+        asset = get_by_uuid(db, Asset, uuid)
+        kinds = {"Made from": LinkKind.MADE_FROM, "Used in": LinkKind.USED_IN}
         full = {
             "asset": asset,
             "label": schema.types[asset.type].label,
@@ -103,7 +103,7 @@ def asset_page(
             "path_names": list(presets_for(db, asset.type)),
             "path_name": asset.path_name,
             "groups": list(_groups(db, schema, asset, BrowseQuery())),
-            "is_removed": asset.status is CatalogAssetStatus.DELETED,
+            "is_removed": asset.status is AssetStatus.DELETED,
             **context,
         }
     return render(request, "asset.html", me, full, status)
@@ -171,7 +171,7 @@ def correct(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
     try:
         with transaction(write=True) as db:
             schema = current_schema(db)
-            asset = get_by_uuid(db, CatalogAsset, uuid)
+            asset = get_by_uuid(db, Asset, uuid)
             values = read_fields(schema, asset.type, post.form)
             context["fields"] = _refilled(form_fields(schema, asset.type, {}), values)
             context["path_name"] = text(post.form, "path_name") or None
@@ -190,7 +190,7 @@ def correct(request: Request, uuid: str, post: ManagerPost) -> HTMLResponse:
 def remove(request: Request, uuid: str, post: ManagerPost) -> Any:
     try:
         with transaction(write=True) as db:
-            home = get_by_uuid(db, CatalogAsset, uuid).home
+            home = get_by_uuid(db, Asset, uuid).home
             version = record_version(text(post.form, "version"))
             edit.remove_asset(db, post.user.actor, uuid, version)
     except AppError as error:

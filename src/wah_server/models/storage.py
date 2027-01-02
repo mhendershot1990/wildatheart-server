@@ -7,9 +7,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from wah_server.db.base import Base, IdMixin, PublicIdMixin, TimestampMixin, VersionMixin
 
-# Code relies on this root: new path templates and projects default to it.
-PRIMARY_ROOT = "primary"
-
 
 class StorageRoot(IdMixin, PublicIdMixin, TimestampMixin, VersionMixin, Base):
     """A share files are written to (production NAS, a cloud filesystem, an archive)."""

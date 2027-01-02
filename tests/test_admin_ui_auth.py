@@ -12,7 +12,7 @@ from wah_server.app import create_app
 from wah_server.auth.ratelimit import login_limiter
 from wah_server.config import get_settings
 from wah_server.db.engine import transaction
-from wah_server.models import AccessToken, AuditLog, Role, User
+from wah_server.models import ADMIN_ROLE, AccessToken, AuditLog, User
 
 PAGES = ["/admin", "/admin/users", "/admin/api-keys", "/admin/workstations", "/admin/audit"]
 
@@ -31,7 +31,7 @@ def _user_count() -> int:
 
 
 def test_login_sets_a_strict_http_only_cookie(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     response = ui_login(client, "admin")
     assert response.status_code == 303
     assert response.headers["location"] == "/admin/assets"
@@ -44,14 +44,14 @@ def test_login_sets_a_strict_http_only_cookie(client: TestClient) -> None:
 
 
 def test_cookie_is_secure_in_production(prod_client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     response = ui_login(prod_client, "admin")
     assert response.status_code == 303
     assert "; secure" in response.headers["set-cookie"].lower()
 
 
 def test_login_is_audited_with_the_user_as_actor(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     ui_login(client, "admin")
     with transaction(write=False) as db:
         entry = db.scalars(select(AuditLog).where(AuditLog.action == "auth.login")).one()
@@ -59,7 +59,7 @@ def test_login_is_audited_with_the_user_as_actor(client: TestClient) -> None:
 
 
 def test_wrong_password_shows_the_form_again(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     response = ui_login(client, "admin", "wrong-password-xyz")
     assert response.status_code == 401
     assert "Wrong username or password." in response.text
@@ -68,7 +68,7 @@ def test_wrong_password_shows_the_form_again(client: TestClient) -> None:
 
 
 def test_lockout_still_applies(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     for _ in range(10):
         ui_login(client, "admin", "wrong-password-xyz")
     login_limiter.reset()  # the per-IP limit would answer 429 before the lockout check
@@ -78,14 +78,14 @@ def test_lockout_still_applies(client: TestClient) -> None:
 
 
 def test_login_is_rate_limited_per_ip(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     for _ in range(10):
         ui_login(client, "admin", "wrong-password-xyz")
     assert ui_login(client, "admin").status_code == 429
 
 
 def test_login_without_its_csrf_token_is_refused(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     client.get("/admin/login")
     form = {"username": "admin", "password": PASSWORD, "csrf_token": "forged"}
     response = client.post("/admin/login", data=form, follow_redirects=False)
@@ -101,7 +101,7 @@ def test_pages_redirect_to_login_when_signed_out(client: TestClient, page: str) 
 
 
 def test_non_admin_gets_a_403_page(client: TestClient) -> None:
-    make_user("ed", Role.EDITOR)
+    make_user("ed", "editor")
     ui_login(client, "ed")
     for page in PAGES:
         response = client.get(page)
@@ -111,7 +111,7 @@ def test_non_admin_gets_a_403_page(client: TestClient) -> None:
 
 
 def test_must_change_password_redirects_and_blocks_everything(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN, must_change=True)
+    make_user("admin", ADMIN_ROLE, must_change=True)
     ui_login(client, "admin")
     response = client.get("/admin/users", follow_redirects=False)
     assert response.headers["location"] == "/admin/password"
@@ -123,7 +123,7 @@ def test_must_change_password_redirects_and_blocks_everything(client: TestClient
 
 
 def test_changing_the_password_unlocks_the_pages(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN, must_change=True)
+    make_user("admin", ADMIN_ROLE, must_change=True)
     ui_login(client, "admin")
     new = "a-brand-new-passphrase"
     form = {"current_password": PASSWORD, "new_password": new, "repeat_password": new}
@@ -133,7 +133,7 @@ def test_changing_the_password_unlocks_the_pages(client: TestClient) -> None:
 
 
 def test_password_mismatch_is_shown_inline(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN, must_change=True)
+    make_user("admin", ADMIN_ROLE, must_change=True)
     ui_login(client, "admin")
     form = {"current_password": PASSWORD, "new_password": "a" * 20, "repeat_password": "b" * 20}
     response = post_form(client, "/admin/password", "/admin/password", form)
@@ -142,7 +142,7 @@ def test_password_mismatch_is_shown_inline(client: TestClient) -> None:
 
 
 def test_logout_needs_csrf_then_ends_the_session(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     ui_login(client, "admin")
     refused = client.post("/admin/logout", data={"csrf_token": "nope"}, follow_redirects=False)
     assert refused.status_code == 403
@@ -156,7 +156,7 @@ def test_logout_needs_csrf_then_ends_the_session(client: TestClient) -> None:
 
 
 def test_revoked_session_cookie_sends_you_to_login(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     ui_login(client, "admin")
     with transaction(write=True) as db:
         db.scalars(select(AccessToken)).one().revoked_at = db.scalars(select(User)).one().created_at
@@ -165,7 +165,7 @@ def test_revoked_session_cookie_sends_you_to_login(client: TestClient) -> None:
 
 
 def test_an_api_key_is_never_accepted_as_a_cookie(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     headers = login(client, "admin")
     body = {"name": "m", "kind": "menubar", "scopes": ["admin:read"]}
     key = client.post("/api/v1/admin/api-keys", json=body, headers=headers).json()["key"]
@@ -186,7 +186,7 @@ def test_pages_send_strict_security_headers(client: TestClient) -> None:
 
 
 def test_json_api_is_unchanged(client: TestClient) -> None:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     ui_login(client, "admin")
     response = client.get("/api/v1/admin/users")  # the cookie is not an API credential
     assert response.status_code == 401

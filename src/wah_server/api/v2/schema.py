@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from wah_server.api.v2.deps import allowed
+from wah_server.api.deps import allowed
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.services.catalog.schema_file import Schema

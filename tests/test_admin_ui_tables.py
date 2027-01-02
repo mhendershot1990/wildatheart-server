@@ -12,12 +12,12 @@ from tests.conftest import make_user
 from tests.ui_helpers import ui_login
 from wah_server.admin_ui import pages_tables
 from wah_server.db.engine import transaction
-from wah_server.models import AuditLog, Role, User, Workstation, WorkstationOS
+from wah_server.models import ADMIN_ROLE, AuditLog, User, Workstation, WorkstationOS
 
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    make_user("admin", Role.ADMIN)
+    make_user("admin", ADMIN_ROLE)
     assert ui_login(client, "admin").status_code == 303
     return client
 
@@ -31,7 +31,7 @@ def _add_stations(count: int) -> None:
                     hostname=host,
                     display_name=f"Edit {n}",
                     os=WorkstationOS.MACOS,
-                    mounts={"primary": "/Volumes/Media"},
+                    mounts={"video_server": "/Volumes/Media"},
                 )
             )
 
@@ -55,7 +55,7 @@ def test_viewers_are_turned_away_and_signed_out_users_sent_to_login(client: Test
     assert client.get("/admin/tables", follow_redirects=False).headers["location"] == (
         "/admin/login"
     )
-    make_user("vic", Role.VIEWER)
+    make_user("vic", "viewer")
     ui_login(client, "vic")
     assert client.get("/admin/tables").status_code == 403
     assert client.get("/admin/tables/users").status_code == 403

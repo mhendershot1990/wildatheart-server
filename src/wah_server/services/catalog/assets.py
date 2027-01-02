@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from wah_server.auth.principal import Actor
 from wah_server.errors import AppError
-from wah_server.models import CatalogAsset, CatalogAssetStatus, CatalogLinkKind
+from wah_server.models import Asset, AssetStatus, LinkKind
 from wah_server.schemas.catalog import AssetDraft, AssetIn, PlaceOut
 from wah_server.services import audit
 from wah_server.services.catalog.drafts import check_draft, check_required, refused
@@ -31,7 +31,7 @@ class NewAsset:
     id: UUID
     subject: Subject
     place: Place
-    status: CatalogAssetStatus = CatalogAssetStatus.ACTIVE
+    status: AssetStatus = AssetStatus.ACTIVE
     count_key: str | None = None
     number: int | None = None
 
@@ -40,7 +40,7 @@ class NewAsset:
 class AssetFilter:
     type: str | None = None
     belongs_to: UUID | None = None
-    status: CatalogAssetStatus = CatalogAssetStatus.ACTIVE
+    status: AssetStatus = AssetStatus.ACTIVE
 
 
 def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
@@ -58,7 +58,7 @@ def ask_place(db: Session, actor: Actor, draft: AssetDraft) -> PlaceOut:
 
 def save_asset(
     db: Session, actor: Actor, message: AssetIn, place: Place | None = None
-) -> tuple[CatalogAsset, bool]:
+) -> tuple[Asset, bool]:
     """Record an asset and its files; True if it is new. Sending it again adds nothing twice.
 
     After the first time only files and metadata change: the server's name and fields count.
@@ -84,15 +84,15 @@ def save_asset(
     return asset, False
 
 
-def find_sent(db: Session, asset_id: UUID, type_key: str) -> CatalogAsset | None:
+def find_sent(db: Session, asset_id: UUID, type_key: str) -> Asset | None:
     """The asset a tool told the server about before, or 409 if its id is another type's."""
-    asset = db.scalar(select(CatalogAsset).where(CatalogAsset.uuid == str(asset_id)))
+    asset = db.scalar(select(Asset).where(Asset.uuid == str(asset_id)))
     if asset is not None and asset.type != type_key:
         raise AppError(409, "id_taken", f"That id already belongs to '{asset.name}'.")
     return asset
 
 
-def create_asset(db: Session, actor: Actor, new: NewAsset) -> CatalogAsset:
+def create_asset(db: Session, actor: Actor, new: NewAsset) -> Asset:
     """Save a new asset with its links."""
     layout_id, schema = layout_for(db, new.subject.home)
     type_key, subject = new.draft.type, new.subject
@@ -102,7 +102,7 @@ def create_asset(db: Session, actor: Actor, new: NewAsset) -> CatalogAsset:
         raise refused(f"{rule.label} needs a name.")
     key = unique_key(schema, type_key, subject)
     check_unique(db, schema, type_key, key)
-    asset = CatalogAsset(
+    asset = Asset(
         uuid=str(new.id),
         type=type_key,
         name=subject.name,
@@ -120,8 +120,8 @@ def create_asset(db: Session, actor: Actor, new: NewAsset) -> CatalogAsset:
     )
     db.add(asset)
     db.flush()
-    set_links(db, asset, CatalogLinkKind.MADE_FROM, subject.sources)
-    set_links(db, asset, CatalogLinkKind.USED_IN, subject.used_in)
+    set_links(db, asset, LinkKind.MADE_FROM, subject.sources)
+    set_links(db, asset, LinkKind.USED_IN, subject.used_in)
     after = {"type": asset.type, "name": asset.name, "folder": asset.folder, **asset.fields}
     audit.record(db, actor, "catalog.asset.create", asset, audit.Change(after=after))
     return asset
@@ -129,24 +129,24 @@ def create_asset(db: Session, actor: Actor, new: NewAsset) -> CatalogAsset:
 
 def list_assets(
     db: Session, wanted: AssetFilter, page: PageRequest
-) -> tuple[Sequence[CatalogAsset], str | None]:
+) -> tuple[Sequence[Asset], str | None]:
     """Assets, newest first; the cursor is the last row id. Sidecars only when asked for."""
     stmt = (
-        select(CatalogAsset)
-        .where(CatalogAsset.status == wanted.status)
-        .order_by(CatalogAsset.id.desc())
+        select(Asset)
+        .where(Asset.status == wanted.status)
+        .order_by(Asset.id.desc())
         .limit(page.limit + 1)
     )
     if wanted.type is not None:
-        stmt = stmt.where(CatalogAsset.type == wanted.type)
+        stmt = stmt.where(Asset.type == wanted.type)
     else:
         types = current_schema(db).types.items()
-        stmt = stmt.where(CatalogAsset.type.not_in([key for key, rule in types if rule.follows]))
+        stmt = stmt.where(Asset.type.not_in([key for key, rule in types if rule.follows]))
     if wanted.belongs_to is not None:
-        home = select(CatalogAsset.id).where(CatalogAsset.uuid == str(wanted.belongs_to))
-        stmt = stmt.where(CatalogAsset.home_id == home.scalar_subquery())
+        home = select(Asset.id).where(Asset.uuid == str(wanted.belongs_to))
+        stmt = stmt.where(Asset.home_id == home.scalar_subquery())
     if page.cursor is not None and page.cursor.isdigit():
-        stmt = stmt.where(CatalogAsset.id < int(page.cursor))
+        stmt = stmt.where(Asset.id < int(page.cursor))
     rows = db.scalars(stmt).all()
     more = len(rows) > page.limit
     return rows[: page.limit], str(rows[page.limit - 1].id) if more else None

@@ -1,67 +1,29 @@
-"""All /api/v1 routes."""
+"""All /api/v1 routes: the server itself (people, Macs, locations, software, backups)."""
 
 from fastapi import APIRouter
 
 from wah_server.api.v1 import (
     admin,
     admin_system,
-    admin_transfers,
-    asset_types,
-    assets,
     audit,
     auth,
-    clips,
-    copy_jobs,
     events,
-    file_types,
-    issues,
-    offloads,
-    path_templates,
-    pipeline,
-    project_fields,
-    projects,
-    resolve_config,
-    resolve_jobs,
-    resolve_worker,
-    rolls,
-    settings,
-    shoot_metadata,
     software,
     storage_roots,
     system,
-    workflows,
     workstation,
 )
 
 router = APIRouter(prefix="/api/v1")
 for module in (
     system,
-    workflows,
     auth,
     admin,
     admin_system,
     audit,
-    project_fields,
-    projects,
-    shoot_metadata,
-    rolls,
-    asset_types,
-    file_types,
-    path_templates,
-    assets,
-    offloads,
-    copy_jobs,
-    issues,
-    admin_transfers,
-    clips,
     software,
     storage_roots,
     workstation,
-    pipeline,
-    settings,
-    resolve_config,
-    resolve_jobs,
-    resolve_worker,
     events,
 ):
     router.include_router(module.router)

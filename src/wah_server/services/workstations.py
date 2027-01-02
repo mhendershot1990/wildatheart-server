@@ -11,7 +11,7 @@ from wah_server.services import audit
 from wah_server.services.common import ensure_version, get_by_uuid
 from wah_server.services.workstation_mounts import check_roots
 
-AUDITED_FIELDS = ["hostname", "display_name", "os", "mounts", "is_render_node", "uses_launcher"]
+AUDITED_FIELDS = ["hostname", "display_name", "os", "mounts", "uses_launcher"]
 
 
 def list_workstations(db: Session) -> list[Workstation]:

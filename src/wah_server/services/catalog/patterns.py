@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from wah_server.models import CatalogAsset, CatalogLinkKind
+from wah_server.models import Asset, LinkKind
 
 TOKEN = re.compile(r"\{([a-z0-9_]+(?:\.[a-z0-9_]+)?)(\?)?(?::(\d+))?\}")
 
@@ -26,16 +26,16 @@ class Subject:
     """The asset a pattern is filled for; it may not exist yet."""
 
     name: str | None
-    home: CatalogAsset | None
-    sources: list[CatalogAsset]
+    home: Asset | None
+    sources: list[Asset]
     fields: dict[str, Any] = field(default_factory=dict)
-    used_in: list[CatalogAsset] = field(default_factory=list)
+    used_in: list[Asset] = field(default_factory=list)
     numbers: dict[str, int] = field(default_factory=dict)  # from counters, e.g. its version
     path_name: str | None = None  # a path people made, instead of the schema's
     location: str | None = None  # where someone wants it, instead of where the schema says
 
     @classmethod
-    def of(cls, asset: CatalogAsset) -> Subject:
+    def of(cls, asset: Asset) -> Subject:
         """An asset that already exists."""
         numbers = {}
         if asset.count_key is not None and asset.number is not None:
@@ -43,9 +43,9 @@ class Subject:
         return cls(
             name=asset.name,
             home=asset.home,
-            sources=asset.linked(CatalogLinkKind.MADE_FROM),
+            sources=asset.linked(LinkKind.MADE_FROM),
             fields=asset.fields,
-            used_in=asset.linked(CatalogLinkKind.USED_IN),
+            used_in=asset.linked(LinkKind.USED_IN),
             numbers=numbers,
             path_name=asset.path_name,
         )
@@ -67,7 +67,7 @@ class Subject:
             return (self.fields.get(head) or "")[:4]
         return self.numbers.get(token, self.known.get(token))
 
-    def _other(self, head: str) -> CatalogAsset | None:
+    def _other(self, head: str) -> Asset | None:
         """The asset a token is about: `parent`, `source`, or the type of one it sits under."""
         if head == "parent":
             return self.home
@@ -76,14 +76,14 @@ class Subject:
         return next((home for home in homes_of(self.home) if home.type == head), None)
 
 
-def homes_of(asset: CatalogAsset | None) -> Iterator[CatalogAsset]:
+def homes_of(asset: Asset | None) -> Iterator[Asset]:
     """The asset, and everything it sits under, closest first."""
     while asset is not None:
         yield asset
         asset = asset.home
 
 
-def _of(asset: CatalogAsset, key: str) -> Any:
+def _of(asset: Asset, key: str) -> Any:
     return getattr(asset, key) if key in {"name", "folder"} else asset.fields.get(key)
 
 

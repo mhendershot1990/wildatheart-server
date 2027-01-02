@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable
 
 from wah_server import __version__
-from wah_server.cli import accounts, backups, checks, clips, dev_seed, pipeline, schema, software
+from wah_server.cli import accounts, backups, checks, dev_seed, schema, software
 from wah_server.errors import AppError
 
 Command = Callable[[argparse.Namespace], int]
@@ -31,9 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backups.add_commands(sub)
     software.add_commands(sub)
-    pipeline.add_commands(sub)
     schema.add_commands(sub)
-    clips.add_commands(sub)
     dev_seed.add_commands(sub)
     sub.add_parser("selfcheck", help="check the installation").set_defaults(run=checks.selfcheck)
 

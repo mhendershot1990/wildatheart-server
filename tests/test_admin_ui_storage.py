@@ -9,12 +9,12 @@ from sqlalchemy import select
 from tests.conftest import make_user
 from tests.ui_helpers import post_form, ui_login
 from wah_server.db.engine import transaction
-from wah_server.models import ProjectField, Role, StorageRoot, Workstation
+from wah_server.models import ADMIN_ROLE, StorageRoot, Workstation
 
 
 @pytest.fixture
 def admin(client: TestClient) -> TestClient:
-    make_user("root", Role.ADMIN)
+    make_user("root", ADMIN_ROLE)
     assert ui_login(client, "root").status_code == 303
     return client
 
@@ -32,7 +32,6 @@ def _root(key: str) -> StorageRoot:
 
 def test_add_edit_and_archive_a_root(admin: TestClient) -> None:
     page = "/admin/storage-roots"
-    assert "primary" in admin.get(page).text
     added = post_form(admin, page, page, {"label": "Lucid"})
     assert "Added Lucid." in added.text
     edit_page = f"{page}/{_root('lucid').uuid}"
@@ -41,18 +40,15 @@ def test_add_edit_and_archive_a_root(admin: TestClient) -> None:
     version = _version_on(admin.get(edit_page).text)
     archived = post_form(admin, edit_page, f"{edit_page}/archive", {"version": version})
     assert "Archived." in archived.text
-    primary_page = admin.get(f"{page}/{_root('primary').uuid}").text
-    assert "/archive" not in primary_page
 
 
 def test_set_and_remove_a_mount(admin: TestClient) -> None:
-    form = {"hostname": "bay", "display_name": "Bay", "os": "macos", "primary_mount": "/V/N"}
+    form = {"hostname": "bay", "display_name": "Bay", "os": "macos"}
     post_form(admin, "/admin/workstations", "/admin/workstations", form)
     post_form(admin, "/admin/storage-roots", "/admin/storage-roots", {"label": "Arc"})
     with transaction(write=False) as db:
         station = db.scalars(select(Workstation)).one()
     page = f"/admin/workstations/{station.uuid}"
-    assert 'value="/V/N"' in admin.get(page).text, "the primary mount is shown"
     saved = post_form(admin, page, f"{page}/mounts/arc", {"mount_path": "/V/Archive"})
     assert "Saved the arc mount." in saved.text
     assert 'value="/V/Archive"' in saved.text
@@ -60,50 +56,3 @@ def test_set_and_remove_a_mount(admin: TestClient) -> None:
     assert 'value="/V/Archive"' not in removed.text
     unknown = post_form(admin, page, f"{page}/mounts/nope", {"mount_path": "/x"})
     assert unknown.status_code == 404
-
-
-def test_project_fields_and_options_pages(admin: TestClient) -> None:
-    page = "/admin/project-fields"
-    form = {"label": "Program", "field_type": "choice", "sort_order": "1"}
-    assert "Added Program." in post_form(admin, page, page, {**form, "required": "1"}).text
-    bad = post_form(admin, page, page, {**form, "label": ""})
-    assert bad.status_code == 422
-    with transaction(write=False) as db:
-        field = db.scalars(select(ProjectField)).one()
-    field_page = f"{page}/{field.uuid}"
-    option = {"value": "CAP", "label": "Podcast", "attributes": "category=02_PODCASTS; tag=x"}
-    added = post_form(admin, field_page, f"{field_page}/options", option)
-    assert "Added CAP." in added.text
-    assert "category=02_PODCASTS; tag=x" in added.text
-    malformed = post_form(admin, field_page, f"{field_page}/options", {**option, "attributes": "x"})
-    assert malformed.status_code == 422
-    with transaction(write=False) as db:
-        stored = db.scalars(select(ProjectField)).one().options[0]
-    assert stored.attributes == {"category": "02_PODCASTS", "tag": "x"}
-    action = f"{field_page}/options/{stored.uuid}"
-    edit = {"label": "Cap", "sort_order": "2", "attributes": "", "version": str(stored.version)}
-    assert "Saved the option." in post_form(admin, field_page, action, edit).text
-    archived = post_form(admin, field_page, f"{action}/archive", {"version": "2"})
-    assert "Archived the option." in archived.text
-    with transaction(write=False) as db:  # its options are part of the field's row
-        version = db.scalars(select(ProjectField.version)).one()
-    edit_field = {"label": "Show", "sort_order": "3", "version": str(version)}
-    assert "Saved." in post_form(admin, field_page, field_page, edit_field).text
-    archive = post_form(admin, field_page, f"{field_page}/archive", {"version": str(version + 1)})
-    assert "Archived." in archive.text
-
-
-def test_add_a_folder_made_with_every_project(admin: TestClient) -> None:
-    page = "/admin/path-templates"
-    form = {
-        "label": "Documents",
-        "type": "folder",
-        "folder": "{project_path}/02_OTHER ASSETS/DOCUMENTS",
-        "storage_root": "primary",
-        "create_on_project_start": "1",
-    }
-    added = post_form(admin, page, page, form)
-    assert "Added Documents." in added.text
-    assert "made with every new project" in added.text
-    named = post_form(admin, page, page, {**form, "file_name": "{ext}"})
-    assert named.status_code == 422, "only a render path template has a file name"

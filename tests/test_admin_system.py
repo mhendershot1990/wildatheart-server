@@ -9,7 +9,6 @@ from tests.conftest import login, make_user
 from wah_server.backup import manifest, runner
 from wah_server.backup.manifest import BackupRecord
 from wah_server.config import get_settings
-from wah_server.models import Role
 from wah_server.services import backups
 
 H = dict[str, str]
@@ -72,9 +71,9 @@ def test_summary_with_admin_read_key(client: TestClient, admin_headers: H) -> No
 
 
 def test_summary_forbidden_for_other_roles_and_scopes(client: TestClient, admin_headers: H) -> None:
-    make_user("ed", Role.EDITOR)
+    make_user("ed", "editor")
     editor = login(client, "ed")
-    key = _key_headers(client, admin_headers, ["projects:read"])
+    key = _key_headers(client, admin_headers, ["admin:backup"])
     for headers in (editor, key):
         assert client.get("/api/v1/admin/summary", headers=headers).status_code == 403
         assert client.get("/api/v1/admin/backups", headers=headers).status_code == 403

@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from tests.catalog_helpers import Studio, studio
 from tests.conftest import login, make_user
-from wah_server.models import Role
 
 ROLL = {"day": "01", "session": "S01", "roll": "A002"}
 
@@ -119,7 +118,7 @@ def test_a_drive_this_mac_doesnt_have_is_refused(events: Studio, project: dict[s
 
 
 def test_a_viewer_only_reads(events: Studio) -> None:
-    make_user("viewer", Role.VIEWER)
+    make_user("viewer", "viewer")
     headers = login(events.client, "viewer")
     assert events.client.get("/api/v2/assets", headers=headers).status_code == 200
     body = {"id": str(uuid7()), "type": "library", "name": "Logos"}

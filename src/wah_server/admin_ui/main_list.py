@@ -8,19 +8,19 @@ from sqlalchemy.orm import Session
 
 from wah_server.admin_ui.asset_forms import FormField, form_fields
 from wah_server.admin_ui.navigation import plural
-from wah_server.models import CatalogAsset, CatalogAssetStatus
+from wah_server.models import Asset, AssetStatus
 from wah_server.services.catalog import assets
 from wah_server.services.catalog.patterns import tokens
 from wah_server.services.catalog.schema_file import Schema
 from wah_server.services.common import PageRequest
 
-ACTIVE = CatalogAsset.status == CatalogAssetStatus.ACTIVE
+ACTIVE = Asset.status == AssetStatus.ACTIVE
 SHOWN = 50
 
 
 @dataclass(frozen=True)
 class Row:
-    asset: CatalogAsset
+    asset: Asset
     day: date
     items: int  # how many things are in it
 
@@ -43,7 +43,7 @@ def main_list(db: Session, schema: Schema, key: str, cursor: str | None) -> Main
     found, more = assets.list_assets(db, assets.AssetFilter(type=key), PageRequest(SHOWN, cursor))
     items = _items(db, schema, [asset.id for asset in found])
     day = _path_date(schema, key)
-    homes = db.scalars(select(CatalogAsset).where(ACTIVE, CatalogAsset.type.in_(rule.belongs_to)))
+    homes = db.scalars(select(Asset).where(ACTIVE, Asset.type.in_(rule.belongs_to)))
     return MainList(
         type=key,
         label=rule.label,
@@ -60,9 +60,9 @@ def _items(db: Session, schema: Schema, homes: list[int]) -> dict[int, int]:
     """How many things are in each; sidecars don't count."""
     followers = [key for key, rule in schema.types.items() if rule.follows]
     stmt = (
-        select(CatalogAsset.home_id, func.count())
-        .where(ACTIVE, CatalogAsset.home_id.in_(homes), CatalogAsset.type.not_in(followers))
-        .group_by(CatalogAsset.home_id)
+        select(Asset.home_id, func.count())
+        .where(ACTIVE, Asset.home_id.in_(homes), Asset.type.not_in(followers))
+        .group_by(Asset.home_id)
     )
     return {home: count for home, count in db.execute(stmt) if home is not None}
 
@@ -74,11 +74,11 @@ def _path_date(schema: Schema, key: str) -> str | None:
     return next((f for f in dates if f in used), None)
 
 
-def _day(asset: CatalogAsset, field: str | None) -> date:
+def _day(asset: Asset, field: str | None) -> date:
     value = asset.fields.get(field) if field else None
     return date.fromisoformat(value) if value else asset.created_at.date()
 
 
-def _full_name(asset: CatalogAsset) -> str:
+def _full_name(asset: Asset) -> str:
     """`Northstar / Pilot`: names repeat between homes."""
     return f"{_full_name(asset.home)} / {asset.name}" if asset.home else asset.name

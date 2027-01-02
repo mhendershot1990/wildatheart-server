@@ -12,7 +12,7 @@ from wah_server.backup.state import read_state
 from wah_server.config import Settings, get_settings
 from wah_server.db.engine import transaction
 from wah_server.db.migrate import current_revision, head_revision
-from wah_server.models import Role, User
+from wah_server.models import ADMIN_ROLE, User
 
 Result = tuple[str, str]  # (PASS | WARN | FAIL, detail)
 MAX_BACKUP_AGE = timedelta(hours=2)
@@ -64,7 +64,7 @@ def check_admins(_: Settings) -> Result:
             db.scalar(
                 select(func.count())
                 .select_from(User)
-                .where(User.role == Role.ADMIN, User.is_active)
+                .where(User.role == ADMIN_ROLE, User.is_active)
             )
             or 0
         )

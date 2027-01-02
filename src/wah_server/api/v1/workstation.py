@@ -1,10 +1,10 @@
-"""The calling workstation's own setup, from its launcher or Resolve plugin (dev-docs/04)."""
+"""The calling workstation's own setup, from Relay or the Resolve plugin (dev-docs/04)."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from wah_server.api.deps import require
+from wah_server.api.deps import allowed, require
 from wah_server.auth.principal import Principal
 from wah_server.db.engine import transaction
 from wah_server.schemas.admin import WorkstationOut, WorkstationRegister, WorkstationUpdate
@@ -14,7 +14,7 @@ from wah_server.services.own_workstation import own_workstation, register_own
 
 router = APIRouter(prefix="/workstation", tags=["workstation"])
 Anyone = Annotated[Principal, Depends(require("me"))]
-Owner = Annotated[Principal, Depends(require("workstation.own"))]
+Owner = Annotated[Principal, Depends(allowed("write"))]
 
 
 @router.get("", response_model=WorkstationOut)

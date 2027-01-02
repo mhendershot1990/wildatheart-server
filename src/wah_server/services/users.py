@@ -7,7 +7,7 @@ from wah_server.auth.passwords import hash_password, validate_password
 from wah_server.auth.principal import Actor
 from wah_server.auth.tokens import new_temporary_password
 from wah_server.errors import AppError
-from wah_server.models import Role, User
+from wah_server.models import ADMIN_ROLE, User
 from wah_server.schemas.users import UserCreate, UserUpdate
 from wah_server.services import audit
 from wah_server.services.catalog.roles import check_role
@@ -27,7 +27,7 @@ def create_user(db: Session, actor: Actor, data: UserCreate, action: str = "user
     if db.scalar(select(User.id).where(User.username == username)) is not None:
         raise AppError(409, "username_taken", "That username is already in use.")
     check_role(db, data.role)
-    validate_password(data.password, username=username, is_admin=data.role == Role.ADMIN)
+    validate_password(data.password, username=username, is_admin=data.role == ADMIN_ROLE)
     user = User(
         username=username,
         display_name=data.display_name,
@@ -45,7 +45,7 @@ def create_user(db: Session, actor: Actor, data: UserCreate, action: str = "user
 def update_user(
     db: Session, actor: Actor, user_uuid: str, data: UserUpdate, expected_version: int | None
 ) -> User:
-    """Edit path template, role or active flag. Refuses to remove the last active admin."""
+    """Edit name, email, role or active flag. Refuses to remove the last active admin."""
     user = get_by_uuid(db, User, user_uuid)
     ensure_version(user, expected_version)
     before = audit.snapshot(user, AUDITED_FIELDS)
@@ -79,7 +79,7 @@ def reset_password(db: Session, actor: Actor, user_uuid: str) -> tuple[User, str
 def _ensure_an_admin_remains(db: Session, changed: User) -> None:
     db.flush()
     active_admins = db.scalar(
-        select(func.count()).select_from(User).where(User.role == Role.ADMIN, User.is_active)
+        select(func.count()).select_from(User).where(User.role == ADMIN_ROLE, User.is_active)
     )
     if not active_admins:
         raise AppError(409, "last_admin", f"{changed.username} is the last active admin.")

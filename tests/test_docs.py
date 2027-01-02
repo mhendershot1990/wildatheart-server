@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import PASSWORD, make_user
 from wah_server.app import create_app
 from wah_server.config import get_settings
-from wah_server.models import Role
+from wah_server.models import ADMIN_ROLE
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def test_production_docs_ask_the_browser_to_log_in(prod_client: TestClient) -> N
 
 
 def test_production_docs_work_for_an_admin(prod_client: TestClient) -> None:
-    make_user("boss", Role.ADMIN)
+    make_user("boss", ADMIN_ROLE)
     assert prod_client.get("/api/v1/docs", auth=("boss", PASSWORD)).status_code == 200
     schema = prod_client.get("/api/v1/openapi.json", auth=("boss", PASSWORD)).json()
     assert "/api/v1/health" in schema["paths"]
@@ -41,13 +41,13 @@ def test_production_docs_work_for_an_admin(prod_client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("role", "must_change", "password"),
     [
-        (Role.PRODUCER, False, PASSWORD),  # not an admin
-        (Role.ADMIN, True, PASSWORD),  # admin who hasn't set their own password yet
-        (Role.ADMIN, False, "wrong-password-here"),
+        ("editor", False, PASSWORD),  # not an admin
+        (ADMIN_ROLE, True, PASSWORD),  # admin who hasn't set their own password yet
+        (ADMIN_ROLE, False, "wrong-password-here"),
     ],
 )
 def test_production_docs_refuse_everyone_else(
-    prod_client: TestClient, role: Role, must_change: bool, password: str
+    prod_client: TestClient, role: str, must_change: bool, password: str
 ) -> None:
     make_user("someone", role, must_change=must_change)
     response = prod_client.get("/api/v1/docs", auth=("someone", password))

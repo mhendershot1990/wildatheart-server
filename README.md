@@ -14,19 +14,19 @@ uv run wah-server serve                   # admin pages: http://127.0.0.1:8000/a
                                           # API docs:    http://127.0.0.1:8000/api/v1/docs
 ```
 
-The schema is one baseline migration. A database made before it can't be upgraded: delete it and run `migrate` (or `dev-seed`) again.
+The schema is one baseline migration. A database made before 2027-01-01 can't be upgraded: delete it and run `migrate` (or `dev-seed`) again.
 
 ### Quick start: a ready-to-test local setup
 
-One command wipes the dev database and seeds everything the local test plan ([`../dev-docs/12`](../dev-docs/12-local-test-plan.md)) needs: the example playbook, admin `marshall` (password `wah-dev-seed-password`, no forced change), this Mac as a render-node workstation with test mounts (`NAS`, `LUCID`, `ARCHIVE` next to the DB), the test project `CAP` "WAH Test" with its folders on disk and a local Resolve project, and API keys for the copy agent and the Resolve worker, both bound to this Mac.
+One command wipes the dev database and seeds: an example `schema.yml`, admin `marshall` (password `wah-dev-seed-password`, no forced change), this Mac with a test folder for each location (next to the DB), and a test project.
 
 ```bash
 export WAH_DB_PATH=/tmp/wah-test/wah.db
-uv run wah-server dev-seed                # prints the IDs and keys as `export` lines
+uv run wah-server dev-seed                # prints the address, Mac id and login as `export` lines
 uv run wah-server serve
 ```
 
-It refuses a database outside `/tmp` (unless `--force`), production settings, and a running server (stop it first). Options: `--username`, `--password`, `--root DIR` (test mounts; default the DB folder). Never run it against a real database.
+It refuses a database outside `/tmp` (unless `--force`), production settings, and a running server (stop it first). Options: `--username`, `--password`, `--schema FILE`, `--root DIR` (test folders; default the DB folder). Never run it against a real database.
 
 ## Check before pushing (CI runs the same)
 
@@ -48,10 +48,8 @@ python3 scripts/check_size.py
 | `wah-server backup list` / `prune` | Show / apply retention |
 | `wah-server restore FILE --test` | Verify a backup and compare row counts; touches nothing |
 | `wah-server restore FILE` | Swap a backup in (server must be stopped; old DB is kept) |
-| `wah-server pipeline export > pipeline.yaml` | The studio's setup as YAML: asset types, storage roots, project fields, automatic tags, studio-wide path templates, render presets and workflows |
-| `wah-server pipeline import FILE [--dry-run] [--archive-missing]` | Apply such a file: idempotent by key, never deletes, one transaction. Example: [`examples/pipeline/wah-playbook-v1.yaml`](examples/pipeline/wah-playbook-v1.yaml) (not loaded by default) |
 | `wah-server schema check FILE` | List what a studio's `schema.yml` would change, without changing anything |
-| `wah-server schema load FILE` | Back up the database and start using the `schema.yml`, for the generic asset system under `/api/v2` (being built beside today's). Examples: [`examples/schema/`](examples/schema/) |
+| `wah-server schema load FILE` | Back up the database and start using the `schema.yml`: the studio's types, fields, paths, roles and locations. Examples: [`examples/schema/`](examples/schema/) |
 | `wah-server dev-seed [--force]` | Development: wipe the DB under `/tmp` and seed a ready-to-test setup (see Quick start) |
 | `wah-server selfcheck` | Database, schema, permissions, backup age, admins |
 
@@ -83,12 +81,11 @@ src/wah_server/
   api/        HTTP routers (validate, authorize, call one service)
   admin_ui/   server-rendered admin pages at /admin (cookie session + CSRF, Jinja2, no JS)
   auth/       passwords, tokens, permission table, who-is-calling
-  services/   all business logic and writes, one transaction each, audited
-  models/     SQLAlchemy tables (17, built around assets + asset_files)      schemas/  request/response models
+  services/   all business logic and writes, one transaction each, audited; catalog/ is the asset system
+  models/     SQLAlchemy tables (11, built around assets + asset_files)      schemas/  request/response models
   db/         engine, PRAGMAs, migrations helpers, server lock
   backup/     snapshot, retention, restore
   cli/        wah-server commands
   menubar/    wah-menubar status app (rumps UI in app.py only)
 migrations/   Alembic
-workers/resolve/  headless Resolve worker, its own uv project (see workers/resolve/README.md)
 ```

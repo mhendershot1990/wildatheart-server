@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from pydantic import BaseModel
-from sqlalchemy import Select, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from wah_server.db.base import Base
@@ -36,16 +36,3 @@ class PageRequest:
 
     limit: int = 100
     cursor: str | None = None
-
-
-def paginate[T: Base](
-    db: Session, stmt: Select[T], model: type[T], page: PageRequest
-) -> tuple[list[T], str | None]:
-    """Run a list query newest first (UUIDv7 sorts by time); return the rows and next cursor."""
-    uuid_column = model.uuid  # type: ignore[attr-defined]
-    if page.cursor is not None:
-        stmt = stmt.where(uuid_column < page.cursor)
-    rows = list(db.scalars(stmt.order_by(uuid_column.desc()).limit(page.limit + 1)).unique())
-    if len(rows) <= page.limit:
-        return rows, None
-    return rows[: page.limit], rows[page.limit - 1].uuid  # type: ignore[attr-defined]
